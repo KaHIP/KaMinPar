@@ -83,12 +83,15 @@ std::unique_ptr<CoarseGraph> contract_and_sparsify_clustering(
   // store inside a vector the coarse node ID it is remapped to. This allows us to directly write
   // the coarse edges into the coarse edge array.
   CompactStaticArray<NodeID> remapping(math::byte_width(c_n), c_n);
+  const auto remap = [&](const NodeID c_u, const NodeID new_c_u) {
+    remapping.write(c_u, new_c_u);
+  };
   const auto write_neighbourhood = [&](const NodeID c_u,
                                        const NodeWeight c_u_weight,
                                        const NodeID new_c_u,
                                        EdgeID edge,
                                        auto &map) {
-    remapping.write(c_u, new_c_u);
+    remap(c_u, new_c_u);
 
     c_nodes[new_c_u] = edge;
     c_node_weights[new_c_u] = c_u_weight;
@@ -164,7 +167,7 @@ std::unique_ptr<CoarseGraph> contract_and_sparsify_clustering(
       const auto [new_c_u, edge] =
           atomic_fetch_next_coarse_node_info(num_buffered_nodes + 1, num_buffered_edges + degree);
 
-      neighborhood_buffer.flush(new_c_u, edge);
+      neighborhood_buffer.flush(new_c_u, edge, remap);
       write_neighbourhood(
           c_u, c_u_weight, new_c_u + num_buffered_nodes, edge + num_buffered_edges, edge_collector
       );
@@ -191,13 +194,11 @@ std::unique_ptr<CoarseGraph> contract_and_sparsify_clustering(
     const EdgeID num_buffered_edges = neighborhood_buffer.num_buffered_edges();
     auto [new_c_u, edge] =
         atomic_fetch_next_coarse_node_info(num_buffered_nodes, num_buffered_edges);
-    neighborhood_buffer.flush(new_c_u, edge);
+    neighborhood_buffer.flush(new_c_u, edge, remap);
   };
 
   tbb::enumerable_thread_specific<NeighborhoodsBuffer> neighborhoods_buffer_ets{[&] {
-    return NeighborhoodsBuffer(
-        c_nodes.data(), c_edges, c_node_weights.data(), c_edge_weights, remapping
-    );
+    return NeighborhoodsBuffer(c_nodes.data(), c_edges, c_node_weights.data(), c_edge_weights);
   }};
 
   START_TIMER("Aggregate coarse edges");
