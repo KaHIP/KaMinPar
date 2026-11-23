@@ -87,8 +87,6 @@ private:
 
   EdgeWeight init_pq(const PartitionedGraph &p_graph);
 
-  EdgeWeight insert_node(const PartitionedGraph &p_graph, NodeID u);
-
   EdgeWeight compute_gain_from_scratch(const PartitionedGraph &p_graph, NodeID u);
 
   void init_weighted_degrees();

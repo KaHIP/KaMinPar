@@ -373,42 +373,43 @@ EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingP
   _rand.shuffle(_chunks.begin(), _chunks.begin() + num_chunks);
 
   std::int64_t total_external_weight = 0;
-  for (NodeID i = 0; i < num_chunks; ++i) {
-    const NodeID chunk = _chunks[i];
-    const auto &permutation = _permutations.get(_rand);
-    if (chunk + kChunkSize <= n) {
-      for (const NodeID offset : permutation) {
-        total_external_weight += insert_node(p_graph, chunk + offset);
+  const auto &g = *_graph;
+  const BlockID *part = p_graph.raw_partition().data();
+  const EdgeWeight *wd = _weighted_degrees.data();
+
+  g.with_adjacency([&](const auto &adjacency) {
+    const auto process_node = [&](const NodeID u) {
+      const BlockID u_block = part[u];
+      EdgeWeight ext = 0;
+      adjacency.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
+        ext += (part[v] != u_block) ? weight : 0;
+      });
+      if (ext != 0) {
+        _queues[u_block].push(u, wd[u] - 2 * ext);
+        total_external_weight += ext;
       }
-    } else {
-      for (const NodeID offset : permutation) {
-        const NodeID u = chunk + offset;
-        if (u < n) {
-          total_external_weight += insert_node(p_graph, u);
+    };
+
+    for (NodeID i = 0; i < num_chunks; ++i) {
+      const NodeID chunk = _chunks[i];
+      const auto &permutation = _permutations.get(_rand);
+      if (chunk + kChunkSize <= n) {
+        for (const NodeID offset : permutation) {
+          process_node(chunk + offset);
+        }
+      } else {
+        for (const NodeID offset : permutation) {
+          const NodeID u = chunk + offset;
+          if (u < n) {
+            process_node(u);
+          }
         }
       }
     }
-  }
+  });
 
   KASSERT(validate_pqs(p_graph), "inconsistent PQ state after init", assert::heavy);
   return static_cast<EdgeWeight>(total_external_weight / 2);
-}
-
-template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
-EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>::insert_node(
-    const PartitionedGraph &p_graph, const NodeID u
-) {
-  const BlockID u_block = p_graph.block(u);
-  EdgeWeight weighted_external_degree = 0;
-  _graph->adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
-    weighted_external_degree += (p_graph.block(v) != u_block) ? weight : 0;
-  });
-
-  if (weighted_external_degree != 0) {
-    const EdgeWeight gain = _weighted_degrees[u] - 2 * weighted_external_degree;
-    _queues[u_block].push(u, gain);
-  }
-  return weighted_external_degree;
 }
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
