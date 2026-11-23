@@ -13,6 +13,7 @@
 #include <tbb/parallel_for.h>
 #include <tbb/task_arena.h>
 
+#include "kaminpar-shm/datastructures/csr_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/partitioning/partition_utils.h"
@@ -217,13 +218,11 @@ lazy_extract_subgraphs_preprocessing(const PartitionedGraph &p_graph) {
           EdgeID *__restrict__ num_edges_in_block = local_edges[cpu].data();
 
           for (NodeID u = from; u < to; ++u) {
-            const BlockID b = part[u];
-            num_nodes_in_block[b] += 1;
-            graph.adjacent_nodes(u, [&](const NodeID v) {
-              if (part[v] == b) {
-                num_edges_in_block[b] += 1;
-              }
-            });
+            const BlockID block = part[u];
+            ++num_nodes_in_block[block];
+            EdgeID degree_in_block = 0;
+            graph.adjacent_nodes(u, [&](const NodeID v) { degree_in_block += part[v] == block; });
+            num_edges_in_block[block] += degree_in_block;
           }
         }
     );
@@ -380,13 +379,11 @@ SubgraphExtractionResult extract_subgraphs_generic_graph(
           EdgeID *__restrict__ num_edges_in_block = local_edges[cpu].data();
 
           for (NodeID u = from; u < to; ++u) {
-            const BlockID u_block = part[u];
-            ++num_nodes_in_block[u_block];
-            graph.adjacent_nodes(u, [&](const NodeID v) {
-              if (part[v] == u_block) {
-                ++num_edges_in_block[u_block];
-              }
-            });
+            const BlockID block = part[u];
+            ++num_nodes_in_block[block];
+            EdgeID degree_in_block = 0;
+            graph.adjacent_nodes(u, [&](const NodeID v) { degree_in_block += part[v] == block; });
+            num_edges_in_block[block] += degree_in_block;
           }
         }
     );
