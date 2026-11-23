@@ -76,14 +76,18 @@ public:
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
+  [[nodiscard]] std::optional<EdgeWeight> last_edge_cut() const final {
+    return _last_edge_cut;
+  }
+
 private:
   [[nodiscard]] bool abort(EdgeWeight prev_edge_weight, EdgeWeight cur_edge_weight) const;
 
-  EdgeWeight round(PartitionedGraph &p_graph);
+  EdgeWeight round(PartitionedGraph &p_graph, EdgeWeight *out_initial_cut = nullptr);
 
-  void init_pq(const PartitionedGraph &p_graph);
+  EdgeWeight init_pq(const PartitionedGraph &p_graph);
 
-  void insert_node(const PartitionedGraph &p_graph, NodeID u);
+  EdgeWeight insert_node(const PartitionedGraph &p_graph, NodeID u);
 
   EdgeWeight compute_gain_from_scratch(const PartitionedGraph &p_graph, NodeID u);
 
@@ -110,6 +114,7 @@ private:
 
   RandomPermutations<NodeID, kChunkSize, kNumberOfNodePermutations> _permutations;
   std::vector<NodeID> _chunks;
+  std::optional<EdgeWeight> _last_edge_cut;
 };
 
 using InitialSimple2WayFM = InitialFMRefiner<
