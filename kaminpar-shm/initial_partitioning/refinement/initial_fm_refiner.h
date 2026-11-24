@@ -89,8 +89,6 @@ private:
 
   EdgeWeight compute_gain_from_scratch(const PartitionedGraph &p_graph, NodeID u);
 
-  void init_weighted_degrees();
-
   bool is_boundary_node(const PartitionedGraph &p_graph, NodeID u);
 
   bool validate_pqs(const PartitionedGraph &p_graph);
@@ -105,6 +103,7 @@ private:
   Marker<> _marker{0};
   ScalableVector<EdgeWeight> _weighted_degrees{};
   std::vector<NodeID> _moves;
+  bool _weighted_degrees_ready = false;
 
   StoppingPolicy _stopping_policy{};
 
