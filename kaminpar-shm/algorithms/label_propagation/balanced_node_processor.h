@@ -65,6 +65,18 @@ public:
   }
 
   void visit(const NodeID u, LocalWorker &local) {
+    visit_impl<false>(u, local);
+  }
+
+  void visit_first_iter(const NodeID u, LocalWorker &local) {
+    visit_impl<true>(u, local);
+  }
+
+  void finish_work_unit(LocalWorker &) {}
+
+private:
+  template <bool kFirstIteration>
+  void visit_impl(const NodeID u, LocalWorker &local) {
     const NodeWeight u_weight = _graph.node_weight(u);
     const BlockID from = _state.cluster(u);
     const std::size_t upper_bound = std::min<BlockID>(_graph.degree(u), _num_blocks);
@@ -76,7 +88,9 @@ public:
           [&](const NodeID v) { return _state.cluster(v); },
           [&](const NodeID v) { return _state.accepts_neighbor(u, v); }
       );
-      _state.deactivate(u);
+      if constexpr (!kFirstIteration) {
+        _state.deactivate(u);
+      }
       const BlockID selected = _selector.select(from, u_weight, ratings, local.random, local.ties);
       ratings.clear();
       return selected;
@@ -87,9 +101,6 @@ public:
     }
   }
 
-  void finish_work_unit(LocalWorker &) {}
-
-private:
   const Graph &_graph;
   BalancedState &_state;
   RatingMaps &_rating_maps;
