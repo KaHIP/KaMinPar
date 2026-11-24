@@ -357,25 +357,11 @@ EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingP
   KASSERT(_queues[1].empty());
 
   const NodeID n = _graph->n();
-  const NodeID num_chunks = n / kChunkSize + 1;
-
-  _chunks.clear();
-  if (_chunks.size() < num_chunks) {
-    _chunks.resize(num_chunks);
-  }
-
-  std::iota(_chunks.begin(), _chunks.begin() + num_chunks, 0);
-  std::transform(
-      _chunks.begin(), _chunks.begin() + num_chunks, _chunks.begin(), [](const NodeID i) {
-        return i * kChunkSize;
-      }
-  );
-  _rand.shuffle(_chunks.begin(), _chunks.begin() + num_chunks);
-
   std::int64_t total_external_weight = 0;
   const auto &g = *_graph;
   const BlockID *part = p_graph.raw_partition().data();
   const EdgeWeight *wd = _weighted_degrees.data();
+  const bool forward = _rand.random_bool();
 
   g.with_adjacency([&](const auto &adjacency) {
     const auto process_node = [&](const NodeID u) {
@@ -390,20 +376,13 @@ EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingP
       }
     };
 
-    for (NodeID i = 0; i < num_chunks; ++i) {
-      const NodeID chunk = _chunks[i];
-      const auto &permutation = _permutations.get(_rand);
-      if (chunk + kChunkSize <= n) {
-        for (const NodeID offset : permutation) {
-          process_node(chunk + offset);
-        }
-      } else {
-        for (const NodeID offset : permutation) {
-          const NodeID u = chunk + offset;
-          if (u < n) {
-            process_node(u);
-          }
-        }
+    if (forward) {
+      for (NodeID u = 0; u < n; ++u) {
+        process_node(u);
+      }
+    } else {
+      for (NodeID u = n; u-- > 0;) {
+        process_node(u);
       }
     }
   });
