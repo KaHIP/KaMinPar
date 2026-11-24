@@ -164,6 +164,9 @@ void InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
   if (_marker.capacity() < graph.n()) {
     _marker.resize(graph.n());
   }
+  if (_boundary_marker.capacity() < graph.n()) {
+    _boundary_marker.resize(graph.n());
+  }
   if (_weighted_degrees.size() < graph.n()) {
     _weighted_degrees.resize(graph.n());
   }
@@ -184,13 +187,13 @@ bool InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
   // Avoid redundant edge cut scans by computing initial cut directly inside init_pq()
   if (_r_ctx.num_iterations == 1) {
     EdgeWeight initial_edge_cut = 0;
-    const EdgeWeight delta = round(p_graph, &initial_edge_cut);
+    const EdgeWeight delta = round(p_graph, &initial_edge_cut, false);
     _last_edge_cut = initial_edge_cut + delta;
     return false;
   }
 
   EdgeWeight initial_edge_cut = 0;
-  EdgeWeight cur_edge_cut = round(p_graph, &initial_edge_cut);
+  EdgeWeight cur_edge_cut = round(p_graph, &initial_edge_cut, false);
 
   // If there is no improvement possible, abort early
   if (initial_edge_cut == 0) {
@@ -204,7 +207,7 @@ bool InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
        0 < cur_edge_cut && it < _r_ctx.num_iterations && !abort(prev_edge_cut, cur_edge_cut);
        ++it) {
     prev_edge_cut = cur_edge_cut;
-    cur_edge_cut += round(p_graph);
+    cur_edge_cut += round(p_graph, nullptr, true);
   }
 
   _last_edge_cut = cur_edge_cut;
@@ -220,7 +223,7 @@ bool InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
 EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>::round(
-    PartitionedGraph &p_graph, EdgeWeight *out_initial_cut
+    PartitionedGraph &p_graph, EdgeWeight *out_initial_cut, const bool incremental
 ) {
   DBG << "Initial refiner initialized with n=" << p_graph.graph().n()
       << ", m=" << p_graph.graph().m() << ", k=" << p_graph.k();
@@ -236,8 +239,11 @@ EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingP
 #endif
 
   _stopping_policy.reset();
+  if (_r_ctx.num_iterations > 1) {
+    _accepted_moves.clear();
+  }
 
-  const EdgeWeight computed_initial_cut = init_pq(p_graph);
+  const EdgeWeight computed_initial_cut = init_pq(p_graph, incremental);
   if (out_initial_cut != nullptr) {
     *out_initial_cut = computed_initial_cut;
   }
@@ -325,6 +331,9 @@ EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingP
       _stopping_policy.reset();
       accepted_delta = current_delta;
       accepted_overload = current_overload;
+      if (_r_ctx.num_iterations > 1) {
+        _accepted_moves.insert(_accepted_moves.end(), _moves.begin(), _moves.end());
+      }
       _moves.clear();
     }
   }
@@ -333,6 +342,21 @@ EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingP
   for (const NodeID u : _moves) {
     p_graph.set_block(u, 1 - p_graph.block(u));
   };
+
+  if (_r_ctx.num_iterations > 1 && !_accepted_moves.empty()) {
+    for (const NodeID u : _accepted_moves) {
+      if (!_boundary_marker.get(u)) {
+        _boundary_marker.set(u);
+        _boundary_nodes.push_back(u);
+      }
+      _graph->adjacent_nodes(u, [&](const NodeID v) {
+        if (!_boundary_marker.get(v)) {
+          _boundary_marker.set(v);
+          _boundary_nodes.push_back(v);
+        }
+      });
+    }
+  }
 
   // reset datastructures for next run
   for (const std::size_t i : {0, 1}) {
@@ -351,7 +375,7 @@ EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingP
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
 EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>::init_pq(
-    const PartitionedGraph &p_graph
+    const PartitionedGraph &p_graph, const bool incremental
 ) {
   KASSERT(_queues[0].empty());
   KASSERT(_queues[1].empty());
@@ -361,53 +385,89 @@ EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingP
   const auto &g = *_graph;
   const BlockID *part = p_graph.raw_partition().data();
   EdgeWeight *wd = _weighted_degrees.data();
+  const bool track_boundary = (_r_ctx.num_iterations > 1);
   const bool forward = _rand.random_bool();
 
   g.with_adjacency([&](const auto &adjacency) {
-    const bool compute_wd = !_weighted_degrees_ready;
-
-    auto scan_full = [&](auto compute_wd_tag) {
-      constexpr bool kComputeWd = decltype(compute_wd_tag)::value;
-      const auto process_node = [&](const NodeID u) {
+    if (incremental && _boundary_nodes.size() * 2 < n) {
+      const auto process_boundary_node = [&](const NodeID u) {
         const BlockID u_block = part[u];
         EdgeWeight ext = 0;
-        EdgeWeight weighted_degree = 0;
         adjacency.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
           ext += (part[v] != u_block) ? weight : 0;
-          if constexpr (kComputeWd) {
-            if (adjacency.is_edge_weighted()) {
-              weighted_degree += weight;
-            }
-          }
         });
-        if constexpr (kComputeWd) {
-          wd[u] = adjacency.is_edge_weighted() ? weighted_degree
-                                               : static_cast<EdgeWeight>(adjacency.degree(u));
-        }
-
         if (ext != 0) {
           _queues[u_block].push_unsorted(u, wd[u] - 2 * ext);
           total_external_weight += ext;
         }
       };
 
+      const NodeID *bn_data = _boundary_nodes.data();
+      const std::size_t bn_size = _boundary_nodes.size();
       if (forward) {
-        for (NodeID u = 0; u < n; ++u) {
-          process_node(u);
+        for (std::size_t i = 0; i < bn_size; ++i) {
+          process_boundary_node(bn_data[i]);
         }
       } else {
-        for (NodeID u = n; u-- > 0;) {
-          process_node(u);
+        for (std::size_t i = bn_size; i-- > 0;) {
+          process_boundary_node(bn_data[i]);
         }
       }
-    };
-
-    if (compute_wd) {
-      scan_full(std::true_type{});
     } else {
-      scan_full(std::false_type{});
+      if (track_boundary) {
+        _boundary_marker.reset();
+        _boundary_nodes.clear();
+      }
+
+      const bool compute_wd = !_weighted_degrees_ready;
+
+      auto scan_full = [&](auto compute_wd_tag) {
+        constexpr bool kComputeWd = decltype(compute_wd_tag)::value;
+        const auto process_node = [&](const NodeID u) {
+          const BlockID u_block = part[u];
+          EdgeWeight ext = 0;
+          EdgeWeight weighted_degree = 0;
+          adjacency.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
+            ext += (part[v] != u_block) ? weight : 0;
+            if constexpr (kComputeWd) {
+              if (adjacency.is_edge_weighted()) {
+                weighted_degree += weight;
+              }
+            }
+          });
+          if constexpr (kComputeWd) {
+            wd[u] = adjacency.is_edge_weighted() ? weighted_degree
+                                                 : static_cast<EdgeWeight>(adjacency.degree(u));
+          }
+
+          if (ext != 0) {
+            _queues[u_block].push_unsorted(u, wd[u] - 2 * ext);
+            total_external_weight += ext;
+            if (track_boundary) {
+              _boundary_marker.set(u);
+              _boundary_nodes.push_back(u);
+            }
+          }
+        };
+
+        if (forward) {
+          for (NodeID u = 0; u < n; ++u) {
+            process_node(u);
+          }
+        } else {
+          for (NodeID u = n; u-- > 0;) {
+            process_node(u);
+          }
+        }
+      };
+
+      if (compute_wd) {
+        scan_full(std::true_type{});
+      } else {
+        scan_full(std::false_type{});
+      }
+      _weighted_degrees_ready = true;
     }
-    _weighted_degrees_ready = true;
   });
 
   _queues[0].build_heap();
