@@ -168,7 +168,7 @@ void InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
     _weighted_degrees.resize(graph.n());
   }
 
-  init_weighted_degrees();
+  _weighted_degrees_ready = false;
 }
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
@@ -360,31 +360,54 @@ EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingP
   std::int64_t total_external_weight = 0;
   const auto &g = *_graph;
   const BlockID *__restrict__ part = p_graph.raw_partition().data();
-  const EdgeWeight *__restrict__ wd = _weighted_degrees.data();
+  EdgeWeight *__restrict__ wd = _weighted_degrees.data();
   const bool forward = _rand.random_bool();
 
   g.with_adjacency([&](const auto &adjacency) {
-    const auto process_node = [&](const NodeID u) {
-      const BlockID u_block = part[u];
-      EdgeWeight ext = 0;
-      adjacency.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
-        ext += (part[v] != u_block) ? weight : 0;
-      });
-      if (ext != 0) {
-        _queues[u_block].push_unsorted(u, wd[u] - 2 * ext);
-        total_external_weight += ext;
+    const bool compute_wd = !_weighted_degrees_ready;
+
+    auto scan_full = [&](auto compute_wd_tag) {
+      constexpr bool kComputeWd = decltype(compute_wd_tag)::value;
+      const auto process_node = [&](const NodeID u) {
+        const BlockID u_block = part[u];
+        EdgeWeight ext = 0;
+        EdgeWeight weighted_degree = 0;
+        adjacency.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
+          ext += (part[v] != u_block) ? weight : 0;
+          if constexpr (kComputeWd) {
+            if (adjacency.is_edge_weighted()) {
+              weighted_degree += weight;
+            }
+          }
+        });
+        if constexpr (kComputeWd) {
+          wd[u] = adjacency.is_edge_weighted() ? weighted_degree
+                                               : static_cast<EdgeWeight>(adjacency.degree(u));
+        }
+
+        if (ext != 0) {
+          _queues[u_block].push_unsorted(u, wd[u] - 2 * ext);
+          total_external_weight += ext;
+        }
+      };
+
+      if (forward) {
+        for (NodeID u = 0; u < n; ++u) {
+          process_node(u);
+        }
+      } else {
+        for (NodeID u = n; u-- > 0;) {
+          process_node(u);
+        }
       }
     };
 
-    if (forward) {
-      for (NodeID u = 0; u < n; ++u) {
-        process_node(u);
-      }
+    if (compute_wd) {
+      scan_full(std::true_type{});
     } else {
-      for (NodeID u = n; u-- > 0;) {
-        process_node(u);
-      }
+      scan_full(std::false_type{});
     }
+    _weighted_degrees_ready = true;
   });
 
   _queues[0].build_heap();
@@ -404,18 +427,6 @@ EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingP
   });
   const EdgeWeight weighted_internal_degree = _weighted_degrees[u] - weighted_external_degree;
   return weighted_internal_degree - weighted_external_degree;
-}
-
-template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
-void InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>::
-    init_weighted_degrees() {
-  for (const NodeID u : _graph->nodes()) {
-    EdgeWeight weighted_degree = 0;
-    _graph->adjacent_nodes(u, [&](const NodeID, const EdgeWeight weight) {
-      weighted_degree += weight;
-    });
-    _weighted_degrees[u] = weighted_degree;
-  }
 }
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
