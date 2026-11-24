@@ -275,8 +275,8 @@ private:
   ) const {
     constexpr auto kThreshold = ParallelRatingMap<NodeID, EdgeWeight>::kFlushThreshold;
     decltype(auto) accumulator = [&]() -> decltype(auto) {
-      if constexpr (requires { ratings.accumulator(); }) {
-        return ratings.accumulator();
+      if constexpr (requires { ratings.fast_accumulator(); }) {
+        return ratings.fast_accumulator();
       } else {
         return (ratings);
       }
