@@ -209,34 +209,18 @@ private:
     const NodeID degree = _graph.degree(u);
     const NodeWeight u_weight = _graph.node_weight(u);
     const NodeID from = _state_view.cluster(u);
-    const std::size_t upper_bound = std::min<NodeID>(degree, _graph.n());
+
+    const std::size_t upper_bound =
+        std::min<std::size_t>(static_cast<std::size_t>(degree), _graph.n());
     const std::size_t map_bound =
         kDefer ? std::min(upper_bound, ParallelRatingMap<NodeID, EdgeWeight>::kFlushThreshold)
                : upper_bound;
 
     const auto target = local.ratings.execute(map_bound, [&](auto &ratings) -> std::optional<NodeID> {
-      if constexpr (kDefer) {
-        if (NeighborhoodRatings::accumulate_with_capacity(
-                _graph,
-                u,
-                ratings,
-                map_bound,
-                ParallelRatingMap<NodeID, EdgeWeight>::kFlushThreshold,
-                [&](const NodeID v) { return _state_view.cluster(v); },
-                [](const NodeID) { return true; }
-            )) [[unlikely]] {
-          ratings.clear();
-          _deferred_nodes.push_back(u);
-          return std::nullopt;
-        }
-      } else {
-        NeighborhoodRatings::accumulate(
-            _graph,
-            u,
-            ratings,
-            [&](const NodeID v) { return _state_view.cluster(v); },
-            [](const NodeID) { return true; }
-        );
+      if (accumulate_ratings<kDefer>(u, upper_bound, ratings)) [[unlikely]] {
+        ratings.clear();
+        _deferred_nodes.push_back(u);
+        return std::nullopt;
       }
 
       if constexpr (kTrackActive) {
@@ -258,6 +242,43 @@ private:
     if (target && *target != from) {
       record_move(_state_view.commit<false, kTrackActive>(_graph, u, from, *target, u_weight), local);
     }
+  }
+
+  template <bool kDefer, typename Map>
+  [[nodiscard]] KAMINPAR_INLINE bool accumulate_ratings(
+      const NodeID u, const std::size_t upper_bound, Map &ratings
+  ) const {
+    constexpr auto kThreshold = ParallelRatingMap<NodeID, EdgeWeight>::kFlushThreshold;
+    decltype(auto) accumulator = [&]() -> decltype(auto) {
+      if constexpr (requires { ratings.accumulator(); }) {
+        return ratings.accumulator();
+      } else {
+        return (ratings);
+      }
+    }();
+
+    const auto add_rating = [&](const NodeID v, const EdgeWeight weight) {
+      const NodeID cluster = _state_view.cluster(v);
+      if constexpr (requires { accumulator.add(cluster, weight); }) {
+        accumulator.add(cluster, weight);
+      } else {
+        accumulator[cluster] += weight;
+      }
+    };
+
+    if constexpr (kDefer) {
+      if (upper_bound >= kThreshold) [[unlikely]] {
+        bool full = false;
+        _graph.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
+          add_rating(v, weight);
+          full = accumulator.size() >= kThreshold;
+          return full;
+        });
+        return full;
+      }
+    }
+    _graph.adjacent_nodes(u, add_rating);
+    return false;
   }
 
   template <typename Selection>
