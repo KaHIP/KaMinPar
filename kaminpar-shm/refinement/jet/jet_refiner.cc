@@ -22,9 +22,11 @@
 #include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_reduce.h>
 
+#include "kaminpar-shm/context.h"
 #include "kaminpar-shm/datastructures/partitioned_graph.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/overload_balancer.h"
+#include "kaminpar-shm/refinement/catalog.h"
 #include "kaminpar-shm/refinement/gains/on_the_fly_gain_cache.h"
 #include "kaminpar-shm/refinement/gains/sparse_gain_cache.h"
 #include "kaminpar-shm/refinement/jet/jet_balancer.h"
@@ -70,7 +72,9 @@ template <typename Graph> class JetRefinerImpl {
   using OnTheFlyCache = OnTheFlyGainCache<Graph, false, false, true>;
 
 public:
-  JetRefinerImpl(const Context &ctx) : _ctx(ctx) {}
+  JetRefinerImpl(const JetRefinementContext &config, GainCacheParameters cache_parameters)
+      : _config(config),
+        _cache_parameters(cache_parameters) {}
 
   JetRefinerImpl(const JetRefinerImpl &) = delete;
   JetRefinerImpl &operator=(const JetRefinerImpl &) = delete;
@@ -78,20 +82,20 @@ public:
   JetRefinerImpl(JetRefinerImpl &&) noexcept = default;
   JetRefinerImpl &operator=(JetRefinerImpl &&) = default;
 
-  void initialize(const PartitionedGraph &p_graph) {
+  void initialize(const shm::Graph &graph) {
     SCOPED_TIMER("Jet Refiner");
     SCOPED_TIMER("Initialization");
 
-    const bool is_coarse_level = p_graph.graph().level() > 0;
+    const bool is_coarse_level = graph.level() > 0;
 
     if (is_coarse_level) {
-      _num_rounds = _ctx.refinement.jet.num_rounds_on_coarse_level;
-      _initial_gain_temp = _ctx.refinement.jet.initial_gain_temp_on_coarse_level;
-      _final_gain_temp = _ctx.refinement.jet.final_gain_temp_on_coarse_level;
+      _num_rounds = _config.num_rounds_on_coarse_level;
+      _initial_gain_temp = _config.initial_gain_temp_on_coarse_level;
+      _final_gain_temp = _config.final_gain_temp_on_coarse_level;
     } else {
-      _num_rounds = _ctx.refinement.jet.num_rounds_on_fine_level;
-      _initial_gain_temp = _ctx.refinement.jet.initial_gain_temp_on_fine_level;
-      _final_gain_temp = _ctx.refinement.jet.final_gain_temp_on_fine_level;
+      _num_rounds = _config.num_rounds_on_fine_level;
+      _initial_gain_temp = _config.initial_gain_temp_on_fine_level;
+      _final_gain_temp = _config.final_gain_temp_on_fine_level;
     }
 
     DBG << "Initialized Jet refiner: " << _num_rounds << " rounds, gain temperature in range ["
@@ -103,7 +107,7 @@ public:
     if (_num_rounds <= 0 || p_graph.k() < 2) {
       return false;
     }
-    const auto strategy = _ctx.refinement.jet.gain_cache_strategy;
+    const auto strategy = _config.gain_cache_strategy;
     if (strategy != GainCacheStrategy::SPARSE && strategy != GainCacheStrategy::ON_THE_FLY) {
       throw std::invalid_argument("Jet supports only sparse and on-the-fly gain caches");
     }
@@ -122,8 +126,8 @@ private:
     const UnsignedEdgeWeight packed_limit =
         std::numeric_limits<UnsignedEdgeWeight>::max() >> math::ceil_log2(k);
     const EdgeID degree_threshold = std::max<EdgeID>(
-        k * _ctx.refinement.kway_fm.k_based_high_degree_threshold,
-        _ctx.refinement.kway_fm.constant_high_degree_threshold
+        k * _cache_parameters.k_based_high_degree_threshold,
+        _cache_parameters.constant_high_degree_threshold
     );
     // SparseGainCache assigns complete degree buckets to packed hash rows.
     NodeID packed_nodes = 0;
@@ -158,7 +162,7 @@ private:
     START_TIMER("Allocation");
     auto &stored_cache = std::get<std::unique_ptr<GainCache>>(_gain_caches);
     if (!stored_cache) {
-      stored_cache = std::make_unique<GainCache>(_ctx, graph.n(), p_graph.k());
+      stored_cache = std::make_unique<GainCache>(_cache_parameters, graph.n(), p_graph.k());
     }
     GainCache &gain_cache = *stored_cache;
     gain_cache.initialize(graph, p_graph);
@@ -182,15 +186,12 @@ private:
     };
 
     TrackedGainCache tracked_cache(gain_cache, track_move);
-    BlockParallelOverloadBalancer overload_balancer(_ctx);
-    JetBalancer<Graph, decltype(tracked_cache)> jet_balancer(_ctx);
-    const bool use_jet_balancer =
-        _ctx.refinement.jet.balancing_algorithm == JetBalancingAlgorithm::JET;
+    BlockParallelOverloadBalancer overload_balancer;
+    JetBalancer<Graph, decltype(tracked_cache)> jet_balancer;
+    const bool use_jet_balancer = _config.balancing_algorithm == JetBalancingAlgorithm::JET;
     const auto initialize_balancer = [&] {
-      if (use_jet_balancer) {
-        jet_balancer.initialize(p_graph);
-      } else {
-        overload_balancer.initialize(p_graph);
+      if (!use_jet_balancer) {
+        overload_balancer.initialize(p_graph.graph());
         overload_balancer.track_moves([&](const NodeID u, const BlockID from, const BlockID to) {
           tracked_cache.move(u, from, to);
         });
@@ -221,12 +222,11 @@ private:
     bool previous_lp_moved = false;
     STOP_TIMER();
 
-    const int max_num_fruitless_iterations = (_ctx.refinement.jet.num_fruitless_iterations == 0)
+    const int max_num_fruitless_iterations = (_config.num_fruitless_iterations == 0)
                                                  ? std::numeric_limits<int>::max()
-                                                 : _ctx.refinement.jet.num_fruitless_iterations;
-    const int max_num_iterations = (_ctx.refinement.jet.num_iterations == 0)
-                                       ? std::numeric_limits<int>::max()
-                                       : _ctx.refinement.jet.num_iterations;
+                                                 : _config.num_fruitless_iterations;
+    const int max_num_iterations =
+        (_config.num_iterations == 0) ? std::numeric_limits<int>::max() : _config.num_iterations;
     DBG << "Running JET refinement for at most " << max_num_iterations << " iterations and at most "
         << max_num_fruitless_iterations << " fruitless iterations";
 
@@ -379,8 +379,7 @@ private:
         const bool improved_cut = violation == best_violation && final_cut < best_cut;
         const bool significant_improvement =
             improved_balance ||
-            (improved_cut &&
-             best_cut - final_cut > (1.0 - _ctx.refinement.jet.fruitless_threshold) * best_cut);
+            (improved_cut && best_cut - final_cut > (1.0 - _config.fruitless_threshold) * best_cut);
 
         TIMED_SCOPE("Update best partition") {
           if (improved_balance || improved_cut) {
@@ -399,11 +398,11 @@ private:
         if (significant_improvement) {
           DBG << "Improved cut from " << initial_cut << " to " << best_cut << " to " << final_cut
               << ": resetting number of fruitless iterations (threshold: "
-              << _ctx.refinement.jet.fruitless_threshold << ")";
+              << _config.fruitless_threshold << ")";
           cur_fruitless_iteration = 0;
         } else {
           DBG << "Fruitless edge cut change from " << initial_cut << " to " << best_cut << " to "
-              << final_cut << " (threshold: " << _ctx.refinement.jet.fruitless_threshold
+              << final_cut << " (threshold: " << _config.fruitless_threshold
               << "): incrementing fruitless iterations counter to " << cur_fruitless_iteration;
         }
 
@@ -448,7 +447,8 @@ private:
   }
 
 private:
-  const Context &_ctx;
+  const JetRefinementContext &_config;
+  GainCacheParameters _cache_parameters;
   // Retain allocations across refinement calls and uncoarsening levels. Each
   // backend refreshes its graph/partition pointers when it is initialized.
   std::tuple<std::unique_ptr<SparseCache>, std::unique_ptr<OnTheFlyCache>> _gain_caches;
@@ -458,8 +458,9 @@ private:
   double _final_gain_temp = 0.0;
 };
 
-JetRefiner::JetRefiner(const Context &ctx)
-    : _ctx(ctx),
+JetRefiner::JetRefiner(const JetRefinementContext &config, GainCacheParameters cache_parameters)
+    : _config(config),
+      _cache_parameters(cache_parameters),
       _impl(std::make_unique<ReifiedGraphComponent<JetRefinerImpl>>()) {}
 
 JetRefiner::~JetRefiner() = default;
@@ -468,9 +469,9 @@ std::string JetRefiner::name() const {
   return "Jet";
 }
 
-void JetRefiner::initialize(const PartitionedGraph &p_graph) {
-  reified(p_graph, [&]<typename Graph>(const Graph &) {
-    _impl->ensure<Graph>(_ctx).initialize(p_graph);
+void JetRefiner::initialize(const Graph &graph) {
+  reified(graph, [&]<typename Graph>(const Graph &) {
+    _impl->ensure<Graph>(_config, _cache_parameters).initialize(graph);
   });
 }
 
@@ -479,5 +480,39 @@ bool JetRefiner::refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx
     return impl.refine(p_graph, graph, p_ctx);
   });
 }
+
+namespace {
+
+void print_config(const RefinementContext &r_ctx, std::ostream &out) {
+  if (r_ctx.includes_algorithm(RefinementAlgorithm::JET)) {
+    out << "Jet refinement:               " << RefinementAlgorithm::JET << "\n";
+    out << "  Gain cache:                 " << r_ctx.jet.gain_cache_strategy << "\n";
+    out << "  Balancer:                   " << r_ctx.jet.balancing_algorithm << "\n";
+    out << "  Number of rounds:           coarse " << r_ctx.jet.num_rounds_on_coarse_level
+        << ", fine " << r_ctx.jet.num_rounds_on_fine_level << "\n";
+    out << "  Number of iterations:       max " << r_ctx.jet.num_iterations << ", or "
+        << r_ctx.jet.num_fruitless_iterations << " fruitless (improvement < "
+        << 100.0 * (1 - r_ctx.jet.fruitless_threshold) << "%)\n";
+    out << "  Gain temperature:           coarse [" << r_ctx.jet.initial_gain_temp_on_coarse_level
+        << ", " << r_ctx.jet.final_gain_temp_on_coarse_level << "], " << "fine ["
+        << r_ctx.jet.initial_gain_temp_on_fine_level << ", "
+        << r_ctx.jet.final_gain_temp_on_fine_level << "]\n";
+  }
+}
+
+} // namespace
+
+constinit const RefinerComponent jet_refiner_component{
+    .id = RefinementAlgorithm::JET,
+    .name = "jet",
+    .aliases = {},
+    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+    .make = [](RefinerInputs inputs) -> std::unique_ptr<Refiner> {
+      return std::make_unique<JetRefiner>(
+          inputs.config.jet, inputs.config.kway_fm.gain_cache_parameters()
+      );
+    },
+    .print_config = print_config,
+};
 
 } // namespace kaminpar::shm

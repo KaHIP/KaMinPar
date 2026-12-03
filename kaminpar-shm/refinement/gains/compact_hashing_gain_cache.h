@@ -59,10 +59,11 @@ public:
   constexpr static bool kIteratesExactGains = iterate_exact_gains;
 
   CompactHashingGainCache(
-      const Context &ctx, const NodeID preallocate_n, [[maybe_unused]] BlockID preallocate_k
+      const GainCacheParameters /* parameters */,
+      const NodeID preallocate_n,
+      [[maybe_unused]] BlockID preallocate_k
   )
-      : _ctx(ctx),
-        // Since we do not know the size of the gain cache in advance (depends on vertex degrees),
+      : // Since we do not know the size of the gain cache in advance (depends on vertex degrees),
         // we cannot preallocate it
         _gain_cache(0, static_array::noinit),
         _weighted_degrees(preallocate_n, static_array::noinit) {}
@@ -580,8 +581,6 @@ private:
         __atomic_load_n(&_weighted_degrees[node], __ATOMIC_RELAXED) & kWeightedDegreeMask
     );
   }
-
-  const Context &_ctx;
 
   const Graph *_graph = nullptr;
   const PartitionedGraph *_p_graph = nullptr;

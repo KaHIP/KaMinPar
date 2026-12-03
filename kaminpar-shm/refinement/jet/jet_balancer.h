@@ -54,10 +54,6 @@ public:
     std::size_t fallback_moves = 0;
   };
 
-  explicit JetBalancer(const Context &) {}
-
-  void initialize(const PartitionedGraph &) {}
-
   [[nodiscard]] const Statistics &statistics() const {
     return _statistics;
   }

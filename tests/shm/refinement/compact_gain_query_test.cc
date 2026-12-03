@@ -42,7 +42,9 @@ TEST(CompactGainIterationTest, ZeroWeightRowsStillEnumerateNonadjacentTargets) {
     auto p_graph = make_p_graph(graph, k, {0, 0, 1, 1});
     Context ctx = create_default_context();
     ctx.partition.setup(graph, k, .03);
-    NormalCompactHashingGainCache<CSRGraph> cache(ctx, graph.n(), k);
+    NormalCompactHashingGainCache<CSRGraph> cache(
+        ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), k
+    );
     cache.initialize(graph.csr_graph(), p_graph);
     std::vector<unsigned> visits(k, 0);
     cache.gains(0, 0, [&](const BlockID to, auto &&gain) {
@@ -83,7 +85,7 @@ template <template <typename> typename CacheType> void check_width_case(const Wi
   auto p_graph = make_p_graph(graph, item.k, {0, 0, 1});
   Context ctx = create_default_context();
   ctx.partition.setup(graph, item.k, 0.03);
-  CacheType<CSRGraph> cache(ctx, graph.n(), item.k);
+  CacheType<CSRGraph> cache(ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), item.k);
   cache.initialize(graph.csr_graph(), p_graph);
 
   auto check = [&](auto &&query) {
@@ -163,7 +165,7 @@ TEST(CompactGainQueryConcurrencyTest, ScopedQueryCanOverlapHashTableNeighborMove
   auto p_graph = make_p_graph(graph, 16, {0, 1, 1, 1, 1, 1, 1, 1});
   Context ctx = create_default_context();
   ctx.partition.setup(graph, p_graph.k(), 0.03);
-  Cache cache(ctx, graph.n(), p_graph.k());
+  Cache cache(ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), p_graph.k());
   cache.initialize(graph.csr_graph(), p_graph);
 
   cache.with_gain_query(0, [&](auto &&query) {
@@ -219,7 +221,7 @@ TYPED_TEST_SUITE(CompactUnitDegreeTest, UnitDegreeGraphTypes);
 template <typename GraphType, template <typename> typename CacheType>
 void check_unit_degree_lifecycle(const BlockID k) {
   Context ctx = create_default_context();
-  CacheType<GraphType> cache(ctx, 0, k);
+  CacheType<GraphType> cache(ctx.refinement.kway_fm.gain_cache_parameters(), 0, k);
   // The same cache switches representation eligibility repeatedly. Zero-weight
   // edges retain nonzero degree and must keep the weighted width-zero path.
   for (const EdgeWeight weight : {1, 2, 0, 16, 1}) {
@@ -283,7 +285,9 @@ TYPED_TEST(CompactUnitDegreeTest, UnitQueriesCanOverlapPackedHashWriterLocks) {
   auto p_graph = make_p_graph(graph, 16, {0, 1, 1, 1, 1, 1, 1, 1});
   Context ctx = create_default_context();
   ctx.partition.setup(graph, p_graph.k(), 0.03);
-  LargeKCompactHashingGainCache<TypeParam> cache(ctx, graph.n(), p_graph.k());
+  LargeKCompactHashingGainCache<TypeParam> cache(
+      ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), p_graph.k()
+  );
   cache.initialize(concrete, p_graph);
   cache.with_gain_query(0, [&](auto &&query) {
     std::barrier start(3);
@@ -333,12 +337,12 @@ TEST_P(CompactGainQueryBalancerTest, SerialRebalanceRetainsTargetsMovesAndRandom
   Context ctx = create_default_context();
   ctx.parallel.num_threads = 1;
   ctx.partition.setup(graph, p_graph.k(), 0.03);
-  Cache cache(ctx, graph.n(), p_graph.k());
+  Cache cache(ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), p_graph.k());
   cache.initialize(graph.csr_graph(), p_graph);
   Random::instance().reinit(17);
 
   std::vector<std::tuple<NodeID, BlockID, BlockID>> moves;
-  MultiQueueOverloadBalancer balancer(ctx);
+  MultiQueueOverloadBalancer balancer(ctx.parallel.num_threads);
   balancer.track_moves([&](const NodeID u, const BlockID from, const BlockID to) {
     cache.move(u, from, to);
     moves.emplace_back(u, from, to);

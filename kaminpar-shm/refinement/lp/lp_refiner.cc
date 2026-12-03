@@ -15,6 +15,8 @@
 #include "kaminpar-shm/algorithms/label_propagation/balanced_state.h"
 #include "kaminpar-shm/algorithms/label_propagation/node_processing.h"
 #include "kaminpar-shm/algorithms/label_propagation/rating_map_pool.h"
+#include "kaminpar-shm/context.h"
+#include "kaminpar-shm/refinement/catalog.h"
 
 #include "kaminpar-common/heap_profiler.h"
 #include "kaminpar-common/timer.h"
@@ -73,7 +75,6 @@ public:
   bool run() {
     _workspace.ensure_capacity(_p_ctx.k);
     _workspace.state.reset(_p_graph, _p_ctx, _communities);
-    initialize_iteration_order();
 
     lp::BalancedNodeProcessor processor(
         _graph, _workspace.state, _workspace.rating_maps, _workspace.statistics, _p_ctx.k
@@ -96,14 +97,6 @@ public:
   }
 
 private:
-  void initialize_iteration_order() {
-    if (_lp_ctx.iteration_order == LabelPropagationIterationOrder::IN_ORDER) {
-      _in_order.initialize(_graph.n());
-    } else {
-      _chunk_shuffled.initialize(_graph);
-    }
-  }
-
   template <typename Kernel> void for_each(Kernel &kernel) {
     if (_lp_ctx.iteration_order == LabelPropagationIterationOrder::IN_ORDER) {
       _in_order.for_each(kernel);
@@ -126,11 +119,17 @@ private:
 
 class LPRefinerImplWrapper {
 public:
-  explicit LPRefinerImplWrapper(const Context &ctx)
-      : _lp_ctx(ctx.refinement.lp),
+  explicit LPRefinerImplWrapper(const LabelPropagationRefinementContext &config)
+      : _lp_ctx(config),
         _chunk_shuffled(_permutations) {}
 
-  void initialize(const PartitionedGraph &) {}
+  void initialize(const Graph &graph) {
+    if (_lp_ctx.iteration_order == LabelPropagationIterationOrder::IN_ORDER) {
+      _in_order.initialize(graph.n());
+    } else {
+      reified(graph, [&](const auto &concrete) { _chunk_shuffled.initialize(concrete); });
+    }
+  }
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
     SCOPED_HEAP_PROFILER("Label Propagation");
@@ -166,8 +165,8 @@ private:
   std::span<const NodeID> _communities;
 };
 
-LabelPropagationRefiner::LabelPropagationRefiner(const Context &ctx)
-    : _impl_wrapper(std::make_unique<LPRefinerImplWrapper>(ctx)) {}
+LabelPropagationRefiner::LabelPropagationRefiner(const LabelPropagationRefinementContext &config)
+    : _impl_wrapper(std::make_unique<LPRefinerImplWrapper>(config)) {}
 
 LabelPropagationRefiner::~LabelPropagationRefiner() = default;
 
@@ -175,8 +174,8 @@ std::string LabelPropagationRefiner::name() const {
   return "Label Propagation";
 }
 
-void LabelPropagationRefiner::initialize(const PartitionedGraph &p_graph) {
-  _impl_wrapper->initialize(p_graph);
+void LabelPropagationRefiner::initialize(const Graph &graph) {
+  _impl_wrapper->initialize(graph);
 }
 
 bool LabelPropagationRefiner::refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
@@ -186,5 +185,35 @@ bool LabelPropagationRefiner::refine(PartitionedGraph &p_graph, const PartitionC
 void LabelPropagationRefiner::set_communities(std::span<const NodeID> communities) {
   _impl_wrapper->set_communities(communities);
 }
+
+namespace {
+
+void print_config(const RefinementContext &r_ctx, std::ostream &out) {
+  if (r_ctx.includes_algorithm(RefinementAlgorithm::LABEL_PROPAGATION) ||
+      r_ctx.includes_algorithm(RefinementAlgorithm::UNCONSTRAINED_LABEL_PROPAGATION)) {
+    out << "Label propagation:\n";
+    out << "  Number of iterations:       " << r_ctx.lp.num_iterations << "\n";
+    if (r_ctx.includes_algorithm(RefinementAlgorithm::UNCONSTRAINED_LABEL_PROPAGATION)) {
+      out << "  Unconstrained min gain:     "
+          << 100.0 * r_ctx.lp.unconstrained_min_improvement_factor << "%\n";
+    }
+    if (r_ctx.includes_algorithm(RefinementAlgorithm::LABEL_PROPAGATION)) {
+      out << "  Iteration order:            " << r_ctx.lp.iteration_order << "\n";
+    }
+  }
+}
+
+} // namespace
+
+constinit const RefinerComponent lp_refiner_component{
+    .id = RefinementAlgorithm::LABEL_PROPAGATION,
+    .name = "lp",
+    .aliases = {},
+    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
+    .make = [](RefinerInputs inputs) -> std::unique_ptr<Refiner> {
+      return std::make_unique<LabelPropagationRefiner>(inputs.config.lp);
+    },
+    .print_config = print_config,
+};
 
 } // namespace kaminpar::shm

@@ -35,7 +35,9 @@ public:
     return "Unknown";
   }
 
-  virtual void initialize(const PartitionedGraph &p_graph) = 0;
+  /// Prepares graph-dependent state before each refinement pass, including repeated stages
+  /// on the same level. Read the current block assignment and bounds in refine().
+  virtual void initialize(const Graph &) {}
 
   virtual bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) = 0;
 
@@ -58,8 +60,6 @@ protected:
 
 class NoopRefiner : public Refiner {
 public:
-  void initialize(const PartitionedGraph &) final {}
-
   bool refine(PartitionedGraph &, const PartitionContext &) final {
     return false;
   }

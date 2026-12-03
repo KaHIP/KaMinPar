@@ -33,7 +33,7 @@ class BlockParallelOverloadBalancer : public Refiner {
 public:
   using MoveTracker = std::function<void(NodeID, BlockID, BlockID)>;
 
-  explicit BlockParallelOverloadBalancer(const Context &ctx);
+  BlockParallelOverloadBalancer() = default;
 
   ~BlockParallelOverloadBalancer() override;
 
@@ -44,8 +44,6 @@ public:
   BlockParallelOverloadBalancer(BlockParallelOverloadBalancer &&) noexcept = delete;
 
   [[nodiscard]] std::string name() const final;
-
-  void initialize(const PartitionedGraph &p_graph) final;
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
@@ -67,8 +65,6 @@ private:
   bool move_to_random_block(NodeID node);
 
   bool move_node_if_possible(NodeID node, BlockID from, BlockID to);
-
-  const Context &_ctx;
 
   const PartitionContext *_p_ctx;
   PartitionedGraph *_p_graph;

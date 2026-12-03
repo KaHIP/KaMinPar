@@ -31,8 +31,6 @@ public:
 
   [[nodiscard]] std::string name() const final;
 
-  void initialize(const PartitionedGraph &p_graph) final;
-
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
   void set_communities(std::span<const NodeID> communities) final;

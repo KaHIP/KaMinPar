@@ -57,7 +57,8 @@ with_gain_query(const GainCache &gain_cache, const NodeID node, Lambda &&consume
 
 } // namespace
 
-MultiQueueOverloadBalancer::MultiQueueOverloadBalancer(const Context &ctx) : _ctx(ctx) {}
+MultiQueueOverloadBalancer::MultiQueueOverloadBalancer(int num_threads)
+    : _num_threads(num_threads) {}
 
 MultiQueueOverloadBalancer::~MultiQueueOverloadBalancer() = default;
 
@@ -82,10 +83,6 @@ std::string MultiQueueOverloadBalancer::name() const {
   return "Multi-Queue Overload Balancer";
 }
 
-void MultiQueueOverloadBalancer::initialize(const PartitionedGraph &) {
-  // Nothing to do.
-}
-
 void MultiQueueOverloadBalancer::track_moves(MoveTracker move_tracker) {
   _move_tracker = std::move(move_tracker);
 }
@@ -99,7 +96,7 @@ bool MultiQueueOverloadBalancer::refine(PartitionedGraph &p_graph, const Partiti
   }
 
   reified(*_p_graph, [&]<typename Graph>(const Graph &graph) {
-    auto &gain_cache = _gain_cache.emplace<Graph>(_ctx, p_graph.k(), p_graph.k());
+    auto &gain_cache = _gain_cache.emplace<Graph>(GainCacheParameters{}, p_graph.k(), p_graph.k());
     gain_cache.initialize(graph, p_graph);
     run_refinement(graph, gain_cache);
   });
@@ -130,7 +127,7 @@ bool MultiQueueOverloadBalancer::begin_refinement(
     _pq_handles[node] = PQ::kInvalidID;
   });
 
-  const std::size_t num_pqs = std::max(2, 2 * _ctx.parallel.num_threads);
+  const std::size_t num_pqs = std::max(2, 2 * _num_threads);
   _pqs.clear();
   _pqs.reserve(num_pqs);
   for (std::size_t i = 0; i < num_pqs; ++i) {

@@ -118,7 +118,7 @@ SyncInitialPartitioner::partition(const Coarsener *coarsener, const PartitionCon
       small_ctx.parallel.num_threads = static_cast<int>(num_current_threads);
 
       auto refiner = factory::create_refiner(small_ctx);
-      refiner->initialize(p_graph);
+      refiner->initialize(p_graph.graph());
       refiner->refine(p_graph, p_ctx);
 
       // extend partition

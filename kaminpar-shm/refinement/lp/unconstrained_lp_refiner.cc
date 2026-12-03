@@ -20,6 +20,7 @@
 #include "kaminpar-shm/algorithms/label_propagation/rating_map_pool.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/multi_queue_overload_balancer.h"
+#include "kaminpar-shm/refinement/catalog.h"
 
 #include "kaminpar-common/console_io.h"
 #include "kaminpar-common/heap_profiler.h"
@@ -36,12 +37,21 @@ template <typename Graph> class UnconstrainedLPRefinerImpl {
   static constexpr std::size_t kInfiniteIterations = std::numeric_limits<std::size_t>::max();
 
 public:
-  explicit UnconstrainedLPRefinerImpl(const Context &ctx)
-      : _lp_ctx(ctx.refinement.lp),
-        _balancer(ctx) {}
+  explicit UnconstrainedLPRefinerImpl(
+      const LabelPropagationRefinementContext &config, int num_threads
+  )
+      : _lp_ctx(config),
+        _balancer(num_threads) {}
 
-  void initialize(const Graph *graph) {
-    _graph = graph;
+  void initialize(const Graph &graph) {
+    _graph = &graph;
+    const NodeID n = graph.n();
+    if (_active.size() != n) {
+      _active.resize(n);
+      _next_active.resize(n);
+      _moved.resize(n);
+      _round_start_partition.resize(n, ::kaminpar::static_array::noinit);
+    }
   }
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
@@ -49,9 +59,10 @@ public:
     KASSERT(p_graph.k() <= p_ctx.k);
     SCOPED_HEAP_PROFILER("Unconstrained Label Propagation");
 
-    allocate(p_graph);
+    _rating_maps.ensure_capacity(p_graph.k());
+    _round_moved_nodes = tbb::enumerable_thread_specific<std::vector<NodeID>>();
 
-    _balancer.initialize(p_graph);
+    _balancer.initialize(p_graph.graph());
     _balancer.track_moves([&](const NodeID u, const BlockID from, const BlockID) {
       record_moved_node(u, from);
     });
@@ -113,19 +124,6 @@ public:
   }
 
 private:
-  void allocate(const PartitionedGraph &p_graph) {
-    const NodeID n = p_graph.n();
-    if (_active.size() != n) {
-      _active.resize(n);
-      _next_active.resize(n);
-      _moved.resize(n);
-      _round_start_partition.resize(n, ::kaminpar::static_array::noinit);
-    }
-
-    _rating_maps.ensure_capacity(p_graph.k());
-    _round_moved_nodes = tbb::enumerable_thread_specific<std::vector<NodeID>>();
-  }
-
   template <typename Lambda> void adjacent_nodes(const NodeID u, Lambda &&lambda) const {
     _graph->adjacent_nodes(u, std::forward<Lambda>(lambda));
   }
@@ -363,17 +361,25 @@ private:
 
 class UnconstrainedLPRefinerImplWrapper {
 public:
-  explicit UnconstrainedLPRefinerImplWrapper(const Context &ctx) : _ctx(ctx) {}
+  explicit UnconstrainedLPRefinerImplWrapper(
+      const LabelPropagationRefinementContext &config, int num_threads
+  )
+      : _config(config),
+        _num_threads(num_threads) {}
 
-  void initialize(const PartitionedGraph &p_graph) {
-    reified(p_graph, [&]<typename Graph>(const Graph &graph) { ensure_impl(graph); });
+  void initialize(const Graph &graph) {
+    reified(graph, [&]<typename ConcreteGraph>(const ConcreteGraph &concrete) {
+      auto &impl = _impl.ensure<ConcreteGraph>(_config, _num_threads);
+      impl.initialize(concrete);
+      impl.set_communities(_communities);
+    });
   }
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
     SCOPED_TIMER("Unconstrained Label Propagation");
 
-    return reified(p_graph, [&]<typename Graph>(const Graph &graph) {
-      return ensure_impl(graph).refine(p_graph, p_ctx);
+    return _impl.with(p_graph, [&](auto &impl, const auto &) {
+      return impl.refine(p_graph, p_ctx);
     });
   }
 
@@ -383,14 +389,8 @@ public:
   }
 
 private:
-  template <typename Graph> UnconstrainedLPRefinerImpl<Graph> &ensure_impl(const Graph &graph) {
-    UnconstrainedLPRefinerImpl<Graph> &impl = _impl.ensure<Graph>(_ctx);
-    impl.initialize(&graph);
-    impl.set_communities(_communities);
-    return impl;
-  }
-
-  const Context &_ctx;
+  const LabelPropagationRefinementContext &_config;
+  int _num_threads;
   ReifiedGraphComponent<UnconstrainedLPRefinerImpl> _impl;
   std::span<const NodeID> _communities;
 };
@@ -399,8 +399,10 @@ private:
 // Exposed wrapper
 //
 
-UnconstrainedLabelPropagationRefiner::UnconstrainedLabelPropagationRefiner(const Context &ctx)
-    : _impl_wrapper(std::make_unique<UnconstrainedLPRefinerImplWrapper>(ctx)) {}
+UnconstrainedLabelPropagationRefiner::UnconstrainedLabelPropagationRefiner(
+    const LabelPropagationRefinementContext &config, int num_threads
+)
+    : _impl_wrapper(std::make_unique<UnconstrainedLPRefinerImplWrapper>(config, num_threads)) {}
 
 UnconstrainedLabelPropagationRefiner::~UnconstrainedLabelPropagationRefiner() = default;
 
@@ -408,8 +410,8 @@ std::string UnconstrainedLabelPropagationRefiner::name() const {
   return "Unconstrained Label Propagation";
 }
 
-void UnconstrainedLabelPropagationRefiner::initialize(const PartitionedGraph &p_graph) {
-  _impl_wrapper->initialize(p_graph);
+void UnconstrainedLabelPropagationRefiner::initialize(const Graph &graph) {
+  _impl_wrapper->initialize(graph);
 }
 
 bool UnconstrainedLabelPropagationRefiner::refine(
@@ -421,5 +423,17 @@ bool UnconstrainedLabelPropagationRefiner::refine(
 void UnconstrainedLabelPropagationRefiner::set_communities(std::span<const NodeID> communities) {
   _impl_wrapper->set_communities(communities);
 }
+
+constinit const RefinerComponent ulp_refiner_component{
+    .id = RefinementAlgorithm::UNCONSTRAINED_LABEL_PROPAGATION,
+    .name = "unconstrained-lp",
+    .aliases = {"ulp"},
+    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+    .make = [](RefinerInputs inputs) -> std::unique_ptr<Refiner> {
+      return std::make_unique<UnconstrainedLabelPropagationRefiner>(
+          inputs.config.lp, inputs.parallel.num_threads
+      );
+    },
+};
 
 } // namespace kaminpar::shm

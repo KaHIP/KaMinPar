@@ -15,6 +15,7 @@
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/relative_gain.h"
+#include "kaminpar-shm/refinement/catalog.h"
 
 #include "kaminpar-common/datastructures/dynamic_binary_heap.h"
 #include "kaminpar-common/datastructures/scalable_vector.h"
@@ -31,17 +32,10 @@ SET_DEBUG(false);
 
 }
 
-BlockParallelOverloadBalancer::BlockParallelOverloadBalancer(const Context &ctx) : _ctx(ctx) {}
-
 BlockParallelOverloadBalancer::~BlockParallelOverloadBalancer() = default;
 
 std::string BlockParallelOverloadBalancer::name() const {
   return "Block-Parallel Overload Balancer";
-}
-
-void BlockParallelOverloadBalancer::initialize(const PartitionedGraph &) {
-  // Nothing to do: only allocate data if there are any overloaded blocks.
-  // Do this in refine() to avoid checking this twice.
 }
 
 void BlockParallelOverloadBalancer::track_moves(MoveTracker move_tracker) {
@@ -66,7 +60,8 @@ bool BlockParallelOverloadBalancer::refine(
   _pq_weight.resize(_p_graph->k());
 
   reified(*_p_graph, [&]<typename Graph>(const Graph &graph) {
-    _gain_cache.emplace<Graph>(_ctx, p_graph.k(), p_graph.k()).initialize(graph, p_graph);
+    _gain_cache.emplace<Graph>(GainCacheParameters{}, p_graph.k(), p_graph.k())
+        .initialize(graph, p_graph);
 
     init_pq(graph);
     perform_round(graph);
@@ -340,5 +335,15 @@ BlockWeight BlockParallelOverloadBalancer::block_overload(const BlockID block) c
 
   return std::max<BlockWeight>(0, _p_graph->block_weight(block) - _p_ctx->max_block_weight(block));
 }
+
+constinit const RefinerComponent overload_refiner_component{
+    .id = RefinementAlgorithm::OVERLOAD_BALANCER,
+    .name = "overload-balancer",
+    .aliases = {"greedy-balancer"},
+    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+    .make = [](RefinerInputs) -> std::unique_ptr<Refiner> {
+      return std::make_unique<BlockParallelOverloadBalancer>();
+    },
+};
 
 } // namespace kaminpar::shm

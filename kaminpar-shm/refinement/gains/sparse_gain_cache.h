@@ -102,9 +102,11 @@ public:
   constexpr static bool kIteratesExactGains = iterate_exact_gains;
 
   SparseGainCache(
-      const Context &ctx, const NodeID preallocate_n, [[maybe_unused]] BlockID preallocate_k
+      const GainCacheParameters parameters,
+      const NodeID preallocate_n,
+      [[maybe_unused]] BlockID preallocate_k
   )
-      : _ctx(ctx),
+      : _parameters(parameters),
         // Since we do not know the size of the gain cache in advance (depends on vertex degrees),
         // we cannot preallocate it
         _gain_cache(0, static_array::noinit),
@@ -141,8 +143,8 @@ public:
       // up to the one determined by this degree are assigned to the dense part, the other ones to
       // the sparse part.
       const EdgeID degree_threshold = std::max<EdgeID>(
-          _k * _ctx.refinement.kway_fm.k_based_high_degree_threshold, // Usually k * 1
-          _ctx.refinement.kway_fm.constant_high_degree_threshold      // Usually 0
+          _k * _parameters.k_based_high_degree_threshold, // Usually k * 1
+          _parameters.constant_high_degree_threshold      // Usually 0
       );
 
       // (i) compute size of the dense part (== hash tables) ...
@@ -490,7 +492,7 @@ private:
     }
   }
 
-  const Context &_ctx;
+  GainCacheParameters _parameters;
 
   const Graph *_graph = nullptr;
   const PartitionedGraph *_p_graph = nullptr;

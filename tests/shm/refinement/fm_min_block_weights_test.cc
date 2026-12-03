@@ -1,6 +1,3 @@
-/*******************************************************************************
- * Minimum block weight constraints in shared-memory k-way FM refinement.
- ******************************************************************************/
 #include <gtest/gtest.h>
 #include <tbb/task_arena.h>
 
@@ -35,8 +32,8 @@ void refine_with_min_weights(
 
   tbb::task_arena arena(num_threads);
   arena.execute([&] {
-    FMRefiner refiner(ctx);
-    refiner.initialize(p_graph);
+    FMRefiner refiner({ctx.refinement.kway_fm, ctx.partition, ctx.parallel.num_threads});
+    refiner.initialize(p_graph.graph());
     refiner.refine(p_graph, ctx.partition);
   });
 

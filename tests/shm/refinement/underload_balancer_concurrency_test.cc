@@ -27,9 +27,9 @@ TEST(UnderloadBalancerConcurrencyTest, ParallelWorkersFillTheSameUnderloadedBloc
     std::vector<BlockID> partition(kNumNodes, 0);
     std::fill(partition.end() - 8, partition.end(), 1);
     auto p_graph = make_p_graph(graph, 2, partition);
-    UnderloadBalancer balancer(ctx);
+    UnderloadBalancer balancer(ctx.parallel.num_threads);
     arena.execute([&] {
-      balancer.initialize(p_graph);
+      balancer.initialize(p_graph.graph());
       EXPECT_TRUE(balancer.refine(p_graph, ctx.partition));
     });
 

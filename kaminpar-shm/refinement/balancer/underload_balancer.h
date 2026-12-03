@@ -27,7 +27,7 @@ class UnderloadBalancer : public Refiner {
       /*iterate_source_block=*/true>;
 
 public:
-  explicit UnderloadBalancer(const Context &ctx);
+  explicit UnderloadBalancer(int num_threads);
 
   ~UnderloadBalancer() override;
 
@@ -38,8 +38,6 @@ public:
   UnderloadBalancer(UnderloadBalancer &&) noexcept = default;
 
   [[nodiscard]] std::string name() const final;
-
-  void initialize(const PartitionedGraph &p_graph) final;
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
@@ -63,7 +61,7 @@ private:
   void lock_block(BlockID block);
   void unlock_block(BlockID block);
 
-  const Context &_ctx;
+  int _num_threads;
 
   const PartitionContext *_p_ctx;
   PartitionedGraph *_p_graph;

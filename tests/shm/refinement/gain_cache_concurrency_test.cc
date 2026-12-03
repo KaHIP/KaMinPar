@@ -40,7 +40,7 @@ TYPED_TEST(ConcurrentGainCacheTest, BorderQueriesCanOverlapNeighborMoves) {
   auto p_graph = make_p_graph(graph, 16, {0, 1, 1, 1, 1, 1, 1, 1});
   Context ctx = create_default_context();
   ctx.partition.setup(graph, p_graph.k(), 0.03);
-  TypeParam gain_cache(ctx, graph.n(), p_graph.k());
+  TypeParam gain_cache(ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), p_graph.k());
   gain_cache.initialize(graph.csr_graph(), p_graph);
 
   std::barrier start(3);

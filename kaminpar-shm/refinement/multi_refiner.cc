@@ -26,8 +26,6 @@ std::string MultiRefiner::name() const {
   return "Multi Refiner";
 }
 
-void MultiRefiner::initialize([[maybe_unused]] const PartitionedGraph &p_graph) {}
-
 bool MultiRefiner::refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
   bool found_improvement = false;
 
@@ -43,7 +41,7 @@ bool MultiRefiner::refine(PartitionedGraph &p_graph, const PartitionContext &p_c
       LLOG << _output_prefix << i + 1 << ". " << _refiners[algorithm]->name();
     }
 
-    _refiners[algorithm]->initialize(p_graph);
+    _refiners[algorithm]->initialize(p_graph.graph());
 
     const bool current_refiner_found_improvement = _refiners[algorithm]->refine(p_graph, p_ctx);
     found_improvement |= current_refiner_found_improvement;

@@ -38,7 +38,7 @@ class MultiQueueOverloadBalancer : public Refiner {
 public:
   using MoveTracker = std::function<void(NodeID, BlockID, BlockID)>;
 
-  explicit MultiQueueOverloadBalancer(const Context &ctx);
+  explicit MultiQueueOverloadBalancer(int num_threads);
 
   ~MultiQueueOverloadBalancer() override;
 
@@ -49,8 +49,6 @@ public:
   MultiQueueOverloadBalancer(MultiQueueOverloadBalancer &&) noexcept = delete;
 
   [[nodiscard]] std::string name() const final;
-
-  void initialize(const PartitionedGraph &p_graph) final;
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
@@ -161,7 +159,7 @@ private:
 
   void clear_pqs();
 
-  const Context &_ctx;
+  int _num_threads;
 
   const PartitionContext *_p_ctx = nullptr;
   PartitionedGraph *_p_graph = nullptr;
@@ -205,7 +203,7 @@ void MultiQueueOverloadBalancer::run_refinement(const Graph &graph, GainCacheT &
   init_pqs(graph, gain_cache);
 
   tbb::task_group tg;
-  for (int task_id = 0; task_id < _ctx.parallel.num_threads; ++task_id) {
+  for (int task_id = 0; task_id < _num_threads; ++task_id) {
     tg.run([&, task_id] { rebalance_worker(graph, gain_cache, task_id); });
   }
   tg.wait();

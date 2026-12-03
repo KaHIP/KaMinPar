@@ -70,7 +70,7 @@ PartitionedGraph AsyncInitialPartitioner::partition_recursive(
 
   p_ctx = create_kway_context(_input_ctx, p_graph);
   auto refiner = factory::create_refiner(small_ctx);
-  refiner->initialize(p_graph);
+  refiner->initialize(p_graph.graph());
   refiner->refine(p_graph, p_ctx);
 
   const BlockID k_prime = std::min(

@@ -16,7 +16,18 @@
 namespace kaminpar::shm::testing {
 namespace {
 
-template <typename RefinerType> class UnconstrainedMinBlockWeightTest : public ::testing::Test {};
+template <typename RefinerType> class UnconstrainedMinBlockWeightTest : public ::testing::Test {
+protected:
+  static RefinerType make_refiner(const Context &ctx) {
+    if constexpr (std::is_same_v<RefinerType, UnconstrainedLabelPropagationRefiner>) {
+      return RefinerType{ctx.refinement.lp, ctx.parallel.num_threads};
+    } else {
+      return RefinerType{
+          FMParameters{ctx.refinement.kway_fm, ctx.partition, ctx.parallel.num_threads}
+      };
+    }
+  }
+};
 
 using UnconstrainedRefiners =
     ::testing::Types<UnconstrainedLabelPropagationRefiner, UnconstrainedFMRefiner>;
@@ -30,8 +41,8 @@ TYPED_TEST(UnconstrainedMinBlockWeightTest, RejectsAnImprovingMoveThatWouldUnder
   ctx.parallel.num_threads = 1;
   ctx.partition.setup(graph, {10, 10});
   ctx.partition.setup_min_block_weights({3, 2});
-  TypeParam refiner(ctx);
-  refiner.initialize(p_graph);
+  auto refiner = this->make_refiner(ctx);
+  refiner.initialize(p_graph.graph());
   refiner.refine(p_graph, ctx.partition);
 
   EXPECT_EQ(p_graph.block(0), 0);
@@ -49,8 +60,8 @@ TYPED_TEST(UnconstrainedMinBlockWeightTest, AcceptsAnImprovingMoveDownToAnAsymme
   ctx.parallel.num_threads = 1;
   ctx.partition.setup(graph, {10, 10});
   ctx.partition.setup_min_block_weights({3, 1});
-  TypeParam refiner(ctx);
-  refiner.initialize(p_graph);
+  auto refiner = this->make_refiner(ctx);
+  refiner.initialize(p_graph.graph());
   refiner.refine(p_graph, ctx.partition);
 
   EXPECT_EQ(p_graph.block(0), 0);
@@ -81,8 +92,8 @@ TEST(UnconstrainedLPMinBlockWeightTest, PreservesMinimaWithConcurrentPositiveGai
   ctx.partition.setup_min_block_weights({64, 1});
   for (int repetition = 0; repetition < 8; ++repetition) {
     PartitionedGraph p_graph = make_p_graph(graph, 2, partition);
-    UnconstrainedLabelPropagationRefiner refiner(ctx);
-    refiner.initialize(p_graph);
+    UnconstrainedLabelPropagationRefiner refiner(ctx.refinement.lp, ctx.parallel.num_threads);
+    refiner.initialize(p_graph.graph());
     tbb::task_arena arena(32);
     arena.execute([&] { refiner.refine(p_graph, ctx.partition); });
 
@@ -121,8 +132,10 @@ TEST_P(UnconstrainedFMMinBlockWeightRollbackTest, KeepsOnlyFeasiblePrefixes) {
     ctx.refinement.kway_fm.gain_cache_strategy = strategy;
     PartitionedGraph p_graph = make_p_graph(graph, 2, partition);
     const EdgeWeight initial_cut = metrics::edge_cut(p_graph);
-    UnconstrainedFMRefiner refiner(ctx);
-    refiner.initialize(p_graph);
+    UnconstrainedFMRefiner refiner(
+        {ctx.refinement.kway_fm, ctx.partition, ctx.parallel.num_threads}
+    );
+    refiner.initialize(p_graph.graph());
     refiner.refine(p_graph, ctx.partition);
 
     EXPECT_TRUE(metrics::is_min_balanced(p_graph, ctx.partition));

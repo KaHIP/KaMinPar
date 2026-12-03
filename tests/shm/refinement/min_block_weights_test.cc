@@ -6,14 +6,106 @@
 #include "tests/shm/graph_factories.h"
 #include "tests/shm/graph_helpers.h"
 
+#include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/graphutils/compressed_graph_builder.h"
 #include "kaminpar-shm/metrics.h"
+#include "kaminpar-shm/partitioning/deep/deep_multilevel.h"
 #include "kaminpar-shm/refinement/balancer/multi_queue_overload_balancer.h"
 #include "kaminpar-shm/refinement/balancer/overload_balancer.h"
+#include "kaminpar-shm/refinement/catalog.h"
 #include "kaminpar-shm/refinement/jet/jet_refiner.h"
 
 namespace kaminpar::shm::testing {
 namespace {
+
+TEST(RefinerCapabilitiesTest, RejectsIncompatibleRefinerBeforeRestrictedVCycle) {
+  const Graph graph = make_grid_graph(4, 4);
+  Context ctx = create_vcycle_context(true);
+  ctx.partition.setup(graph, 4, 0.1);
+  PartitionContext community_ctx;
+  community_ctx.setup(graph, 2, 0.1);
+  std::vector<NodeID> communities(graph.n());
+  for (NodeID u = 0; u < graph.n(); ++u) {
+    communities[u] = u % 2;
+  }
+  {
+    DeepMultilevelPartitioner partitioner(graph, ctx);
+    EXPECT_NO_THROW(partitioner.use_communities(communities, community_ctx));
+  }
+  ctx.refinement.algorithms.push_back(RefinementAlgorithm::KWAY_FM);
+  DeepMultilevelPartitioner partitioner(graph, ctx);
+  EXPECT_THROW(partitioner.use_communities(communities, community_ctx), std::invalid_argument);
+}
+
+TEST(RefinerCapabilitiesTest, SkipsTwoWayFlowOnCompressedLevel) {
+  const Graph csr = make_grid_graph(4, 4);
+  const Graph graph = compress(csr.csr_graph());
+  Context ctx = create_default_context();
+  ctx.refinement.algorithms = {RefinementAlgorithm::TWOWAY_FLOW};
+  ctx.partition.setup(graph, 2, 0.1);
+  std::vector<BlockID> partition(graph.n());
+  for (NodeID u = 0; u < graph.n(); ++u) {
+    partition[u] = u % 2;
+  }
+  auto p_graph = make_p_graph(graph, 2, partition);
+  const auto &flow = component::lookup(refiner_components(), RefinementAlgorithm::TWOWAY_FLOW);
+  EXPECT_TRUE(flow.capabilities.supports_storage(component::Storage::CSR));
+  EXPECT_FALSE(flow.capabilities.supports_storage(component::Storage::COMPRESSED));
+  for (int pipeline_size = 1; pipeline_size <= 2; ++pipeline_size) {
+    ctx.refinement.algorithms.resize(pipeline_size, RefinementAlgorithm::TWOWAY_FLOW);
+    auto refiner = factory::create_refiner(ctx);
+    refiner->initialize(p_graph.graph());
+    EXPECT_FALSE(refiner->refine(p_graph, ctx.partition));
+  }
+  for (NodeID u = 0; u < graph.n(); ++u) {
+    EXPECT_EQ(p_graph.block(u), partition[u]);
+  }
+}
+
+TEST(RefinerCapabilitiesTest, RejectsUnsupportedActiveMinimumBeforeCallingRefiner) {
+  const Graph graph = make_grid_graph(4, 4);
+  Context ctx = create_default_context();
+  ctx.partition.setup(graph, 2, 0.1);
+  auto partition = make_p_graph(graph, 2, std::vector<BlockID>(graph.n(), 0));
+  auto entry = component::lookup(refiner_components(), RefinementAlgorithm::NOOP);
+  entry.capabilities.minimum_weights = component::MinimumWeights::UNSUPPORTED;
+  auto refiner = make_refiner(entry, {ctx.refinement, ctx.partition, ctx.parallel});
+  refiner->initialize(partition.graph());
+  EXPECT_NO_THROW(refiner->refine(partition, ctx.partition));
+  ctx.partition.setup_min_block_weights({1, 1});
+  EXPECT_THROW(refiner->refine(partition, ctx.partition), std::invalid_argument);
+}
+
+TEST(RefinerPreparationTest, LpStagesUseTheCurrentPartitionAfterPreparingEitherStorage) {
+  const Graph csr = make_graph({0, 1, 3, 4}, {1, 0, 2, 1}, {3, 2, 5}, {1, 1, 10, 10});
+  const Graph compressed = compress(csr.csr_graph());
+  tbb::task_arena arena(1);
+  arena.execute([&] {
+    for (const auto algorithm :
+         {RefinementAlgorithm::LABEL_PROPAGATION,
+          RefinementAlgorithm::UNCONSTRAINED_LABEL_PROPAGATION}) {
+      Context ctx = create_default_context();
+      ctx.parallel.num_threads = 1;
+      ctx.refinement.algorithms = {algorithm};
+      auto refiner = factory::create_refiner(ctx);
+      for (const Graph *graph : {&csr, &compressed, &csr}) {
+        for (const BlockID source : {0u, 1u}) {
+          const BlockID target = 1 - source;
+          refiner->initialize(*graph);
+          auto partition = make_p_graph(*graph, 2, {source, source, target});
+          ctx.partition.setup(*graph, {10, 10});
+          ctx.partition.setup_min_block_weights(
+              source == 0 ? std::vector<BlockWeight>{3, 1} : std::vector<BlockWeight>{1, 3}
+          );
+          refiner->refine(partition, ctx.partition);
+          EXPECT_EQ(partition.block(1), target);
+          EXPECT_EQ(metrics::edge_cut(partition), 1);
+          EXPECT_TRUE(metrics::is_min_balanced(partition, ctx.partition));
+        }
+      }
+    }
+  });
+}
 
 TEST(MinBlockWeightsPresetTest, PresetsProducePartitionsWithinConfiguredBounds) {
   const Graph graph = make_grid_graph(16, 16);
@@ -79,8 +171,10 @@ TEST(JetMinBlockWeightsTest, RejectsUnderloadingMovesAndUsesAvailableSlack) {
             ctx.partition.setup_min_block_weights({1, leaf_minimum});
             auto p_graph = make_p_graph(graph, 2, partition);
             arena.execute([&] {
-              JetRefiner refiner(ctx);
-              refiner.initialize(p_graph);
+              JetRefiner refiner(
+                  ctx.refinement.jet, ctx.refinement.kway_fm.gain_cache_parameters()
+              );
+              refiner.initialize(p_graph.graph());
               refiner.refine(p_graph, ctx.partition);
             });
 
@@ -123,8 +217,14 @@ TYPED_TEST(OverloadMinBlockWeightsTest, SkipsHeavyDonorsAndRebalancesWithLighter
   ctx.partition.setup_min_block_weights({3, 1});
   auto p_graph = make_p_graph(graph, 2, {0, 0, 1});
 
-  TypeParam refiner(ctx);
-  refiner.initialize(p_graph);
+  auto refiner = [&] {
+    if constexpr (std::is_same_v<TypeParam, BlockParallelOverloadBalancer>) {
+      return BlockParallelOverloadBalancer{};
+    } else {
+      return MultiQueueOverloadBalancer{ctx.parallel.num_threads};
+    }
+  }();
+  refiner.initialize(p_graph.graph());
   refiner.refine(p_graph, ctx.partition);
 
   EXPECT_EQ(p_graph.block(0), 0);

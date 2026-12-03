@@ -71,7 +71,7 @@ PartitionedGraph RBMultilevelPartitioner::partition() {
   if (_input_ctx.partitioning.rb_enable_kway_toplevel_refinement) {
     SCOPED_TIMER("Toplevel Refinement");
     auto refiner = factory::create_refiner(_input_ctx);
-    refiner->initialize(p_graph);
+    refiner->initialize(p_graph.graph());
     refiner->refine(p_graph, _input_ctx.partition);
   }
 
@@ -146,12 +146,12 @@ PartitionedGraph RBMultilevelPartitioner::bipartition(
   auto refiner = factory::create_refiner(_input_ctx);
 
   while (!coarsener->empty()) {
-    refiner->initialize(p_graph);
+    refiner->initialize(p_graph.graph());
     refiner->refine(p_graph, p_ctx);
     p_graph = coarsener->uncoarsen(std::move(p_graph));
   }
 
-  refiner->initialize(p_graph);
+  refiner->initialize(p_graph.graph());
   refiner->refine(p_graph, p_ctx);
 
   return p_graph;

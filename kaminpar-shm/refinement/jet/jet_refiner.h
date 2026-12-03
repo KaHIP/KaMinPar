@@ -102,7 +102,7 @@ template <typename Graph> class JetRefinerImpl;
 
 class JetRefiner : public Refiner {
 public:
-  JetRefiner(const Context &ctx);
+  JetRefiner(const JetRefinementContext &config, GainCacheParameters cache_parameters);
   ~JetRefiner() override;
 
   JetRefiner(const JetRefiner &) = delete;
@@ -113,12 +113,13 @@ public:
 
   [[nodiscard]] std::string name() const final;
 
-  void initialize(const PartitionedGraph &) final;
+  void initialize(const Graph &graph) final;
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
 private:
-  const Context &_ctx;
+  const JetRefinementContext &_config;
+  GainCacheParameters _cache_parameters;
   std::unique_ptr<ReifiedGraphComponent<JetRefinerImpl>> _impl;
 };
 

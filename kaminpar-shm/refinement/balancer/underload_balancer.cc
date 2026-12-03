@@ -14,6 +14,7 @@
 
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/relative_gain.h"
+#include "kaminpar-shm/refinement/catalog.h"
 
 #include "kaminpar-common/logger.h"
 #include "kaminpar-common/timer.h"
@@ -26,16 +27,12 @@ SET_DEBUG(false);
 
 } // namespace
 
-UnderloadBalancer::UnderloadBalancer(const Context &ctx) : _ctx(ctx) {}
+UnderloadBalancer::UnderloadBalancer(int num_threads) : _num_threads(num_threads) {}
 
 UnderloadBalancer::~UnderloadBalancer() = default;
 
 std::string UnderloadBalancer::name() const {
   return "Underload Balancer";
-}
-
-void UnderloadBalancer::initialize(const PartitionedGraph &) {
-  // Nothing to do
 }
 
 bool UnderloadBalancer::refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
@@ -52,7 +49,7 @@ bool UnderloadBalancer::refine(PartitionedGraph &p_graph, const PartitionContext
   }
 
   _is_underloaded.resize(p_graph.k());
-  _mq.reset(_ctx.parallel.num_threads, /* seed = */ 42);
+  _mq.reset(_num_threads, /* seed = */ 42);
   _node_target.resize(p_graph.n());
   _block_locks.clear();
   _block_locks.resize(p_graph.k());
@@ -60,14 +57,15 @@ bool UnderloadBalancer::refine(PartitionedGraph &p_graph, const PartitionContext
   init_underloaded_blocks();
 
   reified(*_p_graph, [&]<typename Graph>(const Graph &graph) {
-    _gain_cache.emplace<Graph>(_ctx, p_graph.k(), p_graph.k()).initialize(graph, p_graph);
+    _gain_cache.emplace<Graph>(GainCacheParameters{}, p_graph.k(), p_graph.k())
+        .initialize(graph, p_graph);
 
     init_pqs(graph);
   });
 
   // Rebalance partition in parallel
   tbb::task_group tg;
-  for (int task_id = 0; task_id < _ctx.parallel.num_threads; ++task_id) {
+  for (int task_id = 0; task_id < _num_threads; ++task_id) {
     tg.run([&, task_id] {
       reified(*_p_graph, [&](const auto &graph) { rebalance_worker(graph, task_id); });
     });
@@ -340,5 +338,15 @@ void UnderloadBalancer::unlock_block(const BlockID block) {
 
   __atomic_store_n(&_block_locks[block], 0u, __ATOMIC_RELEASE);
 }
+
+constinit const RefinerComponent underload_refiner_component{
+    .id = RefinementAlgorithm::UNDERLOAD_BALANCER,
+    .name = "underload-balancer",
+    .aliases = {},
+    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+    .make = [](RefinerInputs inputs) -> std::unique_ptr<Refiner> {
+      return std::make_unique<UnderloadBalancer>(inputs.parallel.num_threads);
+    },
+};
 
 } // namespace kaminpar::shm

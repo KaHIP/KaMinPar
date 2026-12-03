@@ -25,7 +25,9 @@ public:
   void init(const PartitionedGraph &p_graph) {
     _ctx.partition.setup(p_graph.graph(), p_graph.k(), 0.03);
 
-    this->_gain_cache = std::make_unique<GainCacheType>(this->_ctx, p_graph.n(), p_graph.k());
+    this->_gain_cache = std::make_unique<GainCacheType>(
+        this->_ctx.refinement.kway_fm.gain_cache_parameters(), p_graph.n(), p_graph.k()
+    );
     this->_gain_cache->initialize(p_graph.graph().csr_graph(), p_graph);
   }
 
@@ -80,7 +82,7 @@ TEST(OnTheFlyGainCacheTest, ReinitializationCanGrowTheBlockRange) {
   Context ctx = create_default_context();
   auto small = make_p_graph(graph, 2, {0, 0, 1, 1, 0, 1});
   ctx.partition.setup(graph, 2, .03);
-  OnTheFlyGainCache<CSRGraph> cache(ctx, graph.n(), 2);
+  OnTheFlyGainCache<CSRGraph> cache(ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), 2);
   cache.initialize(graph.csr_graph(), small);
   cache.gains(0, 0, [](BlockID, auto &&) {});
 
@@ -101,7 +103,8 @@ TEST(OnTheFlyGainCacheTest, ReinitializationCanGrowTheBlockRange) {
 }
 
 TYPED_TEST(GainCacheTest, ObjectConstructionWorks) {
-  this->_gain_cache = std::make_unique<TypeParam>(this->_ctx, 0, 0);
+  this->_gain_cache =
+      std::make_unique<TypeParam>(this->_ctx.refinement.kway_fm.gain_cache_parameters(), 0, 0);
 }
 
 TYPED_TEST(GainCacheTest, InitWorksOnEmptyGraphWith0Nodes) {

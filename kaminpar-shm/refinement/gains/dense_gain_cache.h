@@ -42,7 +42,11 @@ public:
   // the gain consumer with the total edge weight between the node and nodes in the specific block.
   constexpr static bool kIteratesExactGains = iterate_exact_gains;
 
-  DenseGainCache(const Context & /* ctx */, const NodeID preallocate_n, const BlockID preallocate_k)
+  DenseGainCache(
+      const GainCacheParameters /* parameters */,
+      const NodeID preallocate_n,
+      const BlockID preallocate_k
+  )
       : _gain_cache(1ull * preallocate_n * preallocate_k, static_array::noinit),
         _weighted_degrees(preallocate_n, static_array::noinit) {
     DBG << "Allocating gain cache: " << _gain_cache.size() * sizeof(EdgeWeight) << " bytes";

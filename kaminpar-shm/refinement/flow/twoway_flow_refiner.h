@@ -32,8 +32,6 @@ public:
 
   [[nodiscard]] std::string name() const override;
 
-  void initialize(const PartitionedGraph &p_graph) override;
-
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) override;
 
   bool refine(PartitionedCSRGraph &p_graph, const CSRGraph &graph, const PartitionContext &p_ctx);

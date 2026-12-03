@@ -16,7 +16,9 @@ namespace kaminpar::shm {
 
 class UnconstrainedLabelPropagationRefiner : public Refiner {
 public:
-  UnconstrainedLabelPropagationRefiner(const Context &ctx);
+  UnconstrainedLabelPropagationRefiner(
+      const LabelPropagationRefinementContext &config, int num_threads
+  );
 
   UnconstrainedLabelPropagationRefiner(const UnconstrainedLabelPropagationRefiner &) = delete;
   UnconstrainedLabelPropagationRefiner &
@@ -30,7 +32,7 @@ public:
 
   [[nodiscard]] std::string name() const override;
 
-  void initialize(const PartitionedGraph &p_graph) override;
+  void initialize(const Graph &graph) override;
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) override;
 

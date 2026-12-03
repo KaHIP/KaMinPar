@@ -35,7 +35,7 @@ TEST(UnderloadBalancerNonadjacentTest, FillsAnEmptyBlockWithoutAdjacentDonors) {
   ctx.partition.setup(graph, {6, 6, 6});
   ctx.partition.setup_min_block_weights({4, 4, 4});
   auto p_graph = make_p_graph(graph, 3, {0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1});
-  UnderloadBalancer balancer(ctx);
+  UnderloadBalancer balancer(ctx.parallel.num_threads);
 
   EXPECT_TRUE(balancer.refine(p_graph, ctx.partition));
 
@@ -61,7 +61,7 @@ TEST(UnderloadBalancerNonadjacentTest, FillsDisconnectedCommunitiesFromRemoteSla
   ctx.partition.setup(graph, {9, 8, 7});
   ctx.partition.setup_min_block_weights({5, 5, 5});
   auto p_graph = make_p_graph(graph, 3, {0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2});
-  UnderloadBalancer balancer(ctx);
+  UnderloadBalancer balancer(ctx.parallel.num_threads);
 
   EXPECT_TRUE(balancer.refine(p_graph, ctx.partition));
 
@@ -76,7 +76,7 @@ TEST(UnderloadBalancerNonadjacentTest, ExplicitUnitWeightsSkipZeroWeightNodes) {
   ctx.partition.setup(graph, {3, 3, 2});
   ctx.partition.setup_min_block_weights({2, 2, 2});
   auto p_graph = make_p_graph(graph, 3, {0, 0, 0, 0, 1, 1, 1, 1});
-  UnderloadBalancer balancer(ctx);
+  UnderloadBalancer balancer(ctx.parallel.num_threads);
 
   EXPECT_TRUE(balancer.refine(p_graph, ctx.partition));
 
@@ -92,7 +92,7 @@ TEST(UnderloadBalancerNonadjacentTest, WeightedNodesFitTargetsAndPreserveDonorMi
   ctx.partition.setup(graph, {5, 2, 5});
   ctx.partition.setup_min_block_weights({2, 2, 4});
   auto p_graph = make_p_graph(graph, 3, {0, 0, 0, 1, 2, 2});
-  UnderloadBalancer balancer(ctx);
+  UnderloadBalancer balancer(ctx.parallel.num_threads);
 
   EXPECT_TRUE(balancer.refine(p_graph, ctx.partition));
 
@@ -110,7 +110,7 @@ TEST(UnderloadBalancerNonadjacentTest, InsufficientSlackDoesNotUnderloadDonors) 
   ctx.partition.setup(graph, {4, 4});
   ctx.partition.setup_min_block_weights({3, 3});
   auto p_graph = make_p_graph(graph, 2, {0, 0, 0, 0});
-  UnderloadBalancer balancer(ctx);
+  UnderloadBalancer balancer(ctx.parallel.num_threads);
 
   EXPECT_TRUE(balancer.refine(p_graph, ctx.partition));
 
@@ -127,7 +127,7 @@ TEST(UnderloadBalancerNonadjacentTest, UnconfiguredMinimaLeaveThePartitionUnchan
   ctx.parallel.num_threads = 4;
   ctx.partition.setup(graph, {12, 12, 12});
   auto p_graph = make_p_graph(graph, 3, partition);
-  UnderloadBalancer balancer(ctx);
+  UnderloadBalancer balancer(ctx.parallel.num_threads);
 
   EXPECT_FALSE(balancer.refine(p_graph, ctx.partition));
 
@@ -142,7 +142,7 @@ TEST(UnderloadBalancerNonadjacentTest, CompletesAfterParallelAdjacentMovesOnRepe
   ctx.parallel.num_threads = 4;
   ctx.partition.setup(graph, {128, 44, 44});
   ctx.partition.setup_min_block_weights({42, 42, 42});
-  UnderloadBalancer balancer(ctx);
+  UnderloadBalancer balancer(ctx.parallel.num_threads);
   tbb::task_arena arena(4);
   for (int repetition = 0; repetition < 8; ++repetition) {
     std::vector<BlockID> partition(128, 0);
@@ -150,7 +150,7 @@ TEST(UnderloadBalancerNonadjacentTest, CompletesAfterParallelAdjacentMovesOnRepe
     auto p_graph = make_p_graph(graph, 3, partition);
 
     arena.execute([&] {
-      balancer.initialize(p_graph);
+      balancer.initialize(p_graph.graph());
       EXPECT_TRUE(balancer.refine(p_graph, ctx.partition));
       EXPECT_FALSE(balancer.refine(p_graph, ctx.partition));
     });

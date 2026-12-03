@@ -229,6 +229,11 @@ enum class GainCacheStrategy {
   AUTO,
 };
 
+struct GainCacheParameters {
+  EdgeID constant_high_degree_threshold = 0;
+  double k_based_high_degree_threshold = 1.0;
+};
+
 struct KwayFMRefinementContext {
   // Zero selects algorithm-specific defaults; positive values are used verbatim.
   NodeID num_seed_nodes = 10;
@@ -254,6 +259,10 @@ struct KwayFMRefinementContext {
 
   bool dbg_compute_batch_stats = false;
   bool dbg_report_progress = false;
+
+  [[nodiscard]] GainCacheParameters gain_cache_parameters() const {
+    return {constant_high_degree_threshold, k_based_high_degree_threshold};
+  }
 
   [[nodiscard]] NodeID num_seed_nodes_for_fm() const {
     return num_seed_nodes == 0 ? 75 : num_seed_nodes;

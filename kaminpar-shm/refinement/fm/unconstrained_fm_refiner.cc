@@ -22,6 +22,7 @@
 #include "kaminpar-shm/datastructures/partitioned_graph.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/multi_queue_overload_balancer.h"
+#include "kaminpar-shm/refinement/catalog.h"
 #include "kaminpar-shm/refinement/fm/border_nodes.h"
 #include "kaminpar-shm/refinement/fm/node_tracker.h"
 #include "kaminpar-shm/refinement/fm/stopping_policies.h"
@@ -366,9 +367,9 @@ private:
 };
 
 template <typename GainCache> struct SharedData {
-  SharedData(const Context &ctx, const NodeID preallocate_n, const BlockID preallocate_k)
+  SharedData(FMParameters ctx, const NodeID preallocate_n, const BlockID preallocate_k)
       : node_tracker(preallocate_n),
-        gain_cache(ctx, preallocate_n, preallocate_k),
+        gain_cache(ctx.config.gain_cache_parameters(), preallocate_n, preallocate_k),
         border_nodes(gain_cache, node_tracker),
         shared_pq_handles(preallocate_n, SharedBinaryMaxHeap<EdgeWeight>::kInvalidID),
         target_blocks(preallocate_n, static_array::noinit),
@@ -1007,13 +1008,13 @@ class UnconstrainedFMRefinerCore : public Refiner {
   static constexpr NodeID kConstrainedSeedNodeMultiplier = 1;
 
 public:
-  UnconstrainedFMRefinerCore(const Context &ctx) : _ctx(ctx), _fm_ctx(ctx.refinement.kway_fm) {}
+  UnconstrainedFMRefinerCore(FMParameters ctx) : _ctx(ctx), _fm_ctx(ctx.config) {}
 
-  void initialize([[maybe_unused]] const PartitionedGraph &p_graph) final {
+  void initialize(const shm::Graph &graph) final {
     if (_uninitialized) {
       SCOPED_HEAP_PROFILER("FM Allocation");
       _shared =
-          std::make_unique<ufm::SharedData<GainCache>>(_ctx, p_graph.graph().n(), _ctx.partition.k);
+          std::make_unique<ufm::SharedData<GainCache>>(_ctx, graph.n(), _ctx.input_partition.k);
       _uninitialized = false;
     }
   }
@@ -1043,8 +1044,8 @@ public:
     }
     std::vector<BlockWeight> round_start_block_weights(p_graph.k());
 
-    MultiQueueOverloadBalancer balancer(_ctx);
-    balancer.initialize(p_graph);
+    MultiQueueOverloadBalancer balancer(_ctx.num_threads);
+    balancer.initialize(p_graph.graph());
     balancer.track_moves([&](const NodeID u, const BlockID from, const BlockID to) {
       _shared->gain_cache.move(u, from, to);
       _shared->rebalancing_moves.push_back({.node = u, .from = from, .to = to, .valid = true});
@@ -1108,10 +1109,10 @@ public:
       STOP_TIMER();
 
       DBG << "Starting FM iteration " << iteration << " with " << _shared->border_nodes.size()
-          << " border nodes and " << _ctx.parallel.num_threads << " worker threads";
+          << " border nodes and " << _ctx.num_threads << " worker threads";
 
       // Start one worker per thread
-      if (graph.n() == _ctx.partition.n) {
+      if (graph.n() == _ctx.input_partition.n) {
         START_TIMER("Localized searches, fine level");
       } else {
         START_TIMER("Localized searches, coarse level");
@@ -1123,7 +1124,7 @@ public:
                                         : kConstrainedSeedNodeMultiplier *
                                               fm_ctx.num_seed_nodes_for_ufm(graph.n(), graph.m());
 
-      tbb::parallel_for<int>(0, _ctx.parallel.num_threads, [&](int) {
+      tbb::parallel_for<int>(0, _ctx.num_threads, [&](int) {
         auto &expected_gain = expected_gain_ets.local();
         auto &localized_refiner = *localized_fm_refiner_ets.local();
         localized_refiner.configure_round(
@@ -1540,21 +1541,20 @@ private:
     return best_cut;
   }
 
-  const Context &_ctx;
+  FMParameters _ctx;
   const KwayFMRefinementContext &_fm_ctx;
 
   bool _uninitialized = true;
   std::unique_ptr<ufm::SharedData<GainCache>> _shared;
 };
 
-template <typename Graph>
-std::unique_ptr<Refiner> create_unconstrained_fm_core(const Context &ctx) {
-  if (ctx.refinement.kway_fm.gain_cache_strategy == GainCacheStrategy::COMPACT_HASHING ||
-      ctx.refinement.kway_fm.gain_cache_strategy == GainCacheStrategy::AUTO) {
+template <typename Graph> std::unique_ptr<Refiner> create_unconstrained_fm_core(FMParameters ctx) {
+  if (ctx.config.gain_cache_strategy == GainCacheStrategy::COMPACT_HASHING ||
+      ctx.config.gain_cache_strategy == GainCacheStrategy::AUTO) {
     return std::make_unique<UnconstrainedFMRefinerCore<Graph, LargeKCompactHashingGainCache>>(ctx);
   }
 
-  switch (ctx.refinement.kway_fm.gain_cache_strategy) {
+  switch (ctx.config.gain_cache_strategy) {
   case GainCacheStrategy::SPARSE:
     return std::make_unique<UnconstrainedFMRefinerCore<Graph, NormalSparseGainCache>>(ctx);
 
@@ -1583,7 +1583,7 @@ std::unique_ptr<Refiner> create_unconstrained_fm_core(const Context &ctx) {
 
   default:
     LOG_WARNING << "The selected gain cache strategy '"
-                << stringify_enum(ctx.refinement.kway_fm.gain_cache_strategy)
+                << stringify_enum(ctx.config.gain_cache_strategy)
                 << "' is not available in this build. Rebuild with experimental features enabled.";
     LOG_WARNING << "Using the default gain cache strategy '"
                 << stringify_enum(GainCacheStrategy::COMPACT_HASHING) << "' instead.";
@@ -1594,22 +1594,37 @@ std::unique_ptr<Refiner> create_unconstrained_fm_core(const Context &ctx) {
   }
 }
 
-UnconstrainedFMRefiner::UnconstrainedFMRefiner(const Context &input_ctx) : _ctx(input_ctx) {}
+UnconstrainedFMRefiner::UnconstrainedFMRefiner(FMParameters input_ctx) : _ctx(input_ctx) {}
 UnconstrainedFMRefiner::~UnconstrainedFMRefiner() = default;
 
 std::string UnconstrainedFMRefiner::name() const {
   return "Unconstrained FM";
 }
 
-void UnconstrainedFMRefiner::initialize(const PartitionedGraph &p_graph) {
-  _core = reified(p_graph, [&]<typename Graph>(Graph &) -> std::unique_ptr<Refiner> {
-    return create_unconstrained_fm_core<Graph>(_ctx);
+void UnconstrainedFMRefiner::initialize(const Graph &graph) {
+  _core = reified(graph, [&]<typename Graph>(const Graph &) -> std::unique_ptr<Refiner> {
+    return create_unconstrained_fm_core<const Graph>(_ctx);
   });
-  _core->initialize(p_graph);
+  _core->initialize(graph);
 }
 
 bool UnconstrainedFMRefiner::refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
   return _core->refine(p_graph, p_ctx);
 }
+
+constinit const RefinerComponent ufm_refiner_component{
+    .id = RefinementAlgorithm::UNCONSTRAINED_FM,
+    .name = "unconstrained-fm",
+    .aliases = {"ufm"},
+    .capabilities =
+        {component::Storage::CSR | component::Storage::COMPRESSED,
+         component::MinimumWeights::SUPPORTED,
+         false},
+    .make = [](RefinerInputs inputs) -> std::unique_ptr<Refiner> {
+      return std::make_unique<UnconstrainedFMRefiner>(
+          FMParameters{inputs.config.kway_fm, inputs.partition, inputs.parallel.num_threads}
+      );
+    },
+};
 
 } // namespace kaminpar::shm

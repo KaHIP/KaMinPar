@@ -56,9 +56,8 @@ public:
   // the gain consumer with the total edge weight between the node and nodes in the specific block.
   constexpr static bool kIteratesExactGains = iterate_exact_gains;
 
-  HashingGainCache(const Context &ctx, const NodeID preallocate_n, BlockID)
-      : _ctx(ctx),
-        // Since we do not know the size of the gain cache in advance (depends on vertex degrees),
+  HashingGainCache(const GainCacheParameters /* parameters */, const NodeID preallocate_n, BlockID)
+      : // Since we do not know the size of the gain cache in advance (depends on vertex degrees),
         // we cannot preallocate it
         _gain_cache(0, static_array::noinit),
         _weighted_degrees(preallocate_n, static_array::noinit) {}
@@ -331,8 +330,6 @@ private:
       }
     });
   }
-
-  const Context &_ctx;
 
   const Graph *_graph = nullptr;
   const PartitionedGraph *_p_graph = nullptr;

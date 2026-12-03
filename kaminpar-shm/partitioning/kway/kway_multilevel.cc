@@ -53,7 +53,7 @@ void KWayMultilevelPartitioner::refine(PartitionedGraph &p_graph) {
   debug::dump_partition_hierarchy(p_graph, _coarsener->level(), "pre-refinement", _input_ctx);
 
   LOG << "  Running refinement on " << p_graph.k() << " blocks";
-  _refiner->initialize(p_graph);
+  _refiner->initialize(p_graph.graph());
   _refiner->refine(p_graph, _current_p_ctx);
 
   if (_print_metrics) {

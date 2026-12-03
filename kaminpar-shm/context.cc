@@ -6,6 +6,7 @@
  * @date:   13.03.2023
  ******************************************************************************/
 #include "kaminpar-shm/context.h"
+#include "kaminpar-shm/refinement/catalog.h"
 #include "kaminpar-shm/coarsening/components.h"
 
 #include <algorithm>
@@ -290,45 +291,11 @@ std::unordered_map<std::string, ContractionImplementation> get_contraction_imple
 }
 
 std::unordered_map<std::string, RefinementAlgorithm> get_refinement_algorithms() {
-  return {
-      {"noop", RefinementAlgorithm::NOOP},
-      {"greedy-balancer", RefinementAlgorithm::OVERLOAD_BALANCER},
-      {"overload-balancer", RefinementAlgorithm::OVERLOAD_BALANCER},
-      {"underload-balancer", RefinementAlgorithm::UNDERLOAD_BALANCER},
-      {"lp", RefinementAlgorithm::LABEL_PROPAGATION},
-      {"unconstrained-lp", RefinementAlgorithm::UNCONSTRAINED_LABEL_PROPAGATION},
-      {"ulp", RefinementAlgorithm::UNCONSTRAINED_LABEL_PROPAGATION},
-      {"fm", RefinementAlgorithm::KWAY_FM},
-      {"unconstrained-fm", RefinementAlgorithm::UNCONSTRAINED_FM},
-      {"ufm", RefinementAlgorithm::UNCONSTRAINED_FM},
-      {"twoway-flow", RefinementAlgorithm::TWOWAY_FLOW},
-      {"jet", RefinementAlgorithm::JET},
-  };
+  return component::names(refiner_components());
 }
 
 std::ostream &operator<<(std::ostream &out, const RefinementAlgorithm algorithm) {
-  switch (algorithm) {
-  case RefinementAlgorithm::NOOP:
-    return out << "noop";
-  case RefinementAlgorithm::OVERLOAD_BALANCER:
-    return out << "overload-balancer";
-  case RefinementAlgorithm::UNDERLOAD_BALANCER:
-    return out << "underload-balancer";
-  case RefinementAlgorithm::LABEL_PROPAGATION:
-    return out << "lp";
-  case RefinementAlgorithm::UNCONSTRAINED_LABEL_PROPAGATION:
-    return out << "unconstrained-lp";
-  case RefinementAlgorithm::KWAY_FM:
-    return out << "fm";
-  case RefinementAlgorithm::UNCONSTRAINED_FM:
-    return out << "unconstrained-fm";
-  case RefinementAlgorithm::TWOWAY_FLOW:
-    return out << "twoway-flow";
-  case RefinementAlgorithm::JET:
-    return out << "jet";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(refiner_components(), algorithm);
 }
 
 std::ostream &operator<<(std::ostream &out, const GainCacheStrategy strategy) {
