@@ -20,6 +20,12 @@ namespace kaminpar::dist::graph {
  */
 void synchronize_ghost_node_block_ids(DistributedPartitionedGraph &p_graph);
 
+void synchronize_ghost_node_block_ids(const DistributedGraph &graph, std::span<BlockID> labels);
+
+void synchronize_ghost_node_clusters(
+    const DistributedGraph &graph, std::span<GlobalNodeID> clusters
+);
+
 template <typename Graph> void synchronize_ghost_node_weights(Graph &graph) {
   struct Message {
     NodeID node;
