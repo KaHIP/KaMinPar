@@ -19,7 +19,7 @@ namespace kaminpar::shm::metrics {
 
 namespace {
 
-template <typename PartitionedGraph, typename Graph>
+template <typename Graph>
 EdgeWeight edge_cut_seq(const PartitionedGraph &p_graph, const Graph &graph) {
   std::int64_t cut = 0;
 
@@ -33,8 +33,7 @@ EdgeWeight edge_cut_seq(const PartitionedGraph &p_graph, const Graph &graph) {
   return asserting_cast<assert::always, EdgeWeight>(cut / 2);
 }
 
-template <typename PartitionedGraph, typename Graph>
-EdgeWeight edge_cut(const PartitionedGraph &p_graph, const Graph &graph) {
+template <typename Graph> EdgeWeight edge_cut(const PartitionedGraph &p_graph, const Graph &graph) {
   tbb::enumerable_thread_specific<int64_t> cut_ets;
 
   tbb::parallel_for(tbb::blocked_range<NodeID>(0, graph.n()), [&](const auto &r) {
@@ -60,14 +59,6 @@ EdgeWeight edge_cut(const PartitionedGraph &p_graph) {
 
 EdgeWeight edge_cut_seq(const PartitionedGraph &p_graph) {
   return reified(p_graph, [&](const auto &graph) { return edge_cut_seq(p_graph, graph); });
-}
-
-EdgeWeight edge_cut_seq(const PartitionedCSRGraph &p_graph) {
-  return edge_cut_seq(p_graph, p_graph.graph());
-}
-
-EdgeWeight edge_cut(const PartitionedCSRGraph &p_graph) {
-  return edge_cut(p_graph, p_graph.graph());
 }
 
 EdgeWeight edge_cut_seq(const CSRGraph &graph, std::span<const BlockID> partition) {

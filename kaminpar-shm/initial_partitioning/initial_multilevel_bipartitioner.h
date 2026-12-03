@@ -75,9 +75,7 @@ public:
    * @param current_block Block ID of the block from which the subgraph was extracted.
    * @param current_k Number of blocks in the already partitioned graph.
    */
-  void initialize(
-      const Graph &abstract_graph, const CSRGraph &graph, BlockID current_block, BlockID current_k
-  );
+  void initialize(const Graph &graph, BlockID current_block, BlockID current_k);
 
   /**
    * Bipartitions the graph initialized by `initialize()`.
@@ -87,15 +85,14 @@ public:
    *
    * @return A partitioned graph with two blocks.
    */
-  PartitionedCSRGraph partition(InitialPartitionerTimings *timings = nullptr);
+  PartitionedGraph partition(InitialPartitionerTimings *timings = nullptr);
 
   const PartitionContext &p_ctx() const;
 
 private:
-  const CSRGraph *coarsen(InitialPartitionerTimings *timings);
-  PartitionedCSRGraph uncoarsen(PartitionedCSRGraph p_graph);
+  const Graph &coarsen(InitialPartitionerTimings *timings);
+  PartitionedGraph uncoarsen(PartitionedGraph p_graph);
 
-  const CSRGraph *_graph;
   PartitionContext _p_ctx;
 
   const PartitionContext &_input_partition;

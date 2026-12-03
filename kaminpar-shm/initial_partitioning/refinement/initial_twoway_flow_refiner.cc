@@ -19,7 +19,7 @@ void InitialTwowayFlowRefiner::init(const CSRGraph &graph) {
   _graph = &graph;
 }
 
-bool InitialTwowayFlowRefiner::refine(PartitionedCSRGraph &p_graph, const PartitionContext &p_ctx) {
+bool InitialTwowayFlowRefiner::refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
   return _refiner.refine(p_graph, *_graph, p_ctx);
 }
 

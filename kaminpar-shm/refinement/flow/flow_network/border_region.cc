@@ -10,7 +10,7 @@ BorderRegionConstructor::BorderRegionConstructor(
     const PartitionContext &p_ctx,
     const FlowNetworkConstructionContext &c_ctx,
     const QuotientGraph &q_graph,
-    const PartitionedCSRGraph &p_graph,
+    const PartitionedGraph &p_graph,
     const CSRGraph &graph
 )
     : _p_ctx(p_ctx),

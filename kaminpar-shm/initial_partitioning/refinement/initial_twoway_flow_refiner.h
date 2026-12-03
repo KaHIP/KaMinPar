@@ -21,7 +21,7 @@ public:
 
   void init(const CSRGraph &graph) final;
 
-  bool refine(PartitionedCSRGraph &p_graph, const PartitionContext &p_ctx) final;
+  bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
 private:
   ParallelContext _par_ctx;

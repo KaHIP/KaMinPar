@@ -235,7 +235,7 @@ public:
       const PartitionContext &p_ctx,
       const FlowNetworkConstructionContext &c_ctx,
       const QuotientGraph &q_graph,
-      const PartitionedCSRGraph &p_graph,
+      const PartitionedGraph &p_graph,
       const CSRGraph &graph
   );
 
@@ -267,7 +267,7 @@ private:
   const FlowNetworkConstructionContext &_c_ctx;
 
   const QuotientGraph &_q_graph;
-  const PartitionedCSRGraph &_p_graph;
+  const PartitionedGraph &_p_graph;
   const CSRGraph &_graph;
 
   BorderRegion _border_region;

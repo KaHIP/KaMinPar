@@ -83,10 +83,7 @@ void AdaptiveStoppingPolicy::update(const EdgeWeight gain) {
 //! balance.
 struct MaxWeightSelectionPolicy {
   std::size_t operator()(
-      const PartitionedCSRGraph &p_graph,
-      const PartitionContext &context,
-      const Queues &,
-      Random &rand
+      const PartitionedGraph &p_graph, const PartitionContext &context, const Queues &, Random &rand
   ) {
     const auto weight0 = p_graph.block_weight(0) - context.perfectly_balanced_block_weight(0);
     const auto weight1 = p_graph.block_weight(1) - context.perfectly_balanced_block_weight(1);
@@ -97,7 +94,7 @@ struct MaxWeightSelectionPolicy {
 //! Always select the node with the highest gain / lowest loss.
 struct MaxGainSelectionPolicy {
   std::size_t operator()(
-      const PartitionedCSRGraph &p_graph,
+      const PartitionedGraph &p_graph,
       const PartitionContext &context,
       const Queues &queues,
       Random &rand
@@ -117,7 +114,7 @@ struct MaxGainSelectionPolicy {
 
 struct MaxOverloadSelectionPolicy {
   std::size_t operator()(
-      const PartitionedCSRGraph &p_graph,
+      const PartitionedGraph &p_graph,
       const PartitionContext &context,
       const Queues &queues,
       Random &rand
@@ -138,7 +135,7 @@ struct MaxOverloadSelectionPolicy {
 //! Accept better cuts that preserve the minimum block weights and do not increase overload.
 struct BalancedMinCutAcceptancePolicy {
   bool operator()(
-      const PartitionedCSRGraph &p_graph,
+      const PartitionedGraph &p_graph,
       const PartitionContext &p_ctx,
       const EdgeWeight accepted_overload,
       const EdgeWeight current_overload,
@@ -176,11 +173,11 @@ void InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
 bool InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>::refine(
-    PartitionedCSRGraph &p_graph, const PartitionContext &p_ctx
+    PartitionedGraph &p_graph, const PartitionContext &p_ctx
 ) {
   _p_ctx = &p_ctx;
 
-  KASSERT(&p_graph.graph() == _graph);
+  KASSERT(p_graph.graph().underlying_graph() == _graph);
   KASSERT(p_graph.k() == 2u);
   KASSERT(_p_ctx->k == 2u);
 
@@ -220,7 +217,7 @@ bool InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
 EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>::round(
-    PartitionedCSRGraph &p_graph
+    PartitionedGraph &p_graph
 ) {
   DBG << "Initial refiner initialized with n=" << p_graph.graph().n()
       << ", m=" << p_graph.graph().m() << ", k=" << p_graph.k();
@@ -345,7 +342,7 @@ EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingP
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
 void InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>::init_pq(
-    const PartitionedCSRGraph &p_graph
+    const PartitionedGraph &p_graph
 ) {
   KASSERT(_queues[0].empty());
   KASSERT(_queues[1].empty());
@@ -381,7 +378,7 @@ void InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
 void InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>::insert_node(
-    const PartitionedCSRGraph &p_graph, const NodeID u
+    const PartitionedGraph &p_graph, const NodeID u
 ) {
   const EdgeWeight gain = compute_gain_from_scratch(p_graph, u);
   const BlockID u_block = p_graph.block(u);
@@ -392,10 +389,10 @@ void InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
 EdgeWeight InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>::
-    compute_gain_from_scratch(const PartitionedCSRGraph &p_graph, const NodeID u) {
+    compute_gain_from_scratch(const PartitionedGraph &p_graph, const NodeID u) {
   const BlockID u_block = p_graph.block(u);
   EdgeWeight weighted_external_degree = 0;
-  p_graph.graph().adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
+  _graph->adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
     weighted_external_degree += (p_graph.block(v) != u_block) * weight;
   });
   const EdgeWeight weighted_internal_degree = _weighted_degrees[u] - weighted_external_degree;
@@ -416,10 +413,10 @@ void InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
 bool InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>::is_boundary_node(
-    const PartitionedCSRGraph &p_graph, const NodeID u
+    const PartitionedGraph &p_graph, const NodeID u
 ) {
   bool boundary_node = false;
-  p_graph.graph().adjacent_nodes(u, [&](const NodeID v) {
+  _graph->adjacent_nodes(u, [&](const NodeID v) {
     if (p_graph.block(u) != p_graph.block(v)) {
       boundary_node = true;
       return true;
@@ -433,9 +430,9 @@ bool InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
 
 template <typename QueueSelectionPolicy, typename CutAcceptancePolicy, typename StoppingPolicy>
 bool InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>::validate_pqs(
-    const PartitionedCSRGraph &p_graph
+    const PartitionedGraph &p_graph
 ) {
-  for (const NodeID u : p_graph.graph().nodes()) {
+  for (const NodeID u : _graph->nodes()) {
     if (is_boundary_node(p_graph, u)) {
       if (_marker.get(u)) {
         KASSERT(!_queues[0].contains(u));

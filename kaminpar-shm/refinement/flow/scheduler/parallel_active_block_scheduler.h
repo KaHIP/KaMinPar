@@ -97,7 +97,7 @@ public:
   ParallelActiveBlockScheduler(const ParallelActiveBlockScheduler &) = delete;
   ParallelActiveBlockScheduler &operator=(const ParallelActiveBlockScheduler &) = delete;
 
-  bool refine(PartitionedCSRGraph &p_graph, const CSRGraph &graph, const PartitionContext &p_ctx);
+  bool refine(PartitionedGraph &p_graph, const CSRGraph &graph, const PartitionContext &p_ctx);
 
 private:
   void commit_moves(
@@ -130,7 +130,7 @@ private:
   const TwowayFlowRefinementContext &_f_ctx;
   Statistics _stats;
 
-  PartitionedCSRGraph *_p_graph;
+  PartitionedGraph *_p_graph;
   const CSRGraph *_graph;
   const PartitionContext *_p_ctx;
 

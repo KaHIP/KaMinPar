@@ -7,7 +7,7 @@
 
 namespace kaminpar::shm {
 
-QuotientGraph::QuotientGraph(const PartitionedCSRGraph &p_graph)
+QuotientGraph::QuotientGraph(const PartitionedGraph &p_graph)
     : _p_graph(p_graph),
       _edges(p_graph.k() * p_graph.k()) {
   for (Edge &edge : _edges) {
@@ -26,7 +26,7 @@ void QuotientGraph::reconstruct() {
     edge.cut_weight = 0;
   }
 
-  const CSRGraph &graph = _p_graph.graph();
+  const CSRGraph &graph = _p_graph.graph().csr_graph();
 
   EdgeWeight total_cut_weight = 0;
   for (const NodeID u : graph.nodes()) {

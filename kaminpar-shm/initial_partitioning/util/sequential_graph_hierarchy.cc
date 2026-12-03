@@ -8,6 +8,8 @@
  ******************************************************************************/
 #include "kaminpar-shm/initial_partitioning/util/sequential_graph_hierarchy.h"
 
+#include <memory>
+
 #include "kaminpar-shm/datastructures/csr_graph.h"
 #include "kaminpar-shm/datastructures/partitioned_graph.h"
 
@@ -15,7 +17,7 @@
 
 namespace kaminpar::shm {
 
-void SequentialGraphHierarchy::init(const CSRGraph &graph) {
+void SequentialGraphHierarchy::init(const Graph &graph) {
   _finest_graph = &graph;
 
   _coarse_mappings.clear();
@@ -43,14 +45,14 @@ void SequentialGraphHierarchy::push(CSRGraph &&c_graph, StaticArray<NodeID> &&c_
   );
 
   _coarse_mappings.push_back(std::move(c_mapping));
-  _coarse_graphs.push_back(std::move(c_graph));
+  _coarse_graphs.emplace_back(std::make_unique<CSRGraph>(std::move(c_graph)));
 }
 
-[[nodiscard]] const CSRGraph &SequentialGraphHierarchy::current() const {
+[[nodiscard]] const Graph &SequentialGraphHierarchy::current() const {
   return _coarse_graphs.empty() ? *_finest_graph : _coarse_graphs.back();
 }
 
-PartitionedCSRGraph SequentialGraphHierarchy::pop(PartitionedCSRGraph &&coarse_p_graph) {
+PartitionedGraph SequentialGraphHierarchy::pop(PartitionedGraph &&coarse_p_graph) {
   KASSERT(!_coarse_graphs.empty());
   KASSERT(&_coarse_graphs.back() == &coarse_p_graph.graph());
 
@@ -58,7 +60,7 @@ PartitionedCSRGraph SequentialGraphHierarchy::pop(PartitionedCSRGraph &&coarse_p
   StaticArray<NodeID> c_mapping = std::move(_coarse_mappings.back());
   _coarse_mappings.pop_back();
 
-  const CSRGraph &graph = get_second_coarsest_graph();
+  const Graph &graph = get_second_coarsest_graph();
   KASSERT(graph.n() == c_mapping.size());
 
   StaticArray<BlockID> partition = alloc_partition_memory(graph.n());
@@ -72,16 +74,16 @@ PartitionedCSRGraph SequentialGraphHierarchy::pop(PartitionedCSRGraph &&coarse_p
     block_weights.resize(coarse_p_graph.k(), static_array::small, static_array::seq);
   }
 
-  for (const NodeID u : graph.nodes()) {
+  for (NodeID u = 0, n = graph.n(); u < n; ++u) {
     partition[u] = coarse_p_graph.block(c_mapping[u]);
   }
 
   // Recover the memory of the coarsest graph before free'ing the graph object:
   recover_mapping_memory(std::move(c_mapping));
-  recover_graph_memory(std::move(_coarse_graphs.back()));
+  recover_graph_memory(std::move(_coarse_graphs.back().csr_graph()));
 
   // ... the partition array of the coarsest graph is managed by the PoolBipartitioner
-  // instead of the PartitionedCSRGraph object: do not push it back to the memory cache
+  // instead of the PartitionedGraph object: do not push it back to the memory cache
   if (!coarse_p_graph.raw_partition().is_span()) {
     recover_partition_memory(coarse_p_graph.take_raw_partition());
   }
@@ -102,7 +104,7 @@ PartitionedCSRGraph SequentialGraphHierarchy::pop(PartitionedCSRGraph &&coarse_p
   };
 }
 
-const CSRGraph &SequentialGraphHierarchy::get_second_coarsest_graph() const {
+const Graph &SequentialGraphHierarchy::get_second_coarsest_graph() const {
   KASSERT(!_coarse_graphs.empty());
 
   return (_coarse_graphs.size() > 1) ? _coarse_graphs[_coarse_graphs.size() - 2] : *_finest_graph;

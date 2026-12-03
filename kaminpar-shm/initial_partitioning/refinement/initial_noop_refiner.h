@@ -18,7 +18,7 @@ class InitialNoopRefiner : public InitialRefiner {
 public:
   void init(const CSRGraph &graph) final;
 
-  bool refine(PartitionedCSRGraph &p_graph, const PartitionContext &p_ctx) final;
+  bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 };
 
 } // namespace kaminpar::shm

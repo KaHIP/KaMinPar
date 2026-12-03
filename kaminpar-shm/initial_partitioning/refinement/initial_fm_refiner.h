@@ -74,24 +74,24 @@ public:
 
   void init(const CSRGraph &graph) final;
 
-  bool refine(PartitionedCSRGraph &p_graph, const PartitionContext &p_ctx) final;
+  bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
 private:
   [[nodiscard]] bool abort(EdgeWeight prev_edge_weight, EdgeWeight cur_edge_weight) const;
 
-  EdgeWeight round(PartitionedCSRGraph &p_graph);
+  EdgeWeight round(PartitionedGraph &p_graph);
 
-  void init_pq(const PartitionedCSRGraph &p_graph);
+  void init_pq(const PartitionedGraph &p_graph);
 
-  void insert_node(const PartitionedCSRGraph &p_graph, NodeID u);
+  void insert_node(const PartitionedGraph &p_graph, NodeID u);
 
-  EdgeWeight compute_gain_from_scratch(const PartitionedCSRGraph &p_graph, NodeID u);
+  EdgeWeight compute_gain_from_scratch(const PartitionedGraph &p_graph, NodeID u);
 
   void init_weighted_degrees();
 
-  bool is_boundary_node(const PartitionedCSRGraph &p_graph, NodeID u);
+  bool is_boundary_node(const PartitionedGraph &p_graph, NodeID u);
 
-  bool validate_pqs(const PartitionedCSRGraph &p_graph);
+  bool validate_pqs(const PartitionedGraph &p_graph);
 
   const CSRGraph *_graph;
   const PartitionContext *_p_ctx;

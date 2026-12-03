@@ -8,9 +8,9 @@
 #pragma once
 
 #include <array>
+#include <span>
 
 #include "kaminpar-shm/datastructures/csr_graph.h"
-#include "kaminpar-shm/datastructures/partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"
@@ -30,8 +30,7 @@ public:
 
   virtual void init(const CSRGraph &graph, const PartitionContext &p_ctx);
 
-  PartitionedCSRGraph
-  bipartition(StaticArray<BlockID> &&partition, StaticArray<BlockWeight> &&block_weights);
+  std::array<BlockWeight, 2> bipartition(std::span<BlockID> partition);
 
 protected:
   static constexpr BlockID V1 = 0;
@@ -78,8 +77,7 @@ protected:
 
   std::array<BlockWeight, 2> _block_weights;
 
-  StaticArray<BlockID> _partition;
-  StaticArray<BlockWeight> _final_block_weights;
+  std::span<BlockID> _partition;
 };
 
 } // namespace kaminpar::shm

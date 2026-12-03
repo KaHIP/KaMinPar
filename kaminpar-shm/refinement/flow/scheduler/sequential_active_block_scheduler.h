@@ -52,7 +52,7 @@ public:
   SequentialActiveBlockScheduler(const SequentialActiveBlockScheduler &) = delete;
   SequentialActiveBlockScheduler &operator=(const SequentialActiveBlockScheduler &) = delete;
 
-  bool refine(PartitionedCSRGraph &p_graph, const CSRGraph &graph, const PartitionContext &p_ctx);
+  bool refine(PartitionedGraph &p_graph, const CSRGraph &graph, const PartitionContext &p_ctx);
 
 private:
   void apply_moves(std::span<const Move> moves);
@@ -62,7 +62,7 @@ private:
   const TwowayFlowRefinementContext &_f_ctx;
   Statistics _stats;
 
-  PartitionedCSRGraph *_p_graph;
+  PartitionedGraph *_p_graph;
   const CSRGraph *_graph;
 
   StaticArray<bool> _active_blocks;

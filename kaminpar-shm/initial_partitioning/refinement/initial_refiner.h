@@ -22,7 +22,7 @@ public:
   virtual ~InitialRefiner() = default;
 
   virtual void init(const CSRGraph &graph) = 0;
-  virtual bool refine(PartitionedCSRGraph &p_graph, const PartitionContext &p_ctx) = 0;
+  virtual bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) = 0;
 };
 
 class InitialMultiRefiner : public InitialRefiner {
@@ -39,7 +39,7 @@ public:
   InitialMultiRefiner &operator=(InitialMultiRefiner &&) = default;
 
   void init(const CSRGraph &graph) override;
-  bool refine(PartitionedCSRGraph &p_graph, const PartitionContext &p_ctx) override;
+  bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) override;
 
 private:
   std::unordered_map<InitialRefinementAlgorithm, std::unique_ptr<InitialRefiner>> _refiners;

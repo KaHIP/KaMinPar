@@ -25,7 +25,7 @@ void InitialMultiRefiner::init(const CSRGraph &graph) {
   _graph = &graph;
 }
 
-bool InitialMultiRefiner::refine(PartitionedCSRGraph &p_graph, const PartitionContext &p_ctx) {
+bool InitialMultiRefiner::refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
   bool found_improvement = false;
 
   for (InitialRefinementAlgorithm algorithm : _order) {

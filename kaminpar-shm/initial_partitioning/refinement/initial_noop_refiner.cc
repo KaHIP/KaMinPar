@@ -16,7 +16,7 @@ namespace kaminpar::shm {
 
 void InitialNoopRefiner::init(const CSRGraph &) {}
 
-bool InitialNoopRefiner::refine(PartitionedCSRGraph &, const PartitionContext &) {
+bool InitialNoopRefiner::refine(PartitionedGraph &, const PartitionContext &) {
   return false;
 }
 

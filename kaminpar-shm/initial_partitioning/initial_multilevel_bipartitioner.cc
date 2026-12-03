@@ -54,19 +54,15 @@ InitialMultilevelBipartitioner::InitialMultilevelBipartitioner(
 // Note: `graph` is the `current_block`-th block-induced subgraph of some graph which is already
 // partitioned into `current_k` blocks.
 void InitialMultilevelBipartitioner::initialize(
-    const Graph &abstract_graph,
-    const CSRGraph &graph,
-    const BlockID current_block,
-    const BlockID current_k
+    const Graph &graph, const BlockID current_block, const BlockID current_k
 ) {
   KASSERT(graph.n() > 0u);
-  _graph = &graph;
   _p_ctx = partitioning::create_twoway_context(
-      _input_partition, _i_ctx.use_adaptive_epsilon, current_block, current_k, abstract_graph
+      _input_partition, _i_ctx.use_adaptive_epsilon, current_block, current_k, graph
   );
 
   _coarsener->init(graph);
-  _refiner->init(graph);
+  _refiner->init(graph.csr_graph());
 
   const BlockID num_sub_blocks =
       partitioning::compute_final_k(current_block, current_k, _input_partition.k);
@@ -82,21 +78,21 @@ void InitialMultilevelBipartitioner::initialize(
       << _p_ctx.perfectly_balanced_block_weight(1) << ", reps: " << num_bipartition_repetitions;
 }
 
-PartitionedCSRGraph InitialMultilevelBipartitioner::partition(InitialPartitionerTimings *timings) {
+PartitionedGraph InitialMultilevelBipartitioner::partition(InitialPartitionerTimings *timings) {
   timer::LocalTimer timer;
 
   timer.reset();
-  const CSRGraph *c_graph = coarsen(timings);
+  const Graph &c_graph = coarsen(timings);
   if (timings) {
     timings->coarsening_ms += timer.elapsed();
   }
 
   timer.reset();
-  _bipartitioner->init(*c_graph, _p_ctx);
-  PartitionedCSRGraph p_graph = _bipartitioner->bipartition();
+  _bipartitioner->init(c_graph, _p_ctx);
+  PartitionedGraph p_graph = _bipartitioner->bipartition();
 
   if (_i_ctx.refine_pool_partition) {
-    _refiner->init(p_graph.graph());
+    _refiner->init(p_graph.graph().csr_graph());
     _refiner->refine(p_graph, _p_ctx);
   }
 
@@ -116,40 +112,27 @@ PartitionedCSRGraph InitialMultilevelBipartitioner::partition(InitialPartitioner
   return p_graph;
 }
 
-const CSRGraph *InitialMultilevelBipartitioner::coarsen(InitialPartitionerTimings *timings) {
+const Graph &InitialMultilevelBipartitioner::coarsen(InitialPartitionerTimings *timings) {
   timer::LocalTimer timer;
 
   timer.reset();
   const InitialCoarseningContext &c_ctx = _i_ctx.coarsening;
+  const Graph &input = _coarsener->current();
   const NodeWeight max_cluster_weight = compute_max_cluster_weight<NodeWeight>(
-      _i_ctx.coarsening, _p_ctx, _graph->n(), _graph->total_node_weight()
+      _i_ctx.coarsening, _p_ctx, input.n(), input.total_node_weight()
   );
 
-  const CSRGraph *c_graph = _graph;
-
   bool shrunk = true;
-  DBG << "Initial coarsening: n=" << c_graph->n() << " m=" << c_graph->m();
+  DBG << "Initial coarsening: n=" << input.n() << " m=" << input.m();
   if (timings) {
     timings->coarsening_misc_ms += timer.elapsed();
   }
 
-  while (shrunk && c_graph->n() > c_ctx.contraction_limit) {
+  while (shrunk && _coarsener->current().n() > c_ctx.contraction_limit) {
     timer.reset();
-    auto new_c_graph = _coarsener->coarsen(max_cluster_weight);
+    shrunk = _coarsener->coarsen(max_cluster_weight);
     if (timings) {
       timings->coarsening_call_ms += timer.elapsed();
-    }
-
-    shrunk = new_c_graph != c_graph;
-
-    // DBG << "-> "                                              //
-    //<< "n=" << new_c_graph->n() << " "                    //
-    //<< "m=" << new_c_graph->m() << " "                    //
-    //<< "max_cluster_weight=" << max_cluster_weight << " " //
-    //<< ((shrunk) ? "" : "==> terminate");                 //
-
-    if (shrunk) {
-      c_graph = new_c_graph;
     }
   }
 
@@ -157,10 +140,10 @@ const CSRGraph *InitialMultilevelBipartitioner::coarsen(InitialPartitionerTiming
     timings->coarsening += _coarsener->timings();
   }
 
-  return c_graph;
+  return _coarsener->current();
 }
 
-PartitionedCSRGraph InitialMultilevelBipartitioner::uncoarsen(PartitionedCSRGraph p_graph) {
+PartitionedGraph InitialMultilevelBipartitioner::uncoarsen(PartitionedGraph p_graph) {
   DBG << "IP uncoarsening starts: "                            //
       << "n=" << p_graph.n() << " "                            //
       << "m=" << p_graph.m() << " "                            //
@@ -182,7 +165,7 @@ PartitionedCSRGraph InitialMultilevelBipartitioner::uncoarsen(PartitionedCSRGrap
         << "imbalance=" << metrics::imbalance(p_graph) << " "        //
         << "feasible=" << metrics::is_feasible(p_graph, _p_ctx);     //
 
-    _refiner->init(p_graph.graph());
+    _refiner->init(p_graph.graph().csr_graph());
     _refiner->refine(p_graph, _p_ctx);
 
     DBG << "Level " << _coarsener->level() << " after refinement: " //

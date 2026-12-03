@@ -29,7 +29,7 @@ class FlowNetworkConstructor {
 public:
   FlowNetworkConstructor(
       const FlowNetworkConstructionContext &c_ctx,
-      const PartitionedCSRGraph &p_graph,
+      const PartitionedGraph &p_graph,
       const CSRGraph &graph
   );
 
@@ -58,7 +58,7 @@ private:
 private:
   const FlowNetworkConstructionContext &_c_ctx;
 
-  const PartitionedCSRGraph &_p_graph;
+  const PartitionedGraph &_p_graph;
   const CSRGraph &_graph;
 };
 

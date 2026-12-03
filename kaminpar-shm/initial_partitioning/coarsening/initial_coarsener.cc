@@ -21,34 +21,34 @@ constexpr static bool kRandomizeNodeOrder = true;
 
 InitialCoarsener::InitialCoarsener(const InitialCoarseningContext &c_ctx) : _c_ctx(c_ctx) {}
 
-void InitialCoarsener::init(const CSRGraph &graph) {
-  _input_graph = &graph;
-  _current_graph = &graph;
+void InitialCoarsener::init(const Graph &graph) {
+  _current_graph = &graph.csr_graph();
+  const NodeID n = _current_graph->n();
   _hierarchy.init(graph);
 
-  if (_clustering.size() < _input_graph->n() + 1) {
-    _clustering.resize(_input_graph->n() + 1);
+  if (_clustering.size() < n + 1) {
+    _clustering.resize(n + 1);
   }
-  if (_rating_map.capacity() < _input_graph->n()) {
-    _rating_map.resize(_input_graph->n());
+  if (_rating_map.capacity() < n) {
+    _rating_map.resize(n);
   }
-  if (_cluster_sizes.size() < _input_graph->n()) {
-    _cluster_sizes.resize(_input_graph->n());
+  if (_cluster_sizes.size() < n) {
+    _cluster_sizes.resize(n);
   }
-  if (_leader_node_mapping.size() < _input_graph->n()) {
-    _leader_node_mapping.resize(_input_graph->n());
+  if (_leader_node_mapping.size() < n) {
+    _leader_node_mapping.resize(n);
   }
-  if (_edge_weight_collector.capacity() < _input_graph->n()) {
-    _edge_weight_collector.resize(_input_graph->n());
+  if (_edge_weight_collector.capacity() < n) {
+    _edge_weight_collector.resize(n);
   }
-  if (_cluster_nodes.size() < _input_graph->n()) {
-    _cluster_nodes.resize(_input_graph->n());
+  if (_cluster_nodes.size() < n) {
+    _cluster_nodes.resize(n);
   }
 
   _precomputed_clustering = false;
 }
 
-const CSRGraph *InitialCoarsener::coarsen(const NodeWeight max_cluster_weight) {
+bool InitialCoarsener::coarsen(const NodeWeight max_cluster_weight) {
   timer::LocalTimer timer;
 
   timer.reset();
@@ -66,16 +66,16 @@ const CSRGraph *InitialCoarsener::coarsen(const NodeWeight max_cluster_weight) {
     auto [c_graph, c_mapping] = contract_current_clustering();
     _hierarchy.push(std::move(c_graph), std::move(c_mapping));
 
-    _current_graph = &_hierarchy.current();
+    _current_graph = &_hierarchy.current().csr_graph();
   }
 
   _timings.total_ms += timer.elapsed();
-  return _current_graph;
+  return !converged;
 }
 
-PartitionedCSRGraph InitialCoarsener::uncoarsen(PartitionedCSRGraph &&c_p_graph) {
-  PartitionedCSRGraph p_graph = _hierarchy.pop(std::move(c_p_graph));
-  _current_graph = &_hierarchy.current();
+PartitionedGraph InitialCoarsener::uncoarsen(PartitionedGraph &&c_p_graph) {
+  PartitionedGraph p_graph = _hierarchy.pop(std::move(c_p_graph));
+  _current_graph = &_hierarchy.current().csr_graph();
   return p_graph;
 }
 

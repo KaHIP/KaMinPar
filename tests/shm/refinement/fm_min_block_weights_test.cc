@@ -105,10 +105,9 @@ public:
     auto &fm_ctx = ctx.initial_partitioning.pool.refinement.fm;
     fm_ctx.num_iterations = 4;
 
-    auto csr_view = p_graph.csr_view();
     Refiner refiner(fm_ctx);
-    refiner.init(csr_view.graph());
-    refiner.refine(csr_view, ctx.partition);
+    refiner.init(p_graph.graph().csr_graph());
+    refiner.refine(p_graph, ctx.partition);
 
     for (const BlockID b : p_graph.blocks()) {
       EXPECT_GE(p_graph.block_weight(b), ctx.partition.min_block_weight(b));

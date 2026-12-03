@@ -4,8 +4,6 @@
  */
 #include "kaminpar-shm/datastructures/partitioned_graph.h"
 
-#include <type_traits>
-
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"
@@ -13,8 +11,7 @@
 
 namespace kaminpar::shm {
 
-template <typename Graph>
-void GenericPartitionedGraph<Graph>::reinit_dense_block_weights(const bool sequentially) {
+void PartitionedGraph::reinit_dense_block_weights(const bool sequentially) {
   if (sequentially) {
     for (const BlockID b : blocks()) {
       _dense_block_weights[b] = 0;
@@ -72,8 +69,7 @@ void GenericPartitionedGraph<Graph>::reinit_dense_block_weights(const bool seque
   }
 }
 
-template <typename Graph>
-void GenericPartitionedGraph<Graph>::reinit_aligned_block_weights(const bool sequentially) {
+void PartitionedGraph::reinit_aligned_block_weights(const bool sequentially) {
   if (!use_aligned_block_weights()) {
     return;
   }
@@ -89,8 +85,7 @@ void GenericPartitionedGraph<Graph>::reinit_aligned_block_weights(const bool seq
   }
 }
 
-template <typename Graph>
-void GenericPartitionedGraph<Graph>::sync_dense_and_aligned_block_weights() const {
+void PartitionedGraph::sync_dense_and_aligned_block_weights() const {
   // Avoid parallelism in the bipartite case (often used by sequential initial bipartitioning)
   if (_k == 2) {
     _dense_block_weights[0] = _aligned_block_weights[0].value;
@@ -102,17 +97,12 @@ void GenericPartitionedGraph<Graph>::sync_dense_and_aligned_block_weights() cons
   }
 }
 
-template <typename Graph> void GenericPartitionedGraph<Graph>::init_node_weights() {
-  if constexpr (std::is_same_v<Graph, CSRGraph>) {
-    _node_weights = _graph->raw_node_weights().view();
-  } else {
-    _node_weights =
-        reified(*_graph, [&](const auto &graph) { return graph.raw_node_weights().view(); });
-  }
+void PartitionedGraph::init_node_weights() {
+  _node_weights =
+      reified(*_graph, [](const auto &graph) { return graph.raw_node_weights().view(); });
 }
 
-template <typename Graph>
-void GenericPartitionedGraph<Graph>::alloc_block_weights(const bool sequentially) {
+void PartitionedGraph::alloc_block_weights(const bool sequentially) {
   if (sequentially) {
     _block_weight_locks.resize(_k, static_array::small, static_array::seq);
     if (_dense_block_weights.empty()) {
@@ -131,9 +121,5 @@ void GenericPartitionedGraph<Graph>::alloc_block_weights(const bool sequentially
     }
   }
 }
-
-template class GenericPartitionedGraph<Graph>;
-
-template class GenericPartitionedGraph<CSRGraph>;
 
 } // namespace kaminpar::shm

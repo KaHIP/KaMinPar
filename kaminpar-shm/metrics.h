@@ -19,9 +19,6 @@ namespace kaminpar::shm::metrics {
 [[nodiscard]] EdgeWeight edge_cut_seq(const PartitionedGraph &p_graph);
 [[nodiscard]] EdgeWeight edge_cut(const PartitionedGraph &p_graph);
 
-[[nodiscard]] EdgeWeight edge_cut_seq(const PartitionedCSRGraph &p_graph);
-[[nodiscard]] EdgeWeight edge_cut(const PartitionedCSRGraph &p_graph);
-
 [[nodiscard]] EdgeWeight edge_cut_seq(const CSRGraph &pgraph, std::span<const BlockID> partition);
 [[nodiscard]] EdgeWeight edge_cut(const CSRGraph &graph, std::span<const BlockID> partition);
 

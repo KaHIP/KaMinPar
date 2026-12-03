@@ -81,13 +81,14 @@ void InitialPoolBipartitioner::set_num_repetitions(const int num_repetitions) {
   _num_repetitions = num_repetitions;
 }
 
-void InitialPoolBipartitioner::init(const CSRGraph &graph, const PartitionContext &p_ctx) {
+void InitialPoolBipartitioner::init(const Graph &graph, const PartitionContext &p_ctx) {
   _graph = &graph;
   _p_ctx = &p_ctx;
 
-  _refiner->init(*_graph);
+  const CSRGraph &csr = graph.csr_graph();
+  _refiner->init(csr);
   for (auto &bipartitioner : _bipartitioners) {
-    bipartitioner->init(*_graph, *_p_ctx);
+    bipartitioner->init(csr, *_p_ctx);
   }
 
   if (_current_partition.size() < _graph->n()) {
@@ -112,7 +113,7 @@ void InitialPoolBipartitioner::reset() {
   _best_imbalance = 0.0;
 }
 
-PartitionedCSRGraph InitialPoolBipartitioner::bipartition() {
+PartitionedGraph InitialPoolBipartitioner::bipartition() {
   KASSERT(_current_partition.size() >= _graph->n());
   KASSERT(_best_partition.size() >= _graph->n());
 
@@ -205,8 +206,14 @@ void InitialPoolBipartitioner::run_bipartitioner(const std::size_t i) {
   DBG << "Running " << _bipartitioner_names[i] << " on a graph with n=" << _graph->n()
       << " and m=" << _graph->m();
 
-  PartitionedCSRGraph p_graph = _bipartitioners[i]->bipartition(
-      std::move(_current_partition), std::move(_current_block_weights)
+  const auto weights = _bipartitioners[i]->bipartition(_current_partition.view());
+  std::copy(weights.begin(), weights.end(), _current_block_weights.begin());
+  PartitionedGraph p_graph(
+      *_graph,
+      2,
+      std::move(_current_partition),
+      std::move(_current_block_weights),
+      partitioned_graph::seq
   );
   _refiner->refine(p_graph, *_p_ctx);
 

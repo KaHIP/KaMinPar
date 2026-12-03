@@ -26,7 +26,7 @@ ParallelActiveBlockScheduler::ParallelActiveBlockScheduler(const TwowayFlowRefin
 }
 
 bool ParallelActiveBlockScheduler::refine(
-    PartitionedCSRGraph &p_graph, const CSRGraph &graph, const PartitionContext &p_ctx
+    PartitionedGraph &p_graph, const CSRGraph &graph, const PartitionContext &p_ctx
 ) {
   _p_graph = &p_graph;
   _graph = &graph;

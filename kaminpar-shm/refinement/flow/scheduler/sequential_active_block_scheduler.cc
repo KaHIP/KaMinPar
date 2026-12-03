@@ -17,7 +17,7 @@ SequentialActiveBlockScheduler::SequentialActiveBlockScheduler(
       _active_block_scheduling(f_ctx.scheduler) {}
 
 bool SequentialActiveBlockScheduler::refine(
-    PartitionedCSRGraph &p_graph, const CSRGraph &graph, const PartitionContext &p_ctx
+    PartitionedGraph &p_graph, const CSRGraph &graph, const PartitionContext &p_ctx
 ) {
   _p_graph = &p_graph;
   _graph = &graph;

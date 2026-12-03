@@ -12,7 +12,7 @@ FlowRefiner::FlowRefiner(
     const PartitionContext &p_ctx,
     const TwowayFlowRefinementContext &f_ctx,
     const QuotientGraph &q_graph,
-    const PartitionedCSRGraph &p_graph,
+    const PartitionedGraph &p_graph,
     const CSRGraph &graph,
     const TimePoint &start_time
 )

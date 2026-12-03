@@ -18,7 +18,7 @@ namespace kaminpar::shm {
 
 FlowNetworkConstructor::FlowNetworkConstructor(
     const FlowNetworkConstructionContext &c_ctx,
-    const PartitionedCSRGraph &p_graph,
+    const PartitionedGraph &p_graph,
     const CSRGraph &graph
 )
     : _c_ctx(c_ctx),

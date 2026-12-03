@@ -74,15 +74,15 @@ public:
     return _hierarchy.empty();
   }
 
-  [[nodiscard]] inline const CSRGraph *current() const {
-    return &_hierarchy.current();
+  [[nodiscard]] inline const Graph &current() const {
+    return _hierarchy.current();
   }
 
-  void init(const CSRGraph &graph);
+  void init(const Graph &graph);
 
-  const CSRGraph *coarsen(NodeWeight max_cluster_weight);
+  bool coarsen(NodeWeight max_cluster_weight);
 
-  PartitionedCSRGraph uncoarsen(PartitionedCSRGraph &&c_p_graph);
+  PartitionedGraph uncoarsen(PartitionedGraph &&c_p_graph);
 
   void reset_current_clustering();
 
@@ -120,7 +120,6 @@ private:
 
   void interleaved_visit_neighbor(NodeID, NodeID c_v, EdgeWeight weight);
 
-  const CSRGraph *_input_graph;
   const CSRGraph *_current_graph;
   SequentialGraphHierarchy _hierarchy;
 

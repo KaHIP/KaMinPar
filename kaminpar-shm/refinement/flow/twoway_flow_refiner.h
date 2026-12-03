@@ -34,7 +34,7 @@ public:
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) override;
 
-  bool refine(PartitionedCSRGraph &p_graph, const CSRGraph &graph, const PartitionContext &p_ctx);
+  bool refine(PartitionedGraph &p_graph, const CSRGraph &graph, const PartitionContext &p_ctx);
 
 private:
   const ParallelContext &_par_ctx;

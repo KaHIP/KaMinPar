@@ -7,6 +7,7 @@
  ******************************************************************************/
 #pragma once
 
+#include <optional>
 #include <vector>
 
 #include <tbb/enumerable_thread_specific.h>
@@ -55,18 +56,15 @@ public:
       const BlockID current_k,
       const bool partition_lifespan
   ) {
-    const CSRGraph *csr = dynamic_cast<const CSRGraph *>(graph->underlying_graph());
-
     // If we work with something other than a CSRGraph, construct a CSR copy to call the initial
     // partitioning code. This is only necessary if the graph is too small for coarsening *and* we
     // are using graph compression.
-    std::unique_ptr<CSRGraph> csr_copy;
-    if (csr == nullptr) {
+    std::optional<Graph> csr_copy;
+    if (!graph->is_csr()) {
       DBG << "Bipartitioning a non-CSR graph is not supported by the initial partitioning code: "
              "constructing a CSR-graph copy of the given graph with n="
           << graph->n() << ", m=" << graph->m();
-      csr_copy = std::make_unique<CSRGraph>(*graph);
-      csr = csr_copy.get();
+      csr_copy.emplace(std::make_unique<CSRGraph>(*graph));
     }
 
     auto bipartition = [&] {
@@ -75,7 +73,7 @@ public:
       }
 
       InitialMultilevelBipartitioner bipartitioner = get();
-      bipartitioner.initialize(*graph, *csr, current_block, current_k);
+      bipartitioner.initialize(csr_copy ? *csr_copy : *graph, current_block, current_k);
       auto bipartition = bipartitioner.partition(nullptr).take_raw_partition();
 
       if (partition_lifespan) {

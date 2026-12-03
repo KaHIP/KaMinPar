@@ -11,6 +11,7 @@
 #include "kaminpar-shm/graphutils/compressed_graph_builder.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_pool_bipartitioner.h"
+#include "kaminpar-shm/initial_partitioning/initial_bipartitioner_worker_pool.h"
 #include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
 #include "kaminpar-shm/partitioning/catalog.h"
 #include "kaminpar-shm/refinement/catalog.h"
@@ -87,12 +88,52 @@ TEST(PartitioningComponentsTest, EachInitialAlgorithmBuildsABipartition) {
     pool.algorithms = {algorithm.id};
     InitialPoolBipartitioner bipartitioner(pool);
     bipartitioner.set_num_repetitions(1);
-    bipartitioner.init(graph.csr_graph(), partition);
+    bipartitioner.init(graph, partition);
     const auto result = bipartitioner.bipartition();
     EXPECT_EQ(result.block_weight(0) + result.block_weight(1), graph.total_node_weight());
     for (const NodeID u : graph.csr_graph().nodes()) {
       EXPECT_LT(result.block(u), 2u);
     }
+  }
+}
+
+TEST(PartitioningComponentsTest, OwnedBipartitionSurvivesCompressedWorkspaceReuse) {
+  GraphBuilder builder;
+  constexpr NodeID n = 64;
+  for (NodeID u = 0; u < n; ++u) {
+    builder.new_node(1 + u % 3);
+    builder.new_edge((u + n - 1) % n);
+    builder.new_edge((u + 1) % n);
+  }
+  const Graph csr = builder.build();
+  const Graph compressed = compress(csr.csr_graph());
+  const CSRGraph copy(compressed);
+  EXPECT_EQ(copy.max_node_weight(), 3);
+  EXPECT_EQ(copy.sorted(), compressed.sorted());
+
+  auto ctx = create_default_context();
+  ctx.partition.setup(compressed, 2, 0.1);
+  ctx.initial_partitioning.coarsening.contraction_limit = 8;
+  InitialBipartitionerWorkerPool pool(ctx.partition, ctx.initial_partitioning);
+  const auto owned = pool.bipartition(&compressed, 0, 1, true);
+  ASSERT_EQ(&owned.graph(), &compressed);
+  const std::vector<BlockID> labels(
+      owned.raw_partition().begin(), owned.raw_partition().begin() + n
+  );
+  const auto next = pool.bipartition(&csr, 0, 1, false);
+  EXPECT_EQ(&next.graph(), &csr);
+  EXPECT_EQ(next.block_weight(0) + next.block_weight(1), csr.total_node_weight());
+  pool.free();
+
+  std::array<BlockWeight, 2> weights{};
+  for (NodeID u = 0; u < n; ++u) {
+    ASSERT_LT(owned.block(u), 2u);
+    EXPECT_EQ(owned.block(u), labels[u]);
+    weights[owned.block(u)] += 1 + u % 3;
+  }
+  for (BlockID b : owned.blocks()) {
+    EXPECT_EQ(owned.block_weight(b), weights[b]);
+    EXPECT_LE(weights[b], ctx.partition.max_block_weight(b));
   }
 }
 

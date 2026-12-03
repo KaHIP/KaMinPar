@@ -36,7 +36,7 @@ public:
   };
 
 public:
-  QuotientGraph(const PartitionedCSRGraph &p_graph);
+  QuotientGraph(const PartitionedGraph &p_graph);
 
   QuotientGraph(QuotientGraph &&) noexcept = default;
   QuotientGraph &operator=(QuotientGraph &&) noexcept = delete;
@@ -90,7 +90,7 @@ public:
   }
 
 private:
-  const PartitionedCSRGraph &_p_graph;
+  const PartitionedGraph &_p_graph;
 
   EdgeWeight _total_cut_weight;
   ScalableVector<Edge> _edges;

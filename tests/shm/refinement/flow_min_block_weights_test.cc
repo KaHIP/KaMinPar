@@ -32,9 +32,8 @@ protected:
       _ctx.partition.setup_min_block_weights(std::move(min_weights));
     }
 
-    auto p_csr_graph = _p_graph.csr_view();
     FlowNetworkConstructor constructor(
-        _ctx.refinement.twoway_flow.construction, p_csr_graph, _graph.csr_graph()
+        _ctx.refinement.twoway_flow.construction, _p_graph, _graph.csr_graph()
     );
     const auto network = constructor.construct_flow_network(_border_region, 5, 3, GetParam());
     FlowCutter cutter(_ctx.partition, _ctx.refinement.twoway_flow.flow_cutter);
