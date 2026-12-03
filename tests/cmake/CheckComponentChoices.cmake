@@ -1,3 +1,6 @@
+## @file tests/cmake/CheckComponentChoices.cmake
+# @brief Checks built-in choices and rejection of removed selectors in the CLI.
+
 execute_process(COMMAND "${APP}" --help
     RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
 if(NOT status EQUAL 0 OR output STREQUAL "")

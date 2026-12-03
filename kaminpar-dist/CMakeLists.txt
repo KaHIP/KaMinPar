@@ -1,3 +1,6 @@
+## @file kaminpar-dist/CMakeLists.txt
+# @brief Builds the distributed partitioning library and links its MPI and coarsening dependencies.
+
 file(GLOB_RECURSE KAMINPAR_DIST_SOURCE_FILES CONFIGURE_DEPENDS
 	*.cc *.h)
 

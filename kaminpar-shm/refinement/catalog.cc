@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-shm/refinement/catalog.cc
+ * @brief Constructs refiners and applies their capability checks.
+ */
 #include "kaminpar-shm/refinement/catalog.h"
 
 #include "kaminpar-shm/refinement/refiner.h"

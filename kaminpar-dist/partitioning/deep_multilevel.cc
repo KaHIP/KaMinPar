@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Deep multilevel graph partitioning with direct k-way initial partitioning.
  *
- * @file:   deep_multilevel_partitioner.cc
+ * @file:   deep_multilevel.cc
  * @author: Daniel Seemaier
  * @date:   28.04.2022
  ******************************************************************************/

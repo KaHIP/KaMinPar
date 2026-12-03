@@ -1,3 +1,8 @@
+/**
+ * @file kaminpar-shm/partitioning/initial_strategies.h
+ * @brief Describes initial partitioning strategies and their prerequisites for the deep and
+ *        k-way schemes.
+ */
 #pragma once
 
 #include <span>

@@ -1,4 +1,6 @@
 /*******************************************************************************
+ * @brief Maintains compact distributed gain tables with lazy updates for ghost moves.
+ *
  * @file:   lazy_compact_hashing_gain_cache.h
  * @author: Daniel Seemaier
  * @date:   19.12.2024

@@ -1,3 +1,7 @@
+/**
+ * @file tests/shm/coarsening/hem_clusterer_test.cc
+ * @brief Tests heavy-edge matches, two-hop matching and community restrictions.
+ */
 #include <algorithm>
 #include <unordered_map>
 #include <vector>

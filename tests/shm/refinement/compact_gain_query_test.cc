@@ -1,3 +1,8 @@
+/**
+ * @file tests/shm/refinement/compact_gain_query_test.cc
+ * @brief Tests compact gain queries across storage widths, target blocks and concurrent
+ *        neighbor moves.
+ */
 #include <array>
 #include <barrier>
 #include <cstdint>

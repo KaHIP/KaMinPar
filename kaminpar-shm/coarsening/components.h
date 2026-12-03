@@ -1,3 +1,8 @@
+/**
+ * @file kaminpar-shm/coarsening/components.h
+ * @brief Declares catalog entries for shared-memory coarseners, clusterers and contraction
+ *        kernels.
+ */
 #pragma once
 
 #include <array>

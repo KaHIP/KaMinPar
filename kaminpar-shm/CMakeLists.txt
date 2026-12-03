@@ -1,3 +1,6 @@
+## @file kaminpar-shm/CMakeLists.txt
+# @brief Builds the shared-memory partitioning library and configures its dependencies.
+
 file(GLOB_RECURSE KAMINPAR_SHM_SOURCE_FILES CONFIGURE_DEPENDS
 	*.cc *.h)
 

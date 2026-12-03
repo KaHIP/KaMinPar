@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-common/component.h
+ * @brief Looks up component descriptors and maps their names and aliases to IDs.
+ */
 #pragma once
 
 #include <iterator>

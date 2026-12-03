@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-shm/refinement/fm/parameters.h
+ * @brief Groups the FM settings, partition bounds and thread count passed to k-way FM.
+ */
 #pragma once
 
 #include "kaminpar-shm/kaminpar.h"

@@ -1,3 +1,7 @@
+/**
+ * @file tests/shm/refinement/underload_balancer_concurrency_test.cc
+ * @brief Tests concurrent transfers from donor blocks into the same underloaded block.
+ */
 #include <vector>
 
 #include <gtest/gtest.h>

@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-cli/component_help.h
+ * @brief Formats component names, aliases and descriptions for command-line help.
+ */
 #pragma once
 
 #include <string>

@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Standalone binary for the distributed partitioner.
  *
- * @file:   dkaminpar.cc
+ * @file:   dKaMinPar.cc
  * @author: Daniel Seemaier
  * @date:   21.09.2021
  ******************************************************************************/

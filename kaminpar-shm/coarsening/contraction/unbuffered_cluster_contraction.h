@@ -1,4 +1,6 @@
 /*******************************************************************************
+ * @brief Contracts clusters into a coarse CSR graph without a global edge buffer.
+ *
  * @file:   unbuffered_cluster_contraction.h
  * @author: Daniel Salwasser
  * @date:   12.04.2024

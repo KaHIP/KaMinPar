@@ -1,3 +1,8 @@
+/**
+ * @file tests/dist/refinement/node_balancer_lifecycle_test.cc
+ * @brief Tests reuse of the distributed node balancer across feasible and overloaded
+ *        partitions.
+ */
 #include <limits>
 #include <tuple>
 

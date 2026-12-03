@@ -1,4 +1,6 @@
 /*******************************************************************************
+ * @brief Tests shared-memory gain caches against graph connectivity and block moves.
+ *
  * @file:   gain_cache_test.cc
  * @author: Daniel Seemaier
  * @date:   16.08.2024

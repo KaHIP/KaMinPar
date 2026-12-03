@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-shm/initial_partitioning/bipartitioning/catalog.h
+ * @brief Declares the initial bipartitioner catalog and the selection of portfolio members.
+ */
 #pragma once
 
 #include <iosfwd>

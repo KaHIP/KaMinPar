@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-shm/partitioning/catalog.cc
+ * @brief Registers the shared-memory partitioning schemes.
+ */
 #include "kaminpar-shm/partitioning/catalog.h"
 
 namespace kaminpar::shm {

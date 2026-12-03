@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-shm/initial_partitioning/bipartitioning/catalog.cc
+ * @brief Registers initial bipartitioners and resolves the configured candidate portfolio.
+ */
 #include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 
 namespace kaminpar::shm {

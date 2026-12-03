@@ -1,3 +1,6 @@
+## @file tests/CMakeLists.txt
+# @brief Builds and registers shared-memory, MPI and command-line tests.
+
 include(GoogleTest)
 
 add_library(KaMinParTestMain STATIC gtest_main.cc)

@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-shm/coarsening/coarsener.cc
+ * @brief Checks graph storage and community support before invoking the selected coarsener.
+ */
 #include "kaminpar-shm/coarsening/coarsener.h"
 
 #include "kaminpar-shm/coarsening/components.h"

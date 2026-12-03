@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-shm/initial_partitioning/refinement/catalog.h
+ * @brief Declares the catalog and factories for initial bipartition refinement.
+ */
 #pragma once
 
 #include <memory>

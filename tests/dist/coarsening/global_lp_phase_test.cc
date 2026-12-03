@@ -1,3 +1,8 @@
+/**
+ * @file tests/dist/coarsening/global_lp_phase_test.cc
+ * @brief Tests distributed label propagation rounds, including cluster weights and ghost label
+ *        synchronization.
+ */
 #include <algorithm>
 #include <array>
 #include <cstdlib>

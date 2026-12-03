@@ -1,3 +1,7 @@
+/**
+ * @file include/component_info.h
+ * @brief Defines the graph storage, balance, and community restrictions of partitioning components.
+ */
 #pragma once
 
 namespace kaminpar::component {

@@ -1,3 +1,7 @@
+/**
+ * @file tests/shm/refinement/jet_refiner_test.cc
+ * @brief Tests Jet move selection, balance repair and rollback to the best partition.
+ */
 #include <algorithm>
 #include <limits>
 #include <memory>

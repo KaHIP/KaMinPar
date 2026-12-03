@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Multilevel graph partitioning with direct k-way initial partitioning.
  *
- * @file:   kway_partitioner.cc
+ * @file:   kway_multilevel.cc
  * @author: Daniel Seemaier
  * @date:   25.10.2021
  ******************************************************************************/

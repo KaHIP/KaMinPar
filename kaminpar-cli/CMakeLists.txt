@@ -1,3 +1,6 @@
+## @file kaminpar-cli/CMakeLists.txt
+# @brief Builds the shared-memory and distributed command-line option parsers.
+
 set(KAMINPAR_CLI_SOURCE_FILES
     CLI11.h
     kaminpar_arguments.h kaminpar_arguments.cc)

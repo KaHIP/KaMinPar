@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-shm/refinement/refiner.cc
+ * @brief Registers the no-op refiner in the shared-memory component catalog.
+ */
 #include "kaminpar-shm/refinement/refiner.h"
 
 #include "kaminpar-shm/refinement/catalog.h"

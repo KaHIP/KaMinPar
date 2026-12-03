@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Implements common synchronization operations for distributed graphs.
  *
- * @file:   graph_synchronization.h
+ * @file:   synchronization.h
  * @author: Daniel Seemaier
  * @date:   15.07.2022
  ******************************************************************************/

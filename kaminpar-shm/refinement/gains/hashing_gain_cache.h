@@ -1,4 +1,6 @@
 /*******************************************************************************
+ * @brief Caches node-to-block connectivity in per-node hash or dense tables for refinement.
+ *
  * @file:   hashing_gain_cache.h
  * @author: Daniel Seemaier
  * @date:   13.08.2024

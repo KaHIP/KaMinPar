@@ -1,3 +1,7 @@
+/**
+ * @file tests/shm/refinement/min_block_weights_test.cc
+ * @brief Tests minimum block weight enforcement in shared-memory refinement.
+ */
 #include <vector>
 
 #include <gtest/gtest.h>

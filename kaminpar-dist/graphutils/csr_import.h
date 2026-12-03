@@ -1,3 +1,8 @@
+/**
+ * @file kaminpar-dist/graphutils/csr_import.h
+ * @brief Declares conversion from distributed CSR arrays to a distributed graph on an MPI
+ *        communicator.
+ */
 #pragma once
 
 #include "kaminpar-dist/datastructures/distributed_graph.h"

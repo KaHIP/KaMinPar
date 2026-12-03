@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Thread-local pool of initial bipartitioner workers.
  *
- * @file:   initial_worker_pool.h
+ * @file:   initial_bipartitioner_worker_pool.h
  * @author: Daniel Seemaier
  * @date:   05.06.2024
  ******************************************************************************/

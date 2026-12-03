@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-dist/catalog.h
+ * @brief Declares the descriptors and factories for distributed partitioning components.
+ */
 #pragma once
 
 #include <array>

@@ -1,3 +1,7 @@
+/**
+ * @file tests/shm/partitioning/component_test.cc
+ * @brief Tests the partitioning catalogs and initial strategy prerequisites.
+ */
 #include <gtest/gtest.h>
 
 #include "tests/shm/graph_factories.h"

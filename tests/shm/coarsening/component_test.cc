@@ -1,3 +1,7 @@
+/**
+ * @file tests/shm/coarsening/component_test.cc
+ * @brief Tests coarsener and contraction selection and capability checks.
+ */
 #include <gtest/gtest.h>
 
 #include "tests/shm/graph_factories.h"

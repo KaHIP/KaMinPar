@@ -1,3 +1,7 @@
+/**
+ * @file tests/shm/refinement/fm_min_block_weights_test.cc
+ * @brief Minimum block weight constraints in shared-memory k-way FM refinement.
+ */
 #include <gtest/gtest.h>
 #include <tbb/task_arena.h>
 

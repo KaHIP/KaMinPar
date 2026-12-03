@@ -1,3 +1,7 @@
+/**
+ * @file tests/dist/datastructures/gain_cache_concurrency_test.cc
+ * @brief Tests distributed gain queries while neighboring vertices move between blocks.
+ */
 #include <barrier>
 #include <cstdint>
 #include <thread>

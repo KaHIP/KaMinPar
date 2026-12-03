@@ -1,3 +1,8 @@
+/**
+ * @file tests/shm/refinement/underload_balancer_nonadjacent_test.cc
+ * @brief Tests underload repair when the target block has no adjacent donor with sufficient
+ *        slack.
+ */
 #include <algorithm>
 #include <vector>
 

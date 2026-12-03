@@ -1,3 +1,7 @@
+/**
+ * @file tests/shm/refinement/unconstrained_min_block_weight_test.cc
+ * @brief Tests minimum block weights during unconstrained refinement moves and FM rollback.
+ */
 #include <memory>
 #include <numeric>
 #include <vector>

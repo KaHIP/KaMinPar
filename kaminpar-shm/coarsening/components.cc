@@ -1,3 +1,8 @@
+/**
+ * @file kaminpar-shm/coarsening/components.cc
+ * @brief Registers shared-memory coarseners, clusterers and contraction kernels and constructs
+ *        the selected workers.
+ */
 #include "kaminpar-shm/coarsening/components.h"
 
 #include "kaminpar-shm/factories.h"

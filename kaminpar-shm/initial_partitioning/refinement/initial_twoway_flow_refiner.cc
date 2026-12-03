@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-shm/initial_partitioning/refinement/initial_twoway_flow_refiner.cc
+ * @brief Applies two-way flow refinement to the initial bipartition.
+ */
 #include "kaminpar-shm/initial_partitioning/refinement/initial_twoway_flow_refiner.h"
 
 #include "kaminpar-shm/initial_partitioning/refinement/catalog.h"

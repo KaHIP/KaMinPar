@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-shm/refinement/catalog.h
+ * @brief Declares refiner descriptors, factory inputs and construction functions.
+ */
 #pragma once
 
 #include <array>

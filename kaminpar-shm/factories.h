@@ -1,6 +1,5 @@
 /*******************************************************************************
- * Factory functions to instantiate partitioning composed based on their
- * respective enum constant.
+ * Constructs the selected shared-memory partitioning components.
  *
  * @file:   factories.h
  * @author: Daniel Seemaier

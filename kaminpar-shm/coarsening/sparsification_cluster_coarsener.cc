@@ -1,7 +1,7 @@
 /*******************************************************************************
- * Coarsener that is optimized to contract clusterings.
+ * Coarsens the graph by contracting clusters and sparsifying the coarse edges.
  *
- * @file:   threshold_sparsifying_cluster_coarsener.cc
+ * @file:   sparsification_cluster_coarsener.cc
  * @author: Dominik Rosch, Daniel Seemaier
  * @date:   28.03.2025
  ******************************************************************************/

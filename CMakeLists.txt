@@ -1,3 +1,6 @@
+## @file CMakeLists.txt
+# @brief Configures, builds and installs the KaMinPar libraries and applications.
+
 cmake_minimum_required(VERSION 3.21)
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake/modules)
 

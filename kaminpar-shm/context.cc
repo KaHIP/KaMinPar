@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Context structs.
+ * Sets up partition bounds and maps shared-memory configuration values to names.
  *
  * @file:   context.cc
  * @author: Daniel Seemaier

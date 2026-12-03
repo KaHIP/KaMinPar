@@ -1,4 +1,7 @@
 /*******************************************************************************
+ * @brief Stores node-to-block connectivity in compact tables for shared-memory gain
+ *        queries.
+ *
  * @file:   compact_hashing_gain_cache.h
  * @author: Daniel Seemaier
  * @date:   13.08.2024

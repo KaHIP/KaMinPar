@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Instanties partitioning components specified by the Context struct.
+ * Constructs the distributed partitioning components selected in the context.
  *
  * @file:   factories.h
  * @author: Daniel Seemaier

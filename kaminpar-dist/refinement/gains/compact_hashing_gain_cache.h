@@ -1,4 +1,6 @@
 /*******************************************************************************
+ * @brief Stores distributed refinement gains in compact per-node tables.
+ *
  * @file:   compact_hashing_gain_cache.h
  * @author: Daniel Seemaier
  * @date:   19.12.2024

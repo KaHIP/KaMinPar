@@ -1,3 +1,6 @@
+## @file kaminpar-io/CMakeLists.txt
+# @brief Builds the graph and partition I/O library.
+
 set(COMMON_IO_SOURCE_FILES
     util/file_toker.h
     util/io_exception.h

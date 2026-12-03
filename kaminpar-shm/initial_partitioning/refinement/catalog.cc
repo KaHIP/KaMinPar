@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-shm/initial_partitioning/refinement/catalog.cc
+ * @brief Collects the refinement algorithms available to the initial bipartitioner.
+ */
 #include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
 
 namespace kaminpar::shm {

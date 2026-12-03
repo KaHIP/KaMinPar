@@ -1,3 +1,7 @@
+/**
+ * @file tests/shm/refinement/jet_balancer_test.cc
+ * @brief Tests Jet's weak and strong balancing passes and the resulting gain-cache updates.
+ */
 #include <gmock/gmock.h>
 
 #include "tests/shm/graph_factories.h"

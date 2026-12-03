@@ -1,3 +1,7 @@
+/**
+ * @file tests/shm/refinement/gain_cache_concurrency_test.cc
+ * @brief Tests border-node queries during concurrent gain-cache updates.
+ */
 #include <barrier>
 #include <thread>
 

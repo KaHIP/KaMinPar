@@ -1,3 +1,7 @@
+/**
+ * @file kaminpar-dist/catalog.cc
+ * @brief Collects the linked distributed algorithms into their component catalogs.
+ */
 #include "kaminpar-dist/catalog.h"
 
 // Partitioning schemes

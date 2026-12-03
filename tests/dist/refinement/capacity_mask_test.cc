@@ -1,3 +1,8 @@
+/**
+ * @file tests/dist/refinement/capacity_mask_test.cc
+ * @brief Checks capacity-filtered distributed gain queries against scalar queries as block
+ *        weights change.
+ */
 #include <algorithm>
 #include <array>
 #include <cstdint>

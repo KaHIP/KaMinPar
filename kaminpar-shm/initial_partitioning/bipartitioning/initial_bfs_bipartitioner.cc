@@ -1,7 +1,7 @@
 /*******************************************************************************
  * BFS based initial bipartitioner.
  *
- * @file:   initial_bfs_bipartitioner.h
+ * @file:   initial_bfs_bipartitioner.cc
  * @author: Daniel Seemaier
  * @date:   21.09.2021
  ******************************************************************************/

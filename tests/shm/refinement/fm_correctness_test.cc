@@ -1,3 +1,7 @@
+/**
+ * @file tests/shm/refinement/fm_correctness_test.cc
+ * @brief Regression tests for concurrent FM commits and per-round configuration.
+ */
 #include <array>
 #include <numeric>
 #include <random>

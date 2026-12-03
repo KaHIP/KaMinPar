@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Distributed balancing algorithm that moves individual nodes.
  *
- * @file:   greedy_balancer.cc
+ * @file:   node_balancer.cc
  * @author: Daniel Seemaier
  * @date:   12.04.2022
  ******************************************************************************/

@@ -1,3 +1,8 @@
+/**
+ * @file kaminpar-shm/partitioning/catalog.h
+ * @brief Declares shared-memory partitioning scheme descriptors and their construction
+ *        interface.
+ */
 #pragma once
 
 #include <memory>
