@@ -9,25 +9,11 @@
 
 #include <memory>
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/datastructures/distributed_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
-
-// Partitioning schemes
-#include "kaminpar-dist/partitioning/deep_multilevel.h"
-#include "kaminpar-dist/partitioning/kway_multilevel.h"
-
-// Initial Partitioning
-#include "kaminpar-dist/initial_partitioning/kaminpar_initial_partitioner.h"
-#include "kaminpar-dist/initial_partitioning/random_initial_partitioner.h"
-
-// Refinement
-#include "kaminpar-dist/refinement/balancer/cluster_balancer.h"
 #include "kaminpar-dist/refinement/balancer/node_balancer.h"
-#include "kaminpar-dist/refinement/jet/jet_refiner.h"
-#include "kaminpar-dist/refinement/lp/clp_refiner.h"
-#include "kaminpar-dist/refinement/lp/lp_refiner.h"
 #include "kaminpar-dist/refinement/multi_refiner.h"
-#include "kaminpar-dist/refinement/noop_refiner.h"
 
 // Gain caches
 #include "kaminpar-dist/refinement/gains/on_the_fly_gain_cache.h"
@@ -40,26 +26,11 @@
 // Coarsening
 #include "kaminpar-dist/coarsening/global_cluster_coarsener.h"
 
-// Clustering
-#include "kaminpar-dist/coarsening/clustering/hem/hem_clusterer.h"
-#include "kaminpar-dist/coarsening/clustering/hem/hem_lp_clusterer.h"
-#include "kaminpar-dist/coarsening/clustering/lp/global_lp_clusterer.h"
-#include "kaminpar-dist/coarsening/clustering/lp/local_lp_clusterer.h"
-#include "kaminpar-dist/coarsening/clustering/noop_clusterer.h"
-
 namespace kaminpar::dist::factory {
 
 std::unique_ptr<Partitioner>
 create_partitioner(const Context &ctx, const DistributedGraph &graph, const PartitioningMode mode) {
-  switch (mode) {
-  case PartitioningMode::DEEP:
-    return std::make_unique<DeepMultilevelPartitioner>(graph, ctx);
-
-  case PartitioningMode::KWAY:
-    return std::make_unique<KWayMultilevelPartitioner>(graph, ctx);
-  }
-
-  __builtin_unreachable();
+  return component::lookup(partitioner_components(), mode).make(ctx, graph);
 }
 
 std::unique_ptr<Partitioner> create_partitioner(const Context &ctx, const DistributedGraph &graph) {
@@ -68,15 +39,8 @@ std::unique_ptr<Partitioner> create_partitioner(const Context &ctx, const Distri
 
 std::unique_ptr<InitialPartitioner>
 create_initial_partitioner(const Context &ctx, const InitialPartitioningAlgorithm algorithm) {
-  switch (algorithm) {
-  case InitialPartitioningAlgorithm::KAMINPAR:
-    return std::make_unique<KaMinParInitialPartitioner>(ctx);
-
-  case InitialPartitioningAlgorithm::RANDOM:
-    return std::make_unique<RandomInitialPartitioner>();
-  }
-
-  __builtin_unreachable();
+  return component::lookup(initial_partitioner_components(), algorithm)
+      .make(ctx.initial_partitioning);
 }
 
 std::unique_ptr<InitialPartitioner> create_initial_partitioner(const Context &ctx) {
@@ -85,27 +49,7 @@ std::unique_ptr<InitialPartitioner> create_initial_partitioner(const Context &ct
 
 std::unique_ptr<GlobalRefinerFactory>
 create_refiner(const Context &ctx, const RefinementAlgorithm algorithm) {
-  switch (algorithm) {
-  case RefinementAlgorithm::NOOP:
-    return std::make_unique<NoopRefinerFactory>();
-
-  case RefinementAlgorithm::BATCHED_LP_REFINER:
-    return std::make_unique<LPRefinerFactory>(ctx);
-
-  case RefinementAlgorithm::COLORED_LP_REFINER:
-    return std::make_unique<ColoredLPRefinerFactory>(ctx);
-
-  case RefinementAlgorithm::JET_REFINER:
-    return std::make_unique<JetRefinerFactory>(ctx);
-
-  case RefinementAlgorithm::HYBRID_NODE_BALANCER:
-    return std::make_unique<NodeBalancerFactory>(ctx);
-
-  case RefinementAlgorithm::HYBRID_CLUSTER_BALANCER:
-    return std::make_unique<ClusterBalancerFactory>(ctx);
-  }
-
-  __builtin_unreachable();
+  return component::lookup(refiner_components(), algorithm).make(ctx);
 }
 
 std::unique_ptr<GlobalRefinerFactory> create_refiner(const Context &ctx) {
@@ -125,21 +69,24 @@ std::unique_ptr<GlobalRefinerFactory> create_refiner(const Context &ctx) {
 
 template <typename GainCache>
 std::unique_ptr<GlobalRefinerFactory> create_refiner_with_decoupled_gain_cache(
-    const Context &ctx, const RefinementAlgorithm algorithm, GainCache &gain_cache
+    const NodeBalancerContext &config,
+    BlockID input_k,
+    const RefinementAlgorithm algorithm,
+    GainCache &gain_cache
 ) {
-  switch (algorithm) {
-  case RefinementAlgorithm::HYBRID_NODE_BALANCER:
-    return std::make_unique<NodeBalancerWithDecoupledGainCacheFactory<GainCache>>(ctx, gain_cache);
-  default:
-    throw std::runtime_error("Decoupled gain cache not supported for this algorithm.");
+  const auto &selected = component::lookup(refiner_components(), algorithm);
+  if (!selected.accepts_external_gain_cache) {
+    throw std::invalid_argument(std::string(selected.name) + " cannot use an external gain cache");
   }
-
-  __builtin_unreachable();
+  return std::make_unique<NodeBalancerWithDecoupledGainCacheFactory<GainCache>>(
+      config, input_k, gain_cache
+  );
 }
 
 template std::unique_ptr<GlobalRefinerFactory>
 create_refiner_with_decoupled_gain_cache<OnTheFlyGainCache<DistributedCSRGraph>>(
-    const Context &ctx,
+    const NodeBalancerContext &config,
+    BlockID input_k,
     const RefinementAlgorithm algorithm,
     OnTheFlyGainCache<DistributedCSRGraph> &gain_cache
 );
@@ -147,46 +94,28 @@ create_refiner_with_decoupled_gain_cache<OnTheFlyGainCache<DistributedCSRGraph>>
 #ifdef KAMINPAR_EXPERIMENTAL
 template std::unique_ptr<GlobalRefinerFactory>
 create_refiner_with_decoupled_gain_cache<CompactHashingGainCache<DistributedCSRGraph>>(
-    const Context &ctx,
+    const NodeBalancerContext &config,
+    BlockID input_k,
     const RefinementAlgorithm algorithm,
     CompactHashingGainCache<DistributedCSRGraph> &gain_cache
 );
 
 template std::unique_ptr<GlobalRefinerFactory>
 create_refiner_with_decoupled_gain_cache<LazyCompactHashingGainCache<DistributedCSRGraph>>(
-    const Context &ctx,
+    const NodeBalancerContext &config,
+    BlockID input_k,
     const RefinementAlgorithm algorithm,
     LazyCompactHashingGainCache<DistributedCSRGraph> &gain_cache
 );
 #endif // KAMINPAR_EXPERIMENTAL
 
 std::unique_ptr<Coarsener> create_coarsener(const Context &ctx) {
-  return std::make_unique<GlobalClusterCoarsener>(ctx);
+  return global_coarsener_component.make(ctx.coarsening, ctx.partition, create_clusterer(ctx));
 }
 
 std::unique_ptr<Clusterer>
 create_clusterer(const Context &ctx, const ClusteringAlgorithm algorithm) {
-  switch (algorithm) {
-  case ClusteringAlgorithm::GLOBAL_NOOP:
-    return std::make_unique<NoopClustering>(false);
-
-  case ClusteringAlgorithm::GLOBAL_LP:
-    return std::make_unique<GlobalLPClusterer>(ctx);
-
-  case ClusteringAlgorithm::GLOBAL_HEM:
-    return std::make_unique<HEMClusterer>(ctx);
-
-  case ClusteringAlgorithm::GLOBAL_HEM_LP:
-    return std::make_unique<HEMLPClusterer>(ctx);
-
-  case ClusteringAlgorithm::LOCAL_NOOP:
-    return std::make_unique<NoopClustering>(true);
-
-  case ClusteringAlgorithm::LOCAL_LP:
-    return std::make_unique<LocalLPClusterer>(ctx);
-  }
-
-  __builtin_unreachable();
+  return component::lookup(clustering_components(), algorithm).make(ctx.coarsening, ctx.parallel);
 }
 
 std::unique_ptr<Clusterer> create_clusterer(const Context &ctx) {

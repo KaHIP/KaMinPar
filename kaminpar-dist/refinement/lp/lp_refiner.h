@@ -15,7 +15,9 @@ namespace kaminpar::dist {
 
 class LPRefinerFactory : public GlobalRefinerFactory {
 public:
-  LPRefinerFactory(const Context &ctx);
+  LPRefinerFactory(
+      const LabelPropagationRefinementContext &config, const ParallelContext &parallel
+  );
 
   LPRefinerFactory(const LPRefinerFactory &) = delete;
   LPRefinerFactory &operator=(const LPRefinerFactory &) = delete;
@@ -27,13 +29,17 @@ public:
   create(DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
 private:
-  const Context &_ctx;
+  const LabelPropagationRefinementContext &_config;
+  const ParallelContext &_parallel;
 };
 
 class LPRefiner : public GlobalRefiner {
 public:
   LPRefiner(
-      const Context &ctx, DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx
+      const LabelPropagationRefinementContext &config,
+      const ParallelContext &parallel,
+      DistributedPartitionedGraph &p_graph,
+      const PartitionContext &p_ctx
   );
 
   LPRefiner(const LPRefiner &) = delete;

@@ -13,6 +13,8 @@
 #include "kaminpar-mpi/sparse_alltoall.h"
 #include "kaminpar-mpi/wrapper.h"
 
+#include "kaminpar-dist/catalog.h"
+#include "kaminpar-dist/context_io.h"
 #include "kaminpar-dist/logger.h"
 #include "kaminpar-dist/refinement/balancer/clusters.h"
 #include "kaminpar-dist/refinement/balancer/reductions.h"
@@ -91,8 +93,11 @@ struct ClusterBalancerMemoryContext {
   ClustersMemoryContext move_sets_m_ctx;
 };
 
-ClusterBalancerFactory::ClusterBalancerFactory(const Context &ctx)
-    : _ctx(ctx),
+ClusterBalancerFactory::ClusterBalancerFactory(
+    const ClusterBalancerContext &config, const LocalLabelPropagationCoarseningContext &local_lp
+)
+    : _cb_ctx(config),
+      _local_lp(local_lp),
       _m_ctx(std::make_unique<ClusterBalancerMemoryContext>()) {}
 
 ClusterBalancerFactory::~ClusterBalancerFactory() = default;
@@ -100,7 +105,9 @@ ClusterBalancerFactory::~ClusterBalancerFactory() = default;
 std::unique_ptr<GlobalRefiner> ClusterBalancerFactory::create(
     DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx
 ) {
-  return std::make_unique<ClusterBalancer>(*this, _ctx, p_graph, p_ctx, std::move(*_m_ctx));
+  return std::make_unique<ClusterBalancer>(
+      *this, _cb_ctx, _local_lp, p_graph, p_ctx, std::move(*_m_ctx)
+  );
 }
 
 void ClusterBalancerFactory::take_m_ctx(ClusterBalancerMemoryContext m_ctx) {
@@ -109,14 +116,15 @@ void ClusterBalancerFactory::take_m_ctx(ClusterBalancerMemoryContext m_ctx) {
 
 ClusterBalancer::ClusterBalancer(
     ClusterBalancerFactory &factory,
-    const Context &ctx,
+    const ClusterBalancerContext &config,
+    const LocalLabelPropagationCoarseningContext &local_lp,
     DistributedPartitionedGraph &p_graph,
     const PartitionContext &p_ctx,
     ClusterBalancerMemoryContext /* m_ctx */
 )
     : _factory(factory),
-      _ctx(ctx),
-      _cb_ctx(ctx.refinement.cluster_balancer),
+      _local_lp(local_lp),
+      _cb_ctx(config),
       _p_graph(p_graph),
       _p_ctx(p_ctx),
       _pqs(_p_graph.n(), _p_graph.k()),
@@ -165,7 +173,7 @@ void ClusterBalancer::init_clusters() {
   _clusters = build_clusters(
       get_cluster_strategy(),
       _p_graph,
-      _ctx,
+      _local_lp,
       _p_ctx,
       compute_cluster_weight_limit(),
       std::move(_clusters)
@@ -200,12 +208,14 @@ void ClusterBalancer::init_clusters() {
         MPI_IN_PLACE, &max, 1, mpi::type::get<NodeID>(), MPI_MAX, _p_graph.communicator()
     );
 
-    _stats.cluster_stats.push_back(ClusterStatistics{
-        .cluster_count = set_count,
-        .node_count = node_count,
-        .min_cluster_size = min,
-        .max_cluster_size = max,
-    });
+    _stats.cluster_stats.push_back(
+        ClusterStatistics{
+            .cluster_count = set_count,
+            .node_count = node_count,
+            .min_cluster_size = min,
+            .max_cluster_size = max,
+        }
+    );
   }
 
   KASSERT(
@@ -797,14 +807,16 @@ std::vector<ClusterBalancer::MoveCandidate> ClusterBalancer::pick_sequential_can
       if (actual_relative_gain >= relative_gain) {
         KASSERT(!_moved_marker.get(cluster));
 
-        candidates.push_back(MoveCandidate{
-            .owner = rank,
-            .id = cluster,
-            .weight = weight,
-            .gain = actual_relative_gain,
-            .from = from,
-            .to = to,
-        });
+        candidates.push_back(
+            MoveCandidate{
+                .owner = rank,
+                .id = cluster,
+                .weight = weight,
+                .gain = actual_relative_gain,
+                .from = from,
+                .to = to,
+            }
+        );
       } else {
         _pqs.push(from, cluster, actual_relative_gain);
         _weight_buckets.add(from, weight, actual_relative_gain);
@@ -1011,8 +1023,8 @@ bool ClusterBalancer::dbg_validate_cluster_conns() const {
   return true;
 }
 
-NodeID ClusterBalancer::dbg_count_nodes_in_clusters(const std::vector<MoveCandidate> &candidates
-) const {
+NodeID
+ClusterBalancer::dbg_count_nodes_in_clusters(const std::vector<MoveCandidate> &candidates) const {
   const PEID rank = mpi::get_comm_rank(_p_graph.communicator());
   NodeID num_nodes = 0;
   for (const auto &candidate : candidates) {
@@ -1043,5 +1055,56 @@ ClusterStrategy ClusterBalancer::get_cluster_strategy() const {
 
   return _cb_ctx.cluster_strategy;
 }
+
+namespace {
+
+void print_config(const RefinementContext &ctx, const ParallelContext &, std::ostream &out) {
+  if (ctx.includes_algorithm(RefinementAlgorithm::HYBRID_CLUSTER_BALANCER) ||
+      (ctx.includes_algorithm(RefinementAlgorithm::JET_REFINER) &&
+       ctx.jet.balancing_algorithm == RefinementAlgorithm::HYBRID_CLUSTER_BALANCER)) {
+    out << "Cluster balancer:             " << RefinementAlgorithm::HYBRID_CLUSTER_BALANCER << "\n";
+    out << "  Clusters:                   " << ctx.cluster_balancer.cluster_strategy << "\n";
+    out << "    Max weight:               " << ctx.cluster_balancer.cluster_size_strategy << " x "
+        << ctx.cluster_balancer.cluster_size_multiplier << "\n";
+    out << "    Rebuild interval:         "
+        << (ctx.cluster_balancer.cluster_rebuild_interval == 0
+                ? "never"
+                : std::string("every ") +
+                      std::to_string(ctx.cluster_balancer.cluster_rebuild_interval) + " round(s)")
+        << "\n";
+    out << "  Maximum number of rounds:   " << ctx.cluster_balancer.max_num_rounds << "\n";
+    out << "  Sequential balancing:       "
+        << (ctx.cluster_balancer.enable_sequential_balancing ? "enabled" : "disabled") << "\n";
+    out << "    No. of nodes per block:   " << ctx.cluster_balancer.seq_num_nodes_per_block << "\n";
+    out << "  Parallel balancing:         "
+        << (ctx.cluster_balancer.enable_parallel_balancing ? "enabled" : "disabled") << "\n";
+    out << "    Trigger threshold:        " << ctx.cluster_balancer.parallel_threshold << "\n";
+    out << "    # of dicing attempts:     " << ctx.cluster_balancer.par_num_dicing_attempts
+        << " --> " << (ctx.cluster_balancer.par_accept_imbalanced ? "accept" : "reject") << "\n";
+    out << "    Gain buckets:             log" << ctx.cluster_balancer.par_gain_bucket_factor
+        << ", positive gain buckets: "
+        << (ctx.cluster_balancer.par_use_positive_gain_buckets ? "yes" : "no") << "\n";
+    out << "    Parallel rebalancing:     start at "
+        << 100.0 * ctx.cluster_balancer.par_initial_rebalance_fraction << "%, increase by "
+        << 100.0 * ctx.cluster_balancer.par_rebalance_fraction_increase << "% each round\n";
+  }
+}
+
+} // namespace
+
+constinit const RefinerComponent cluster_balancer_component{
+    RefinementAlgorithm::HYBRID_CLUSTER_BALANCER,
+    "hybrid-cluster-balancer",
+    {"cb"},
+    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
+    "Hybrid cluster balancer",
+    false,
+    [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
+      return std::make_unique<ClusterBalancerFactory>(
+          ctx.refinement.cluster_balancer, ctx.coarsening.local_lp
+      );
+    },
+    print_config
+};
 
 } // namespace kaminpar::dist

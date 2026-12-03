@@ -7,10 +7,10 @@
  ******************************************************************************/
 #include "kaminpar-dist/coarsening/global_cluster_coarsener.h"
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/coarsening/contraction/global_cluster_contraction.h"
 #include "kaminpar-dist/datastructures/distributed_graph.h"
 #include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
-#include "kaminpar-dist/factories.h"
 #include "kaminpar-dist/logger.h"
 
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
@@ -23,9 +23,14 @@ SET_DEBUG(false);
 
 }
 
-GlobalClusterCoarsener::GlobalClusterCoarsener(const Context &input_ctx)
-    : _input_ctx(input_ctx),
-      _clusterer(factory::create_clusterer(_input_ctx)) {}
+GlobalClusterCoarsener::GlobalClusterCoarsener(
+    const CoarseningContext &config,
+    const PartitionContext &partition,
+    std::unique_ptr<Clusterer> clusterer
+)
+    : _config(config),
+      _partition(partition),
+      _clusterer(std::move(clusterer)) {}
 
 void GlobalClusterCoarsener::initialize(const DistributedGraph *graph) {
   _input_graph = graph;
@@ -41,7 +46,7 @@ bool GlobalClusterCoarsener::coarsen() {
   _clusterer->set_max_cluster_weight(max_cluster_weight());
   _clusterer->cluster(clustering, graph);
 
-  auto coarse_graph = contract_clustering(graph, clustering, _input_ctx.coarsening);
+  auto coarse_graph = global_contraction_component.contract(graph, clustering, _config);
   KASSERT(
       debug::validate_graph(coarse_graph->get()),
       "invalid graph after global cluster contraction",
@@ -101,11 +106,18 @@ std::size_t GlobalClusterCoarsener::level() const {
 
 GlobalNodeWeight GlobalClusterCoarsener::max_cluster_weight() const {
   return shm::compute_max_cluster_weight<GlobalNodeWeight>(
-      _input_ctx.coarsening,
-      _input_ctx.partition,
-      current().global_n(),
-      current().global_total_node_weight()
+      _config, _partition, current().global_n(), current().global_total_node_weight()
   );
 }
+
+constinit const CoarsenerComponent global_coarsener_component{
+    "global-clustering",
+    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
+    [](const CoarseningContext &config,
+       const PartitionContext &partition,
+       std::unique_ptr<Clusterer> clusterer) -> std::unique_ptr<Coarsener> {
+      return std::make_unique<GlobalClusterCoarsener>(config, partition, std::move(clusterer));
+    },
+};
 
 } // namespace kaminpar::dist

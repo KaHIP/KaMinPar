@@ -9,6 +9,7 @@
 #include "kaminpar-dist/coarsening/clustering/lp/local_lp_clusterer.h"
 
 #include "kaminpar-dist/distributed_label_propagation.h"
+#include "kaminpar-dist/graphutils/synchronization.h"
 
 namespace kaminpar::dist {
 
@@ -37,12 +38,12 @@ class LocalLPClusteringImpl final
   using ClusterID = Config::ClusterID;
 
 public:
-  LocalLPClusteringImpl(const CoarseningContext &c_ctx)
-      : _ignore_ghost_nodes(c_ctx.local_lp.ignore_ghost_nodes),
-        _keep_ghost_clusters(c_ctx.local_lp.keep_ghost_clusters) {
-    set_max_num_iterations(c_ctx.local_lp.num_iterations);
-    Base::set_max_degree(c_ctx.local_lp.active_high_degree_threshold);
-    Base::set_max_num_neighbors(c_ctx.local_lp.max_num_neighbors);
+  LocalLPClusteringImpl(const LocalLabelPropagationCoarseningContext &config)
+      : _ignore_ghost_nodes(config.ignore_ghost_nodes),
+        _keep_ghost_clusters(config.keep_ghost_clusters) {
+    set_max_num_iterations(config.num_iterations);
+    Base::set_max_degree(config.active_high_degree_threshold);
+    Base::set_max_num_neighbors(config.max_num_neighbors);
   }
 
   void setup(LocalLPClusteringMemoryContext &memory_context) {
@@ -164,7 +165,8 @@ public:
 
 class LocalLPClusteringImplWrapper {
 public:
-  LocalLPClusteringImplWrapper(const CoarseningContext &c_ctx) : _c_ctx(c_ctx) {}
+  LocalLPClusteringImplWrapper(const LocalLabelPropagationCoarseningContext &config)
+      : _config(config) {}
 
   void set_communities(const StaticArray<BlockID> &communities) {
     _partition = communities.data();
@@ -198,7 +200,7 @@ public:
 
 private:
   template <typename Graph> LocalLPClusteringImpl<Graph> &ensure_impl() {
-    LocalLPClusteringImpl<Graph> &impl = _impl.ensure<Graph>(_c_ctx);
+    LocalLPClusteringImpl<Graph> &impl = _impl.ensure<Graph>(_config);
     impl._partition = _partition;
     impl.set_max_cluster_weight(_max_cluster_weight);
     return impl;
@@ -206,7 +208,7 @@ private:
 
   ReifiedGraphComponent<LocalLPClusteringImpl> _impl;
   LocalLPClusteringMemoryContext _memory_context;
-  const CoarseningContext &_c_ctx;
+  LocalLabelPropagationCoarseningContext _config;
   const BlockID *_partition = nullptr;
   GlobalNodeWeight _max_cluster_weight = std::numeric_limits<NodeWeight>::max();
 };
@@ -215,8 +217,8 @@ private:
 // Interface
 //
 
-LocalLPClusterer::LocalLPClusterer(const Context &ctx)
-    : _impl(std::make_unique<LocalLPClusteringImplWrapper>(ctx.coarsening)) {}
+LocalLPClusterer::LocalLPClusterer(const LocalLabelPropagationCoarseningContext &config)
+    : _impl(std::make_unique<LocalLPClusteringImplWrapper>(config)) {}
 
 LocalLPClusterer::~LocalLPClusterer() = default;
 
@@ -232,13 +234,17 @@ void LocalLPClusterer::set_max_cluster_weight(GlobalNodeWeight weight) {
   _impl->set_max_cluster_weight(weight);
 }
 
-void LocalLPClusterer::cluster(
-    StaticArray<GlobalNodeID> &global_clustering, const DistributedGraph &p_graph
-) {
-  StaticArray<NodeID> local_clustering(
-      p_graph.total_n(), reinterpret_cast<NodeID *>(global_clustering.data())
-  );
-  return _impl->compute_clustering(local_clustering, p_graph);
+void LocalLPClusterer::cluster_local(StaticArray<NodeID> &labels, const DistributedGraph &graph) {
+  _impl->compute_clustering(labels, graph);
+}
+
+void LocalLPClusterer::cluster(StaticArray<GlobalNodeID> &labels, const DistributedGraph &graph) {
+  StaticArray<NodeID> local_labels(graph.total_n(), static_array::noinit);
+  cluster_local(local_labels, graph);
+  graph.pfor_nodes([&](NodeID u) { labels[u] = graph.local_to_global_node(local_labels[u]); });
+  if (mpi::get_comm_size(graph.communicator()) > 1) {
+    graph::synchronize_ghost_node_clusters(graph, {labels.data(), labels.size()});
+  }
 }
 
 } // namespace kaminpar::dist

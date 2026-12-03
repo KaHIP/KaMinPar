@@ -52,7 +52,7 @@ bool validate_clustering(
 std::unique_ptr<CoarseGraph> contract_clustering(
     const DistributedGraph &graph,
     StaticArray<GlobalNodeID> &clustering,
-    const CoarseningContext &c_ctx
+    const GlobalContractionContext &c_ctx
 );
 
 /**

@@ -92,9 +92,9 @@ public:
   [[nodiscard]] inline auto nodes(const NodeID cluster) const {
     KASSERT(cluster < num_clusters());
     return TransformedIotaRange(
-        _cluster_indices[cluster],
-        _cluster_indices[cluster + 1],
-        [this](const NodeID i) { return _clusters[i]; }
+        _cluster_indices[cluster], _cluster_indices[cluster + 1], [this](const NodeID i) {
+          return _clusters[i];
+        }
     );
   }
 
@@ -241,7 +241,7 @@ private:
 Clusters build_clusters(
     ClusterStrategy strategy,
     const DistributedPartitionedGraph &p_graph,
-    const Context &ctx,
+    const LocalLabelPropagationCoarseningContext &local_lp,
     const PartitionContext &p_ctx,
     NodeWeight max_move_cluster_size,
     ClustersMemoryContext m_ctx

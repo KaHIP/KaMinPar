@@ -32,7 +32,7 @@ shm::PartitionedGraph KaMinParInitialPartitioner::initial_partition(
     return {graph, p_ctx.k, StaticArray<BlockID>(graph.n())};
   }
 
-  auto shm_ctx = _ctx.initial_partitioning.kaminpar;
+  auto shm_ctx = _ctx;
   shm_ctx.refinement.lp.num_iterations = 1;
   shm_ctx.partition = p_ctx;
   shm_ctx.compression.setup(graph);
@@ -51,13 +51,15 @@ shm::PartitionedGraph KaMinParInitialPartitioner::initial_partition(
 
   const bool was_quiet = Logger::is_quiet();
   Logger::set_quiet_mode(true);
-  auto p_graph = shm::factory::create_partitioner(graph, shm_ctx)->partition();
-  Logger::set_quiet_mode(was_quiet);
-
-  STOP_HEAP_PROFILER();
-  ENABLE_TIMERS();
-
-  return p_graph;
+  struct RestoreDiagnostics {
+    bool was_quiet;
+    ~RestoreDiagnostics() {
+      Logger::set_quiet_mode(was_quiet);
+      STOP_HEAP_PROFILER();
+      ENABLE_TIMERS();
+    }
+  } restore{was_quiet};
+  return shm::factory::create_partitioner(graph, shm_ctx)->partition();
 }
 
 } // namespace kaminpar::dist

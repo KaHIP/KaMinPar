@@ -26,8 +26,8 @@ template <typename Graph> class OnTheFlyGainCache {
 public:
   constexpr static bool kRandomized = true;
 
-  OnTheFlyGainCache(const Context &ctx)
-      : _rating_map_ets([&] { return RatingMap<EdgeWeight, BlockID>(ctx.partition.k); }) {}
+  explicit OnTheFlyGainCache(const BlockID k)
+      : _rating_map_ets([k] { return RatingMap<EdgeWeight, BlockID>(k); }) {}
 
   void init(const Graph &graph, const DistributedPartitionedGraph &p_graph) {
     _p_graph = &p_graph;

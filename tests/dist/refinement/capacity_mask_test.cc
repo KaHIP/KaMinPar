@@ -97,7 +97,7 @@ TEST_P(CapacityMaskEquivalenceTest, PreservesScalarGainsCapacityBoundaryAndTieSe
   DistributedPartitionedGraph p_graph(&graph, k, std::move(partition));
   Context ctx = create_default_context();
   ctx.partition.k = k;
-  OnTheFlyGainCache<DistributedCSRGraph> cache(ctx);
+  OnTheFlyGainCache<DistributedCSRGraph> cache(ctx.partition.k);
   cache.init(graph.csr_graph(), p_graph);
 
   for (NodeID u = 0; u < 8; ++u) {
@@ -184,7 +184,7 @@ TEST_P(CapacityMaskLifecycleTest, RefreshesAfterMovesAndKeepsWeightedAndLargeBlo
   ctx.refinement.node_balancer.enable_sequential_balancing = false;
   ctx.refinement.node_balancer.enable_parallel_balancing = true;
   ctx.refinement.node_balancer.max_num_rounds = 100;
-  NodeBalancerFactory factory(ctx);
+  NodeBalancerFactory factory(ctx.refinement.node_balancer, ctx.partition.k);
   auto balancer = factory.create(p_graph, ctx.partition);
 
   ASSERT_TRUE(metrics::is_feasible(p_graph, ctx.partition));

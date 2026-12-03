@@ -20,6 +20,7 @@
 #include <tbb/parallel_invoke.h>
 #include <tbb/parallel_sort.h>
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/coarsening/contraction.h"
 #include "kaminpar-dist/graphutils/communication.h"
 #include "kaminpar-dist/logger.h"
@@ -1563,7 +1564,7 @@ std::unique_ptr<CoarseGraph> contract_clustering(
 std::unique_ptr<CoarseGraph> contract_clustering(
     const DistributedGraph &graph,
     StaticArray<GlobalNodeID> &clustering,
-    const CoarseningContext &c_ctx
+    const GlobalContractionContext &c_ctx
 ) {
   return contract_clustering(
       graph,
@@ -1592,5 +1593,13 @@ std::unique_ptr<CoarseGraph> contract_clustering(
     );
   });
 }
+
+constinit const ContractionComponent global_contraction_component{
+    "global-cluster-contraction",
+    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
+    [](const DistributedGraph &graph,
+       StaticArray<GlobalNodeID> &labels,
+       const CoarseningContext &ctx) { return contract_clustering(graph, labels, ctx); },
+};
 
 } // namespace kaminpar::dist

@@ -7,6 +7,8 @@
  ******************************************************************************/
 #include "kaminpar-dist/refinement/noop_refiner.h"
 
+#include "kaminpar-dist/catalog.h"
+#include "kaminpar-dist/context_io.h"
 #include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
 
@@ -22,5 +24,17 @@ void NoopRefiner::initialize() {}
 bool NoopRefiner::refine() {
   return false;
 }
+
+constinit const RefinerComponent noop_component{
+    RefinementAlgorithm::NOOP,
+    "noop",
+    {},
+    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
+    "Disable refinement",
+    false,
+    [](const Context &) -> std::unique_ptr<GlobalRefinerFactory> {
+      return std::make_unique<NoopRefinerFactory>();
+    }
+};
 
 } // namespace kaminpar::dist

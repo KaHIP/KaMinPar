@@ -13,14 +13,11 @@
 
 #include "kaminpar-mpi/wrapper.h"
 
-#include "kaminpar-dist/coarsening/clustering/hem/hem_clusterer.h"
-#include "kaminpar-dist/coarsening/clustering/lp/global_lp_clusterer.h"
-
 namespace kaminpar::dist {
 
-HEMLPClusterer::HEMLPClusterer(const Context &ctx)
-    : _lp(std::make_unique<GlobalLPClusterer>(ctx)),
-      _hem(std::make_unique<HEMClusterer>(ctx)) {}
+HEMLPClusterer::HEMLPClusterer(std::unique_ptr<Clusterer> hem, std::unique_ptr<Clusterer> lp)
+    : _lp(std::move(lp)),
+      _hem(std::move(hem)) {}
 
 void HEMLPClusterer::set_max_cluster_weight(const GlobalNodeWeight weight) {
   _lp->set_max_cluster_weight(weight);
@@ -45,8 +42,8 @@ void HEMLPClusterer::cluster(StaticArray<GlobalNodeID> &clustering, const Distri
   }
 }
 
-GlobalNodeID
-HEMLPClusterer::compute_size_after_matching_contraction(const StaticArray<GlobalNodeID> &clustering
+GlobalNodeID HEMLPClusterer::compute_size_after_matching_contraction(
+    const StaticArray<GlobalNodeID> &clustering
 ) {
   tbb::enumerable_thread_specific<NodeID> num_matched_edges_ets;
   _graph->reified([&](const auto &graph) {

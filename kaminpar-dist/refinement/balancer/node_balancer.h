@@ -23,7 +23,7 @@ class NodeBalancerFactory : public GlobalRefinerFactory {
   using CompressedGainCache = OnTheFlyGainCache<DistributedCompressedGraph>;
 
 public:
-  NodeBalancerFactory(const Context &ctx);
+  NodeBalancerFactory(const NodeBalancerContext &config, const BlockID input_k);
 
   NodeBalancerFactory(const NodeBalancerFactory &) = delete;
   NodeBalancerFactory &operator=(const NodeBalancerFactory &) = delete;
@@ -35,14 +35,17 @@ public:
   create(DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
 private:
-  const Context &_ctx;
+  const NodeBalancerContext &_config;
+  BlockID _input_k;
   std::variant<std::monostate, CSRGainCache, CompressedGainCache> _gain_cache;
 };
 
 template <typename GainCache>
 class NodeBalancerWithDecoupledGainCacheFactory : public GlobalRefinerFactory {
 public:
-  NodeBalancerWithDecoupledGainCacheFactory(const Context &ctx, GainCache &gain_cache);
+  NodeBalancerWithDecoupledGainCacheFactory(
+      const NodeBalancerContext &config, const BlockID input_k, GainCache &gain_cache
+  );
 
   NodeBalancerWithDecoupledGainCacheFactory(const NodeBalancerWithDecoupledGainCacheFactory &) =
       delete;
@@ -58,7 +61,8 @@ public:
   create(DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
 private:
-  const Context &_ctx;
+  const NodeBalancerContext &_config;
+  BlockID _input_k;
   GainCache &_gain_cache;
 };
 

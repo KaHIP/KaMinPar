@@ -16,7 +16,7 @@ namespace kaminpar::dist {
 
 class LocalLPClusterer : public Clusterer {
 public:
-  explicit LocalLPClusterer(const Context &ctx);
+  explicit LocalLPClusterer(const LocalLabelPropagationCoarseningContext &config);
 
   LocalLPClusterer(const LocalLPClusterer &) = delete;
   LocalLPClusterer &operator=(const LocalLPClusterer &) = delete;
@@ -31,6 +31,8 @@ public:
 
   void set_max_cluster_weight(GlobalNodeWeight weight) final;
 
+  // Owned vertices receive representatives in this rank's local numbering.
+  void cluster_local(StaticArray<NodeID> &clustering, const DistributedGraph &graph);
   void cluster(StaticArray<GlobalNodeID> &clustering, const DistributedGraph &graph) final;
 
 private:

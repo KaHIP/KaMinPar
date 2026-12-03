@@ -14,9 +14,16 @@
 
 namespace kaminpar::dist {
 
+struct JetRefinerInputs {
+  const JetRefinementContext &config;
+  const NodeBalancerContext &balancer;
+  BlockID input_k;
+  GlobalNodeID input_n;
+};
+
 class JetRefinerFactory : public GlobalRefinerFactory {
 public:
-  JetRefinerFactory(const Context &ctx);
+  explicit JetRefinerFactory(JetRefinerInputs inputs);
 
   JetRefinerFactory(const JetRefinerFactory &) = delete;
   JetRefinerFactory &operator=(const JetRefinerFactory &) = delete;
@@ -28,7 +35,7 @@ public:
   create(DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
 private:
-  const Context &_ctx;
+  JetRefinerInputs _inputs;
 };
 
 } // namespace kaminpar::dist

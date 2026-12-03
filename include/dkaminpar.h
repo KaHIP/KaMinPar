@@ -217,7 +217,13 @@ struct LabelPropagationRefinementContext {
   bool ignore_probabilities = true;
 };
 
-struct CoarseningContext {
+struct GlobalContractionContext {
+  double max_cnode_imbalance = 1.1;
+  bool migrate_cnode_prefix = true;
+  bool force_perfect_cnode_balance = false;
+};
+
+struct CoarseningContext : GlobalContractionContext {
   // Global clustering
   ClusteringAlgorithm global_clustering_algorithm = ClusteringAlgorithm::GLOBAL_LP;
   LabelPropagationCoarseningContext global_lp{};
@@ -230,11 +236,6 @@ struct CoarseningContext {
   NodeID contraction_limit = 2000;
   shm::ClusterWeightLimit cluster_weight_limit = shm::ClusterWeightLimit::EPSILON_BLOCK_WEIGHT;
   double cluster_weight_multiplier = 1.0;
-
-  // Graph contraction
-  double max_cnode_imbalance = 1.1;
-  bool migrate_cnode_prefix = true;
-  bool force_perfect_cnode_balance = false;
 };
 
 struct InitialPartitioningContext {

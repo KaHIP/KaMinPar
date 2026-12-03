@@ -11,6 +11,7 @@
 #include <tbb/concurrent_vector.h>
 #include <tbb/parallel_invoke.h>
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/context_io.h"
 #include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
@@ -45,23 +46,23 @@ SET_DEBUG(false);
 template <typename Graph, typename GainCache> class JetRefiner : public GlobalRefiner {
 public:
   JetRefiner(
-      const Context &ctx,
+      const JetRefinerInputs inputs,
       DistributedPartitionedGraph &p_graph,
       const Graph &graph,
       const PartitionContext &p_ctx
   )
-      : _ctx(ctx),
-        _jet_ctx(ctx.refinement.jet),
+      : _input_n(inputs.input_n),
+        _jet_ctx(inputs.config),
         _p_graph(p_graph),
         _graph(graph),
         _p_ctx(p_ctx),
         _snapshooter(p_graph.total_n(), p_graph.k()),
-        _gain_cache(ctx),
+        _gain_cache(inputs.input_k),
         _gains_and_targets(p_graph.total_n()),
         _block_weight_deltas(p_graph.k()),
         _locked(p_graph.n()) {
     _balancer_factory = factory::create_refiner_with_decoupled_gain_cache<GainCache>(
-        _ctx, _ctx.refinement.jet.balancing_algorithm, _gain_cache
+        inputs.balancer, inputs.input_k, _jet_ctx.balancing_algorithm, _gain_cache
     );
     _balancer = _balancer_factory->create(_p_graph, _p_ctx);
   }
@@ -116,15 +117,13 @@ public:
         HEAVY
     );
 
-    const bool toplevel = (_graph.global_n() == _ctx.partition.global_n);
-    const int max_num_rounds =
-        toplevel ? _ctx.refinement.jet.num_fine_rounds : _ctx.refinement.jet.num_coarse_rounds;
-    const int max_num_fruitless_iterations = (_ctx.refinement.jet.num_fruitless_iterations == 0)
+    const bool toplevel = (_graph.global_n() == _input_n);
+    const int max_num_rounds = toplevel ? _jet_ctx.num_fine_rounds : _jet_ctx.num_coarse_rounds;
+    const int max_num_fruitless_iterations = (_jet_ctx.num_fruitless_iterations == 0)
                                                  ? std::numeric_limits<int>::max()
-                                                 : _ctx.refinement.jet.num_fruitless_iterations;
-    const int max_num_iterations = (_ctx.refinement.jet.num_iterations == 0)
-                                       ? std::numeric_limits<int>::max()
-                                       : _ctx.refinement.jet.num_iterations;
+                                                 : _jet_ctx.num_fruitless_iterations;
+    const int max_num_iterations =
+        (_jet_ctx.num_iterations == 0) ? std::numeric_limits<int>::max() : _jet_ctx.num_iterations;
     DBG0 << "Running JET refinement for " << max_num_rounds << " rounds, each with at most "
          << max_num_iterations << " iterations or " << max_num_fruitless_iterations
          << " fruitless iterations";
@@ -204,15 +203,15 @@ public:
         ++cur_iteration;
         ++cur_fruitless_iteration;
 
-        if (best_cut - final_cut > (1.0 - _ctx.refinement.jet.fruitless_threshold) * best_cut) {
+        if (best_cut - final_cut > (1.0 - _jet_ctx.fruitless_threshold) * best_cut) {
           DBG0 << "Improved cut from " << initial_cut << " to " << best_cut << " to " << final_cut
                << ": resetting number of fruitless iterations (threshold: "
-               << _ctx.refinement.jet.fruitless_threshold << ")";
+               << _jet_ctx.fruitless_threshold << ")";
           best_cut = final_cut;
           cur_fruitless_iteration = 0;
         } else {
           DBG0 << "Fruitless edge cut change from " << initial_cut << " to " << best_cut << " to "
-               << final_cut << " (threshold: " << _ctx.refinement.jet.fruitless_threshold
+               << final_cut << " (threshold: " << _jet_ctx.fruitless_threshold
                << "): incrementing fruitless iterations counter to " << cur_fruitless_iteration;
         }
       } while (cur_iteration < max_num_iterations &&
@@ -276,10 +275,10 @@ private:
       const auto max_gainer = _gain_cache.compute_max_gainer(u);
 
       if ( // Is a border node ...
-        max_gainer.block != b_u &&
-        // ... and the move is not too bad 
-            max_gainer.absolute_gain() > -std::floor(_negative_gain_factor * max_gainer.int_degree)
-    ) {
+          max_gainer.block != b_u &&
+          // ... and the move is not too bad
+          max_gainer.absolute_gain() > -std::floor(_negative_gain_factor * max_gainer.int_degree)
+      ) {
         _gains_and_targets[u] = {max_gainer.absolute_gain(), max_gainer.block};
       } else {
         _gains_and_targets[u] = {0, b_u};
@@ -304,8 +303,7 @@ private:
       EdgeWeight projected_gain = 0;
 
       _graph.adjacent_nodes(
-          u,
-          [&, gain_u = gain_u, to_u = to_u](const NodeID v, const EdgeWeight w) {
+          u, [&, gain_u = gain_u, to_u = to_u](const NodeID v, const EdgeWeight w) {
             const auto [gain_v, to_v] = _gains_and_targets[v];
             const BlockID projected_b_v =
                 (gain_v > gain_u || (gain_v == gain_u && v < u)) ? to_v : _p_graph.block(v);
@@ -433,7 +431,7 @@ private:
     });
   }
 
-  const Context &_ctx;
+  GlobalNodeID _input_n;
   const JetRefinementContext &_jet_ctx;
   DistributedPartitionedGraph &_p_graph;
   const Graph &_graph;
@@ -455,36 +453,35 @@ private:
 // Public interface
 //
 
-JetRefinerFactory::JetRefinerFactory(const Context &ctx) : _ctx(ctx) {}
+JetRefinerFactory::JetRefinerFactory(const JetRefinerInputs inputs) : _inputs(inputs) {}
 
 std::unique_ptr<GlobalRefiner>
 JetRefinerFactory::create(DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx) {
-  KASSERT(
-      p_graph.graph().is<DistributedCSRGraph>(),
-      "refiner only supports uncompressed CSR graphs",
-      assert::always
-  );
+  const auto &jet = component::lookup(refiner_components(), RefinementAlgorithm::JET_REFINER);
+  if (!jet.capabilities.supports_storage(p_graph.graph().storage())) {
+    throw std::invalid_argument("Distributed Jet refinement requires a CSR graph at this level");
+  }
 
   const DistributedCSRGraph &csr_graph = p_graph.graph().as_concrete_graph<DistributedCSRGraph>();
 
-  switch (_ctx.refinement.jet.gain_cache_strategy) {
+  switch (_inputs.config.gain_cache_strategy) {
 #ifdef KAMINPAR_EXPERIMENTAL
   case GainCacheStrategy::COMPACT_HASHING:
     return std::make_unique<
         JetRefiner<DistributedCSRGraph, CompactHashingGainCache<DistributedCSRGraph>>>(
-        _ctx, p_graph, csr_graph, p_ctx
+        _inputs, p_graph, csr_graph, p_ctx
     );
 
   case GainCacheStrategy::LAZY_COMPACT_HASHING:
     return std::make_unique<
         JetRefiner<DistributedCSRGraph, LazyCompactHashingGainCache<DistributedCSRGraph>>>(
-        _ctx, p_graph, csr_graph, p_ctx
+        _inputs, p_graph, csr_graph, p_ctx
     );
 #endif // KAMINPAR_EXPERIMENTAL
 
   default:
     LOG_WARNING << "The selected gain cache strategy '"
-                << stringify_enum(_ctx.refinement.jet.gain_cache_strategy)
+                << stringify_enum(_inputs.config.gain_cache_strategy)
                 << "' is not available in this build. Rebuild with experimental features enabled.";
     LOG_WARNING << "Using the default gain cache strategy '"
                 << stringify_enum(GainCacheStrategy::ON_THE_FLY) << "' instead.";
@@ -493,11 +490,49 @@ JetRefinerFactory::create(DistributedPartitionedGraph &p_graph, const PartitionC
   case GainCacheStrategy::ON_THE_FLY:
     return std::make_unique<
         JetRefiner<DistributedCSRGraph, OnTheFlyGainCache<DistributedCSRGraph>>>(
-        _ctx, p_graph, csr_graph, p_ctx
+        _inputs, p_graph, csr_graph, p_ctx
     );
   }
 
   __builtin_unreachable();
 }
+
+namespace {
+
+void print_config(const RefinementContext &ctx, const ParallelContext &, std::ostream &out) {
+  if (ctx.includes_algorithm(RefinementAlgorithm::JET_REFINER)) {
+    out << "Jet refinement:               " << RefinementAlgorithm::JET_REFINER << "\n";
+    out << "  Number of rounds:           coarse " << ctx.jet.num_coarse_rounds << ", fine "
+        << ctx.jet.num_fine_rounds << "\n";
+    out << "  Number of iterations:       max " << ctx.jet.num_iterations << ", or "
+        << ctx.jet.num_fruitless_iterations << " fruitless (improvement < "
+        << 100.0 * (1 - ctx.jet.fruitless_threshold) << "%)\n";
+    out << "  Negative gain factors:      "
+        << (ctx.jet.dynamic_negative_gain_factor ? "dynamic" : "static") << "\n";
+    out << "  Static factors:             coarse " << ctx.jet.coarse_negative_gain_factor
+        << ", fine " << ctx.jet.fine_negative_gain_factor << "\n";
+    out << "  Dynamic factors:            initial " << ctx.jet.initial_negative_gain_factor
+        << ", final " << ctx.jet.final_negative_gain_factor << "\n";
+    out << "  Balancing algorithm:        " << ctx.jet.balancing_algorithm << "\n";
+    out << "  Gain cache strategy:        " << ctx.jet.gain_cache_strategy << "\n";
+  }
+}
+
+} // namespace
+
+constinit const RefinerComponent jet_component{
+    RefinementAlgorithm::JET_REFINER,
+    "jet",
+    {},
+    {component::Storage::CSR, component::MinimumWeights::UNSUPPORTED, false},
+    "Jet refinement",
+    false,
+    [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
+      return std::make_unique<JetRefinerFactory>(JetRefinerInputs{
+          ctx.refinement.jet, ctx.refinement.node_balancer, ctx.partition.k, ctx.partition.global_n
+      });
+    },
+    print_config
+};
 
 } // namespace kaminpar::dist

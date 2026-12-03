@@ -17,6 +17,8 @@
 #include "kaminpar-mpi/wrapper.h"
 
 #include "kaminpar-dist/algorithms/greedy_node_coloring.h"
+#include "kaminpar-dist/catalog.h"
+#include "kaminpar-dist/context_io.h"
 #include "kaminpar-dist/datastructures/distributed_graph.h"
 #include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
@@ -46,19 +48,31 @@ SET_DEBUG(false);
 
 } // namespace
 
-ColoredLPRefinerFactory::ColoredLPRefinerFactory(const Context &ctx) : _ctx(ctx) {}
+ColoredLPRefinerFactory::ColoredLPRefinerFactory(
+    const ColoredLabelPropagationRefinementContext &config,
+    const ParallelContext &parallel,
+    GlobalNodeID input_n
+)
+    : _config(config),
+      _parallel(parallel),
+      _input_n(input_n) {}
 
 std::unique_ptr<GlobalRefiner> ColoredLPRefinerFactory::create(
     DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx
 ) {
-  return std::make_unique<ColoredLPRefiner>(_ctx, p_graph, p_ctx);
+  return std::make_unique<ColoredLPRefiner>(_config, _parallel, _input_n, p_graph, p_ctx);
 }
 
 ColoredLPRefiner::ColoredLPRefiner(
-    const Context &ctx, DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx
+    const ColoredLabelPropagationRefinementContext &config,
+    const ParallelContext &parallel,
+    GlobalNodeID input_n,
+    DistributedPartitionedGraph &p_graph,
+    const PartitionContext &p_ctx
 )
-    : _input_ctx(ctx),
-      _ctx(ctx.refinement.colored_lp),
+    : _parallel(parallel),
+      _input_n(input_n),
+      _ctx(config),
       _p_ctx(p_ctx),
       _p_graph(p_graph),
       _gain_statistics() {}
@@ -94,9 +108,7 @@ void ColoredLPRefiner::initialize() {
 
     // Otherwise, compute a coloring now
     LOG << "Computing new coloring";
-    return compute_node_coloring_sequentially(
-        graph, _ctx.coloring_chunks.compute(_input_ctx.parallel)
-    );
+    return compute_node_coloring_sequentially(graph, _ctx.coloring_chunks.compute(_parallel));
   }();
 
   const ColorID num_local_colors = *std::max_element(coloring.begin(), coloring.end()) + 1;
@@ -152,7 +164,7 @@ void ColoredLPRefiner::initialize() {
 
   TIMED_SCOPE("Compute color blacklist") {
     if (_ctx.small_color_blacklist == 0 ||
-        (_ctx.only_blacklist_input_level && graph.global_n() != _input_ctx.partition.global_n)) {
+        (_ctx.only_blacklist_input_level && graph.global_n() != _input_n)) {
       STATS << "Do not blacklist any colors";
       return;
     }
@@ -960,5 +972,52 @@ void ColoredLPRefiner::GainStatistics::summarize_by_size(
           << " percentage=" << gain_percentage << " percentage_so_far=" << gain_so_far_percentage;
   }
 }
+
+namespace {
+
+void print_config(
+    const RefinementContext &ctx, const ParallelContext &parallel, std::ostream &out
+) {
+  if (ctx.includes_algorithm(RefinementAlgorithm::COLORED_LP_REFINER)) {
+    out << "Colored Label Propagation:    " << RefinementAlgorithm::COLORED_LP_REFINER << "\n";
+    out << "  Number of iterations:       " << ctx.colored_lp.num_iterations << "\n";
+    print(ctx.colored_lp.coloring_chunks, parallel, out);
+    out << "  Commitment strategy:        " << ctx.colored_lp.move_execution_strategy << "\n";
+    if (ctx.colored_lp.move_execution_strategy ==
+        LabelPropagationMoveExecutionStrategy::PROBABILISTIC) {
+      out << "    Number of attempts:       " << ctx.colored_lp.num_probabilistic_move_attempts
+          << "\n";
+    } else if (
+        ctx.colored_lp.move_execution_strategy == LabelPropagationMoveExecutionStrategy::BEST_MOVES
+    ) {
+      out << "    Sort by:                  "
+          << (ctx.colored_lp.sort_by_rel_gain ? "relative gain" : "absolute gain") << "\n";
+    }
+    out << "  Commitment rounds:          " << ctx.colored_lp.num_move_execution_iterations << "\n";
+    out << "  Track block weights:        "
+        << (ctx.colored_lp.track_local_block_weights ? "yes" : "no") << "\n";
+    out << "  Use active set:             " << (ctx.colored_lp.use_active_set ? "yes" : "no")
+        << "\n";
+    out << "  Small color blacklist:      " << 100 * ctx.colored_lp.small_color_blacklist << "%"
+        << (ctx.colored_lp.only_blacklist_input_level ? " (input level only)" : "") << "\n";
+  }
+}
+
+} // namespace
+
+constinit const RefinerComponent colored_lp_component{
+    RefinementAlgorithm::COLORED_LP_REFINER,
+    "colored-lp",
+    {"clp"},
+    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
+    "Label propagation with synchronization after each color class",
+    false,
+    [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
+      return std::make_unique<ColoredLPRefinerFactory>(
+          ctx.refinement.colored_lp, ctx.parallel, ctx.partition.global_n
+      );
+    },
+    print_config
+};
 
 } // namespace kaminpar::dist

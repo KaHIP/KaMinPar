@@ -62,18 +62,20 @@ class GlobalLPClusteringImpl final
   using ClusterWeight = Config::ClusterWeight;
 
 public:
-  explicit GlobalLPClusteringImpl(const Context &ctx)
-      : _ctx(ctx),
-        _c_ctx(ctx.coarsening),
-        _passive_high_degree_threshold(_c_ctx.global_lp.passive_high_degree_threshold) {
-    set_max_num_iterations(_c_ctx.global_lp.num_iterations);
-    Base::set_max_degree(_c_ctx.global_lp.active_high_degree_threshold);
-    Base::set_max_num_neighbors(_c_ctx.global_lp.max_num_neighbors);
+  GlobalLPClusteringImpl(
+      const LabelPropagationCoarseningContext &config, const ParallelContext &parallel
+  )
+      : _config(config),
+        _parallel(parallel),
+        _passive_high_degree_threshold(_config.passive_high_degree_threshold) {
+    set_max_num_iterations(_config.num_iterations);
+    Base::set_max_degree(_config.active_high_degree_threshold);
+    Base::set_max_num_neighbors(_config.max_num_neighbors);
 
-    if (_c_ctx.global_lp.active_set_strategy == ActiveSetStrategy::LOCAL) {
+    if (_config.active_set_strategy == ActiveSetStrategy::LOCAL) {
       Base::enable_local_active_set();
     }
-    if (_c_ctx.global_lp.active_set_strategy == ActiveSetStrategy::GLOBAL) {
+    if (_config.active_set_strategy == ActiveSetStrategy::GLOBAL) {
       Base::enable_active_set();
     }
   }
@@ -107,7 +109,7 @@ public:
   void initialize(const Graph &graph) {
     _graph = &graph;
 
-    if (_c_ctx.global_lp.active_set_strategy == ActiveSetStrategy::GLOBAL) {
+    if (_config.active_set_strategy == ActiveSetStrategy::GLOBAL) {
       // Dummy access to initialize the ghost graph
       _graph->ghost_graph();
     }
@@ -149,7 +151,7 @@ public:
     init_clusters_ref(clustering);
     initialize(graph);
 
-    const int num_chunks = _c_ctx.global_lp.chunks.compute(_ctx.parallel);
+    const int num_chunks = _config.chunks.compute(_parallel);
 
     SCOPED_HEAP_PROFILER("Process chunks");
     for (int iteration = 0; iteration < _max_num_iterations; ++iteration) {
@@ -281,7 +283,7 @@ public:
     NonatomicClusterVectorRef::move_node(lu, gcluster);
 
     // Detect if a node was moved back to its original cluster
-    if (_c_ctx.global_lp.prevent_cyclic_moves && gcluster == initial_cluster(lu)) {
+    if (_config.prevent_cyclic_moves && gcluster == initial_cluster(lu)) {
       // If the node ID is the smallest among its non-local neighbors, lock the
       // node to its original cluster
       bool interface_node = false;
@@ -326,7 +328,7 @@ public:
   }
 
   [[nodiscard]] inline bool skip_node(const NodeID lnode) {
-    return _c_ctx.global_lp.prevent_cyclic_moves && _locked[lnode];
+    return _config.prevent_cyclic_moves && _locked[lnode];
   }
 
   //^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -352,7 +354,7 @@ private:
       synchronize_ghost_node_clusters(from, to);
     }
 
-    if (_c_ctx.global_lp.merge_singleton_clusters) {
+    if (_config.merge_singleton_clusters) {
       cluster_isolated_nodes(from, to);
     }
 
@@ -372,7 +374,7 @@ private:
 
     Base::allocate();
 
-    if (_c_ctx.global_lp.prevent_cyclic_moves) {
+    if (_config.prevent_cyclic_moves) {
       _locked.resize(graph.n());
     }
   }
@@ -649,16 +651,16 @@ private:
   }
 
   [[nodiscard]] bool should_sync_cluster_weights() const {
-    return _ctx.coarsening.global_lp.sync_cluster_weights;
+    return _config.sync_cluster_weights;
   }
 
   [[nodiscard]] bool should_enforce_cluster_weights() const {
-    return _ctx.coarsening.global_lp.enforce_cluster_weights;
+    return _config.enforce_cluster_weights;
   }
 
   using Base::_graph;
-  const Context &_ctx;
-  const CoarseningContext &_c_ctx;
+  const LabelPropagationCoarseningContext &_config;
+  const ParallelContext &_parallel;
 
   NodeWeight _max_cluster_weight = std::numeric_limits<NodeWeight>::max();
   int _max_num_iterations = std::numeric_limits<int>::max();
@@ -687,7 +689,11 @@ private:
 
 class GlobalLPClusteringImplWrapper {
 public:
-  GlobalLPClusteringImplWrapper(const Context &ctx) : _ctx(ctx) {}
+  GlobalLPClusteringImplWrapper(
+      const LabelPropagationCoarseningContext &config, const ParallelContext &parallel
+  )
+      : _config(config),
+        _parallel(parallel) {}
 
   void set_max_cluster_weight(const GlobalNodeWeight weight) {
     _max_cluster_weight = weight;
@@ -712,12 +718,13 @@ public:
 
 private:
   template <typename Graph> GlobalLPClusteringImpl<Graph> &ensure_impl() {
-    GlobalLPClusteringImpl<Graph> &impl = _impl.ensure<Graph>(_ctx);
+    GlobalLPClusteringImpl<Graph> &impl = _impl.ensure<Graph>(_config, _parallel);
     impl.set_max_cluster_weight(_max_cluster_weight);
     return impl;
   }
 
-  const Context &_ctx;
+  LabelPropagationCoarseningContext _config;
+  ParallelContext _parallel;
   ReifiedGraphComponent<GlobalLPClusteringImpl> _impl;
   GlobalLPClusteringMemoryContext _memory_context;
   GlobalNodeWeight _max_cluster_weight = std::numeric_limits<NodeWeight>::max();
@@ -727,8 +734,10 @@ private:
 // Public interface
 //
 
-GlobalLPClusterer::GlobalLPClusterer(const Context &ctx)
-    : _impl(std::make_unique<GlobalLPClusteringImplWrapper>(ctx)) {}
+GlobalLPClusterer::GlobalLPClusterer(
+    const LabelPropagationCoarseningContext &config, const ParallelContext &parallel
+)
+    : _impl(std::make_unique<GlobalLPClusteringImplWrapper>(config, parallel)) {}
 
 GlobalLPClusterer::~GlobalLPClusterer() = default;
 

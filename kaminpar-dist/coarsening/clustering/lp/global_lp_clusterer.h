@@ -15,7 +15,9 @@ namespace kaminpar::dist {
 
 class GlobalLPClusterer : public Clusterer {
 public:
-  explicit GlobalLPClusterer(const Context &ctx);
+  GlobalLPClusterer(
+      const LabelPropagationCoarseningContext &config, const ParallelContext &parallel
+  );
 
   GlobalLPClusterer(const GlobalLPClusterer &) = delete;
   GlobalLPClusterer &operator=(const GlobalLPClusterer &) = delete;

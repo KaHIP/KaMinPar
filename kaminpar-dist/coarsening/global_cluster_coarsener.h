@@ -20,7 +20,11 @@ namespace kaminpar::dist {
 
 class GlobalClusterCoarsener : public Coarsener {
 public:
-  GlobalClusterCoarsener(const Context &input_ctx);
+  GlobalClusterCoarsener(
+      const CoarseningContext &config,
+      const PartitionContext &partition,
+      std::unique_ptr<Clusterer> clusterer
+  );
 
   void initialize(const DistributedGraph *graph) final;
 
@@ -37,7 +41,8 @@ public:
 private:
   bool has_converged(const DistributedGraph &before, const DistributedGraph &after) const;
 
-  const Context &_input_ctx;
+  const CoarseningContext &_config;
+  const PartitionContext &_partition;
 
   const DistributedGraph *_input_graph = nullptr;
   std::unique_ptr<Clusterer> _clusterer;

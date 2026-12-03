@@ -22,7 +22,9 @@ struct ClusterBalancerMemoryContext;
 
 class ClusterBalancerFactory : public GlobalRefinerFactory {
 public:
-  ClusterBalancerFactory(const Context &ctx);
+  ClusterBalancerFactory(
+      const ClusterBalancerContext &config, const LocalLabelPropagationCoarseningContext &local_lp
+  );
 
   ~ClusterBalancerFactory();
 
@@ -32,7 +34,8 @@ public:
   void take_m_ctx(ClusterBalancerMemoryContext m_ctx);
 
 private:
-  const Context &_ctx;
+  ClusterBalancerContext _cb_ctx;
+  LocalLabelPropagationCoarseningContext _local_lp;
 
   std::unique_ptr<ClusterBalancerMemoryContext> _m_ctx;
 };
@@ -70,7 +73,8 @@ class ClusterBalancer : public GlobalRefiner {
 public:
   ClusterBalancer(
       ClusterBalancerFactory &factory,
-      const Context &ctx,
+      const ClusterBalancerContext &config,
+      const LocalLabelPropagationCoarseningContext &local_lp,
       DistributedPartitionedGraph &p_graph,
       const PartitionContext &p_ctx,
       ClusterBalancerMemoryContext m_ctx
@@ -135,7 +139,7 @@ private:
   NodeID dbg_count_nodes_in_clusters(const std::vector<MoveCandidate> &candidates) const;
 
   ClusterBalancerFactory &_factory;
-  const Context &_ctx;
+  const LocalLabelPropagationCoarseningContext &_local_lp;
   const ClusterBalancerContext &_cb_ctx;
   DistributedPartitionedGraph &_p_graph;
   const PartitionContext &_p_ctx;

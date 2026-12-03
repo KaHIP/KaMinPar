@@ -14,7 +14,7 @@ namespace kaminpar::dist {
 
 class HEMClusterer : public Clusterer {
 public:
-  explicit HEMClusterer(const Context &ctx);
+  HEMClusterer(const HEMCoarseningContext &config, const ParallelContext &parallel);
 
   HEMClusterer(const HEMClusterer &) = delete;
   HEMClusterer &operator=(const HEMClusterer &) = delete;

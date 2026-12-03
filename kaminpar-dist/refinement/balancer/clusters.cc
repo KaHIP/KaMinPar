@@ -13,9 +13,8 @@
 #include <tbb/parallel_for.h>
 #include <tbb/parallel_invoke.h>
 
-#include "kaminpar-dist/coarsening/clusterer.h"
+#include "kaminpar-dist/coarsening/clustering/lp/local_lp_clusterer.h"
 #include "kaminpar-dist/dkaminpar.h"
-#include "kaminpar-dist/factories.h"
 #include "kaminpar-dist/logger.h"
 #include "kaminpar-dist/timer.h"
 
@@ -520,13 +519,14 @@ Clusters build_local_clusters(
     const DistributedPartitionedGraph &p_graph,
     const PartitionContext &p_ctx,
     const NodeWeight max_weight,
-    std::unique_ptr<Clusterer> clusterer,
+    const LocalLabelPropagationCoarseningContext &local_lp,
     ClustersMemoryContext m_ctx
 ) {
-  clusterer->set_max_cluster_weight(max_weight);
+  LocalLPClusterer clusterer(local_lp);
+  clusterer.set_max_cluster_weight(max_weight);
 
-  StaticArray<GlobalNodeID> clustering(p_graph.total_n());
-  clusterer->cluster(clustering, p_graph.graph());
+  StaticArray<NodeID> clustering(p_graph.total_n(), static_array::noinit);
+  clusterer.cluster_local(clustering, p_graph.graph());
 
   std::vector<NodeID> cluster_to_move_set(p_graph.n());
   std::vector<NodeID> cluster_sizes(p_graph.n());
@@ -594,7 +594,7 @@ Clusters build_local_clusters(
 Clusters build_clusters(
     const ClusterStrategy strategy,
     const DistributedPartitionedGraph &p_graph,
-    const Context &ctx,
+    const LocalLabelPropagationCoarseningContext &local_lp,
     const PartitionContext &p_ctx,
     const NodeWeight max_move_set_weight,
     ClustersMemoryContext m_ctx
@@ -607,13 +607,7 @@ Clusters build_clusters(
     return build_singleton_clusters(p_graph, p_ctx, max_move_set_weight, std::move(m_ctx));
 
   case ClusterStrategy::LP:
-    return build_local_clusters(
-        p_graph,
-        p_ctx,
-        max_move_set_weight,
-        factory::create_clusterer(ctx, ClusteringAlgorithm::LOCAL_LP),
-        std::move(m_ctx)
-    );
+    return build_local_clusters(p_graph, p_ctx, max_move_set_weight, local_lp, std::move(m_ctx));
 
   case ClusterStrategy::GREEDY_BATCH_PREFIX:
     BatchedClusterBuilder builder(p_graph, p_ctx, std::move(m_ctx));

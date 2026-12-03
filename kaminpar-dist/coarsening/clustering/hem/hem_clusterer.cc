@@ -32,7 +32,9 @@ struct HEMClustererMemoryContext {
 
 template <typename Graph> class HEMClustererImpl {
 public:
-  explicit HEMClustererImpl(const Context &ctx) : _input_ctx(ctx), _ctx(ctx.coarsening.hem) {}
+  HEMClustererImpl(const HEMCoarseningContext &config, const ParallelContext &parallel)
+      : _config(config),
+        _parallel(parallel) {}
 
   void setup(HEMClustererMemoryContext &memory_context) {
     _color_sizes = std::move(memory_context.color_sizes);
@@ -104,7 +106,7 @@ private:
 
       // Otherwise, compute a coloring now
       LOG << "Computing new coloring";
-      return compute_node_coloring_sequentially(*_graph, _ctx.chunks.compute(_input_ctx.parallel));
+      return compute_node_coloring_sequentially(*_graph, _config.chunks.compute(_parallel));
     }();
 
     const ColorID num_local_colors = *std::max_element(coloring.begin(), coloring.end()) + 1;
@@ -177,7 +179,7 @@ private:
 
         // v too heavy?
         const NodeWeight v_weight = _graph->node_weight(v);
-        if (u_weight + v_weight > max_cluster_weight && !_ctx.ignore_weight_limit) {
+        if (u_weight + v_weight > max_cluster_weight && !_config.ignore_weight_limit) {
           return;
         }
 
@@ -432,8 +434,8 @@ private:
     return true;
   }
 
-  const Context &_input_ctx;
-  const HEMCoarseningContext &_ctx;
+  const HEMCoarseningContext &_config;
+  const ParallelContext &_parallel;
 
   const Graph *_graph;
 
@@ -450,7 +452,9 @@ private:
 
 class HEMClustererImplWrapper {
 public:
-  HEMClustererImplWrapper(const Context &ctx) : _ctx(ctx) {}
+  HEMClustererImplWrapper(const HEMCoarseningContext &config, const ParallelContext &parallel)
+      : _config(config),
+        _parallel(parallel) {}
 
   void set_max_cluster_weight(const GlobalNodeWeight max_cluster_weight) {
     _max_cluster_weight = max_cluster_weight;
@@ -471,12 +475,13 @@ public:
 
 private:
   template <typename Graph> HEMClustererImpl<Graph> &ensure_impl() {
-    HEMClustererImpl<Graph> &impl = _impl.ensure<Graph>(_ctx);
+    HEMClustererImpl<Graph> &impl = _impl.ensure<Graph>(_config, _parallel);
     impl.set_max_cluster_weight(_max_cluster_weight);
     return impl;
   }
 
-  const Context &_ctx;
+  HEMCoarseningContext _config;
+  ParallelContext _parallel;
   ReifiedGraphComponent<HEMClustererImpl> _impl;
   HEMClustererMemoryContext _memory_context;
   GlobalNodeWeight _max_cluster_weight = 0;
@@ -486,8 +491,8 @@ private:
 // Public interface
 //
 
-HEMClusterer::HEMClusterer(const Context &ctx)
-    : _impl_wrapper(std::make_unique<HEMClustererImplWrapper>(ctx)) {}
+HEMClusterer::HEMClusterer(const HEMCoarseningContext &config, const ParallelContext &parallel)
+    : _impl_wrapper(std::make_unique<HEMClustererImplWrapper>(config, parallel)) {}
 
 HEMClusterer::~HEMClusterer() = default;
 

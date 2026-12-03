@@ -12,6 +12,8 @@
 #include "kaminpar-mpi/sparse_allreduce.h"
 #include "kaminpar-mpi/wrapper.h"
 
+#include "kaminpar-dist/catalog.h"
+#include "kaminpar-dist/context_io.h"
 #include "kaminpar-dist/datastructures/distributed_graph.h"
 #include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
 #include "kaminpar-dist/distributed_label_propagation.h"
@@ -57,9 +59,13 @@ class LPRefinerImpl final : public LabelPropagation<LPRefinerImpl<Graph>, LPRefi
   using Config = LPRefinerConfig;
 
 public:
-  explicit LPRefinerImpl(const Context &ctx, const DistributedPartitionedGraph &p_graph)
-      : _lp_ctx(ctx.refinement.lp),
-        _par_ctx(ctx.parallel) {
+  LPRefinerImpl(
+      const LabelPropagationRefinementContext &config,
+      const ParallelContext &parallel,
+      const DistributedPartitionedGraph &p_graph
+  )
+      : _lp_ctx(config),
+        _par_ctx(parallel) {
     Base::set_max_degree(_lp_ctx.active_high_degree_threshold);
     Base::preinitialize(p_graph.total_n(), p_graph.n(), p_graph.k());
   }
@@ -481,7 +487,11 @@ private:
 
 class LPRefinerImplWrapper {
 public:
-  LPRefinerImplWrapper(const Context &ctx, DistributedPartitionedGraph &) : _ctx(ctx) {}
+  LPRefinerImplWrapper(
+      const LabelPropagationRefinementContext &config, const ParallelContext &parallel
+  )
+      : _config(config),
+        _parallel(parallel) {}
 
   void refine(DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx) {
     const auto refine = [&](auto &impl, const auto &graph) {
@@ -491,12 +501,13 @@ public:
     };
 
     p_graph.reified([&]<typename Graph>(const Graph &graph) {
-      refine(_impl.ensure<Graph>(_ctx, p_graph), graph);
+      refine(_impl.ensure<Graph>(_config, _parallel, p_graph), graph);
     });
   }
 
 private:
-  const Context &_ctx;
+  const LabelPropagationRefinementContext &_config;
+  const ParallelContext &_parallel;
   ReifiedGraphComponent<LPRefinerImpl> _impl;
   LPRefinerMemoryContext _memory_context;
 };
@@ -505,17 +516,24 @@ private:
 // Public interface
 //
 
-LPRefinerFactory::LPRefinerFactory(const Context &ctx) : _ctx(ctx) {}
+LPRefinerFactory::LPRefinerFactory(
+    const LabelPropagationRefinementContext &config, const ParallelContext &parallel
+)
+    : _config(config),
+      _parallel(parallel) {}
 
 std::unique_ptr<GlobalRefiner>
 LPRefinerFactory::create(DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx) {
-  return std::make_unique<LPRefiner>(_ctx, p_graph, p_ctx);
+  return std::make_unique<LPRefiner>(_config, _parallel, p_graph, p_ctx);
 }
 
 LPRefiner::LPRefiner(
-    const Context &ctx, DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx
+    const LabelPropagationRefinementContext &config,
+    const ParallelContext &parallel,
+    DistributedPartitionedGraph &p_graph,
+    const PartitionContext &p_ctx
 )
-    : _impl(std::make_unique<LPRefinerImplWrapper>(ctx, p_graph)),
+    : _impl(std::make_unique<LPRefinerImplWrapper>(config, parallel)),
       _p_graph(p_graph),
       _p_ctx(p_ctx) {}
 
@@ -527,5 +545,34 @@ bool LPRefiner::refine() {
   _impl->refine(_p_graph, _p_ctx);
   return false;
 }
+
+namespace {
+
+void print_config(
+    const RefinementContext &ctx, const ParallelContext &parallel, std::ostream &out
+) {
+  if (ctx.includes_algorithm(RefinementAlgorithm::BATCHED_LP_REFINER)) {
+    out << "Label propagation:            " << RefinementAlgorithm::BATCHED_LP_REFINER << "\n";
+    out << "  Number of iterations:       " << ctx.lp.num_iterations << "\n";
+    print(ctx.lp.chunks, parallel, out);
+    out << "  Use probabilistic moves:    " << (ctx.lp.ignore_probabilities ? "no" : "yes") << "\n";
+    out << "  Number of retries:          " << ctx.lp.num_move_attempts << "\n";
+  }
+}
+
+} // namespace
+
+constinit const RefinerComponent batched_lp_component{
+    RefinementAlgorithm::BATCHED_LP_REFINER,
+    "batched-lp",
+    {"lp", "blp"},
+    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
+    "Label propagation with synchronization after each batch",
+    false,
+    [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
+      return std::make_unique<LPRefinerFactory>(ctx.refinement.lp, ctx.parallel);
+    },
+    print_config
+};
 
 } // namespace kaminpar::dist

@@ -39,6 +39,7 @@ public:
   // Clustering function
   //
 
+  // Return a global cluster representative ID for each owned and ghost vertex.
   virtual void cluster(StaticArray<GlobalNodeID> &clustering, const DistributedGraph &graph) = 0;
 };
 

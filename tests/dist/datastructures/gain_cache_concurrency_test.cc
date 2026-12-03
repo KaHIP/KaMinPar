@@ -40,7 +40,7 @@ TYPED_TEST(DistributedGainCacheConcurrencyTest, GainQueriesCanOverlapNeighborMov
   partition[0] = 0;
   DistributedPartitionedGraph p_graph(&graph, 16, std::move(partition));
   Context ctx = create_default_context();
-  TypeParam cache(ctx);
+  TypeParam cache(ctx.partition.k);
   cache.init(graph.csr_graph(), p_graph);
 
   // Degree 7 < k=16 selects a compact hash table. The cache lock shares storage with the

@@ -14,7 +14,7 @@ namespace kaminpar::dist {
 
 class HEMLPClusterer : public Clusterer {
 public:
-  HEMLPClusterer(const Context &ctx);
+  HEMLPClusterer(std::unique_ptr<Clusterer> hem, std::unique_ptr<Clusterer> lp);
 
   HEMLPClusterer(const HEMLPClusterer &) = delete;
   HEMLPClusterer &operator=(const HEMLPClusterer &) = delete;

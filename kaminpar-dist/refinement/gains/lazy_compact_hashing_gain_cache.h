@@ -47,7 +47,7 @@ public:
   // the gain consumer with the total edge weight between the node and nodes in the specific block.
   constexpr static bool kIteratesExactGains = false;
 
-  LazyCompactHashingGainCache(const Context &ctx) : _ctx(ctx) {}
+  LazyCompactHashingGainCache(BlockID) {}
 
   void init(const DistributedGraph &graph, const DistributedPartitionedGraph &p_graph) {
     _graph = &graph;
@@ -587,7 +587,6 @@ private:
     );
   }
 
-  const Context &_ctx;
 
   const DistributedGraph *_graph = nullptr;
   const DistributedPartitionedGraph *_p_graph = nullptr;

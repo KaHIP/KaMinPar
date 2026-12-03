@@ -62,7 +62,7 @@ TEST_P(GlobalLPPhaseTest, WeightedMultiChunkLabelsMatchOwnersAfterEveryReuse) {
   ctx.coarsening.global_lp.enforce_cluster_weights = sync_weights;
   ctx.coarsening.global_lp.active_set_strategy = active_set_strategy;
   ctx.coarsening.global_lp.prevent_cyclic_moves = true;
-  GlobalLPClusterer clusterer(ctx);
+  GlobalLPClusterer clusterer(ctx.coarsening.global_lp, ctx.parallel);
   clusterer.set_max_cluster_weight(global_n * 4);
 
   std::unordered_set<GlobalNodeID> initial_foreign_ids;
@@ -131,7 +131,7 @@ TEST(LocalLPPhaseTest, InitializesAndReusesWeightsWithEveryGhostPolicy) {
     Context ctx = create_default_context();
     ctx.coarsening.local_lp.ignore_ghost_nodes = ignore_ghosts;
     ctx.coarsening.local_lp.keep_ghost_clusters = keep_ghost_clusters;
-    LocalLPClusterer clusterer(ctx);
+    LocalLPClusterer clusterer(ctx.coarsening.local_lp);
     clusterer.set_max_cluster_weight(8);
 
     for (const NodeID n : {8, 16, 4, 0}) {
@@ -161,9 +161,17 @@ TEST(LocalLPPhaseTest, InitializesAndReusesWeightsWithEveryGhostPolicy) {
         } else {
           clusterer.clear_communities();
         }
-        StaticArray<GlobalNodeID> labels(graph.total_n(), static_array::noinit);
-        clusterer.cluster(labels, graph);
-        const auto *local_labels = reinterpret_cast<const NodeID *>(labels.data());
+        StaticArray<GlobalNodeID> global_labels(graph.total_n(), static_array::noinit);
+        clusterer.cluster(global_labels, graph);
+        std::vector<GlobalNodeID> owner_labels(global_n);
+        mpi::allgather(global_labels.data(), n, owner_labels.data(), n, graph.communicator());
+        for (const NodeID u : graph.all_nodes()) {
+          EXPECT_LT(global_labels[u], global_n);
+          EXPECT_EQ(global_labels[u], owner_labels[graph.local_to_global_node(u)]);
+          EXPECT_EQ(global_labels[u] / n, graph.local_to_global_node(u) / n);
+        }
+        StaticArray<NodeID> local_labels(graph.total_n(), static_array::noinit);
+        clusterer.cluster_local(local_labels, graph);
         std::vector<NodeWeight> weights(n);
         for (const NodeID u : graph.nodes()) {
           ASSERT_LT(local_labels[u], n);
@@ -207,7 +215,9 @@ TEST(ColoredLPPhaseTest, SharedActiveSetPreservesFeasiblePartitionsAndGhostLabel
     ctx.parallel.num_threads = 1;
     ctx.parallel.num_mpis = size;
     ctx.refinement.colored_lp.use_active_set = use_active_set;
-    ColoredLPRefiner refiner(ctx, p_graph, p_ctx);
+    ColoredLPRefiner refiner(
+        ctx.refinement.colored_lp, ctx.parallel, ctx.partition.global_n, p_graph, p_ctx
+    );
     const GlobalEdgeWeight cut_before = metrics::edge_cut(p_graph);
     refiner.initialize();
     refiner.refine();

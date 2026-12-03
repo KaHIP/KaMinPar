@@ -21,7 +21,11 @@ namespace kaminpar::dist {
 
 class ColoredLPRefinerFactory : public GlobalRefinerFactory {
 public:
-  ColoredLPRefinerFactory(const Context &ctx);
+  ColoredLPRefinerFactory(
+      const ColoredLabelPropagationRefinementContext &config,
+      const ParallelContext &parallel,
+      GlobalNodeID input_n
+  );
 
   ColoredLPRefinerFactory(const ColoredLPRefinerFactory &) = delete;
   ColoredLPRefinerFactory &operator=(const ColoredLPRefinerFactory &) = delete;
@@ -33,7 +37,9 @@ public:
   create(DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 
 private:
-  const Context &_ctx;
+  const ColoredLabelPropagationRefinementContext &_config;
+  const ParallelContext &_parallel;
+  GlobalNodeID _input_n;
 };
 
 class ColoredLPRefiner : public GlobalRefiner {
@@ -60,7 +66,11 @@ class ColoredLPRefiner : public GlobalRefiner {
 
 public:
   ColoredLPRefiner(
-      const Context &ctx, DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx
+      const ColoredLabelPropagationRefinementContext &config,
+      const ParallelContext &parallel,
+      GlobalNodeID input_n,
+      DistributedPartitionedGraph &p_graph,
+      const PartitionContext &p_ctx
   );
 
   ColoredLPRefiner(const ColoredLPRefiner &) = delete;
@@ -88,7 +98,8 @@ private:
 
   void activate_neighbors(NodeID u);
 
-  const Context &_input_ctx;
+  const ParallelContext &_parallel;
+  GlobalNodeID _input_n;
   const ColoredLabelPropagationRefinementContext &_ctx;
 
   const PartitionContext &_p_ctx;

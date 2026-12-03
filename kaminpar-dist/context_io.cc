@@ -14,6 +14,7 @@
 
 #include "kaminpar-mpi/wrapper.h"
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/datastructures/distributed_compressed_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
 
@@ -41,138 +42,75 @@ template <typename T> std::ostream &operator<<(std::ostream &out, const std::vec
 } // namespace
 
 std::unordered_map<std::string, PartitioningMode> get_partitioning_modes() {
-  return {
-      {"multilevel/deep", PartitioningMode::DEEP},
-      {"multilevel/kway", PartitioningMode::KWAY},
-  };
+  return component::names(partitioner_components());
 }
 
 std::ostream &operator<<(std::ostream &out, const PartitioningMode mode) {
-  switch (mode) {
-  case PartitioningMode::DEEP:
-    return out << "multilevel/deep";
-  case PartitioningMode::KWAY:
-    return out << "multilevel/kway";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(partitioner_components(), mode);
 }
 
 std::unordered_map<std::string, ClusteringAlgorithm> get_clustering_algorithms() {
-  return {
-      {"noop", ClusteringAlgorithm::GLOBAL_NOOP},
-      {"global-noop", ClusteringAlgorithm::GLOBAL_NOOP},
-      {"lp", ClusteringAlgorithm::GLOBAL_LP},
-      {"global-lp", ClusteringAlgorithm::GLOBAL_LP},
-      {"hem", ClusteringAlgorithm::GLOBAL_HEM},
-      {"global-hem", ClusteringAlgorithm::GLOBAL_HEM},
-      {"hem-lp", ClusteringAlgorithm::GLOBAL_HEM_LP},
-      {"global-hem-lp", ClusteringAlgorithm::GLOBAL_HEM_LP},
-      {"local-noop", ClusteringAlgorithm::LOCAL_NOOP},
-      {"local-lp", ClusteringAlgorithm::LOCAL_LP},
-  };
+  return component::names(clustering_components());
 }
 
 std::ostream &operator<<(std::ostream &out, const ClusteringAlgorithm algorithm) {
-  switch (algorithm) {
-  case ClusteringAlgorithm::GLOBAL_NOOP:
-    return out << "global-noop";
-  case ClusteringAlgorithm::GLOBAL_LP:
-    return out << "global-lp";
-  case ClusteringAlgorithm::GLOBAL_HEM:
-    return out << "global-hem";
-  case ClusteringAlgorithm::GLOBAL_HEM_LP:
-    return out << "global-hem-lp";
-  case ClusteringAlgorithm::LOCAL_NOOP:
-    return out << "local-noop";
-  case ClusteringAlgorithm::LOCAL_LP:
-    return out << "local-lp";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(clustering_components(), algorithm);
 }
 
 std::unordered_map<std::string, InitialPartitioningAlgorithm>
 get_initial_partitioning_algorithms() {
-  return {
-      {"kaminpar", InitialPartitioningAlgorithm::KAMINPAR},
-      {"random", InitialPartitioningAlgorithm::RANDOM},
-  };
+  return component::names(initial_partitioner_components());
 }
 
 std::ostream &operator<<(std::ostream &out, const InitialPartitioningAlgorithm algorithm) {
-  switch (algorithm) {
-  case InitialPartitioningAlgorithm::KAMINPAR:
-    return out << "kaminpar";
-  case InitialPartitioningAlgorithm::RANDOM:
-    return out << "random";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(initial_partitioner_components(), algorithm);
 }
 
 std::unordered_map<std::string, RefinementAlgorithm> get_kway_refinement_algorithms() {
-  return {
-      {"noop", RefinementAlgorithm::NOOP},
-
-      {"lp", RefinementAlgorithm::BATCHED_LP_REFINER},
-      {"blp", RefinementAlgorithm::BATCHED_LP_REFINER},
-      {"batched-lp", RefinementAlgorithm::BATCHED_LP_REFINER},
-
-      {"clp", RefinementAlgorithm::COLORED_LP_REFINER},
-      {"colored-lp", RefinementAlgorithm::COLORED_LP_REFINER},
-
-      {"nb", RefinementAlgorithm::HYBRID_NODE_BALANCER},
-      {"hybrid-node-balancer", RefinementAlgorithm::HYBRID_NODE_BALANCER},
-
-      {"cb", RefinementAlgorithm::HYBRID_CLUSTER_BALANCER},
-      {"hybrid-cluster-balancer", RefinementAlgorithm::HYBRID_CLUSTER_BALANCER},
-
-      {"jet", RefinementAlgorithm::JET_REFINER},
-  };
+  return component::names(refiner_components());
 }
 
 std::unordered_map<std::string, RefinementAlgorithm> get_balancing_algorithms() {
-  return {
-      {"noop", RefinementAlgorithm::NOOP},
-      {"hybrid-node-balancer", RefinementAlgorithm::HYBRID_NODE_BALANCER},
-      {"hybrid-cluster-balancer", RefinementAlgorithm::HYBRID_CLUSTER_BALANCER},
-  };
+  std::unordered_map<std::string, RefinementAlgorithm> result;
+  for (const auto &entry : refiner_components()) {
+    if (entry.accepts_external_gain_cache) {
+      result.emplace(entry.name, entry.id);
+    }
+  }
+  return result;
 }
 
 std::ostream &operator<<(std::ostream &out, const RefinementAlgorithm algorithm) {
-  switch (algorithm) {
-  case RefinementAlgorithm::NOOP:
-    return out << "noop";
-  case RefinementAlgorithm::BATCHED_LP_REFINER:
-    return out << "batched-lp";
-  case RefinementAlgorithm::COLORED_LP_REFINER:
-    return out << "colored-lp";
-  case RefinementAlgorithm::JET_REFINER:
-    return out << "jet";
-  case RefinementAlgorithm::HYBRID_NODE_BALANCER:
-    return out << "hybrid-node-balancer";
-  case RefinementAlgorithm::HYBRID_CLUSTER_BALANCER:
-    return out << "hybrid-cluster-balancer";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(refiner_components(), algorithm);
 }
 
+namespace {
+
+std::string describe_refiners(const bool external_cache_only) {
+  std::string descriptions;
+  for (const auto &entry : refiner_components()) {
+    if (external_cache_only && !entry.accepts_external_gain_cache) {
+      continue;
+    }
+    if (!descriptions.empty()) {
+      descriptions += '\n';
+    }
+    descriptions += "- ";
+    descriptions += entry.name;
+    descriptions += ": ";
+    descriptions += entry.description;
+  }
+  return descriptions;
+}
+
+} // namespace
+
 std::string get_refinement_algorithms_description() {
-  return std::string(R"(
-- noop:                    disable refinement
-- batched-lp:              Label propagation with synchronization after a constant number of supersteps
-- colored-lp:              Label propagation with synchronization after each color class
-- jet:                     Jet refinement)")
-             .substr(1) +
-         "\n" + get_balancing_algorithms_description();
+  return describe_refiners(false);
 }
 
 std::string get_balancing_algorithms_description() {
-  return std::string(R"(
-- hybrid-node-balancer:    hybrid node balancer)")
-      .substr(1);
+  return describe_refiners(true);
 }
 
 std::unordered_map<std::string, LabelPropagationMoveExecutionStrategy>
@@ -461,6 +399,8 @@ void print(
 
 void print(const CoarseningContext &ctx, const ParallelContext &parallel, std::ostream &out) {
   out << "Contraction limit:            " << ctx.contraction_limit << "\n";
+  out << "Coarsener:                    " << global_coarsener_component.name << "\n";
+  out << "Contraction:                  " << global_contraction_component.name << "\n";
   out << "Global clustering algorithm:  " << ctx.global_clustering_algorithm;
   if (ctx.max_cnode_imbalance < std::numeric_limits<double>::max()) {
     out << " [rebalance if >" << std::setprecision(2) << 100.0 * (ctx.max_cnode_imbalance - 1.0)
@@ -477,7 +417,7 @@ void print(const CoarseningContext &ctx, const ParallelContext &parallel, std::o
     }
     out << "]";
   } else {
-    out << "[natural assignment]";
+    out << " [natural assignment]";
   }
   out << "\n";
 
@@ -510,109 +450,10 @@ void print(const InitialPartitioningContext &ctx, std::ostream &out) {
 void print(const RefinementContext &ctx, const ParallelContext &parallel, std::ostream &out) {
   out << "Refinement algorithms:        " << ctx.algorithms << "\n";
   out << "Refine initial partition:     " << (ctx.refine_coarsest_level ? "yes" : "no") << "\n";
-  if (ctx.includes_algorithm(RefinementAlgorithm::BATCHED_LP_REFINER)) {
-    out << "Label propagation:            " << RefinementAlgorithm::BATCHED_LP_REFINER << "\n";
-    out << "  Number of iterations:       " << ctx.lp.num_iterations << "\n";
-    print(ctx.lp.chunks, parallel, out);
-    out << "  Use probabilistic moves:    " << (ctx.lp.ignore_probabilities ? "no" : "yes") << "\n";
-    out << "  Number of retries:          " << ctx.lp.num_move_attempts << "\n";
-  }
-  if (ctx.includes_algorithm(RefinementAlgorithm::COLORED_LP_REFINER)) {
-    out << "Colored Label Propagation:    " << RefinementAlgorithm::COLORED_LP_REFINER << "\n";
-    out << "  Number of iterations:       " << ctx.colored_lp.num_iterations << "\n";
-    print(ctx.colored_lp.coloring_chunks, parallel, out);
-    out << "  Commitment strategy:        " << ctx.colored_lp.move_execution_strategy << "\n";
-    if (ctx.colored_lp.move_execution_strategy ==
-        LabelPropagationMoveExecutionStrategy::PROBABILISTIC) {
-      out << "    Number of attempts:       " << ctx.colored_lp.num_probabilistic_move_attempts
-          << "\n";
-    } else if (ctx.colored_lp.move_execution_strategy ==
-               LabelPropagationMoveExecutionStrategy::BEST_MOVES) {
-      out << "    Sort by:                  "
-          << (ctx.colored_lp.sort_by_rel_gain ? "relative gain" : "absolute gain") << "\n";
+  for (const auto &component : refiner_components()) {
+    if (component.print_config) {
+      component.print_config(ctx, parallel, out);
     }
-    out << "  Commitment rounds:          " << ctx.colored_lp.num_move_execution_iterations << "\n";
-    out << "  Track block weights:        "
-        << (ctx.colored_lp.track_local_block_weights ? "yes" : "no") << "\n";
-    out << "  Use active set:             " << (ctx.colored_lp.use_active_set ? "yes" : "no")
-        << "\n";
-    out << "  Small color blacklist:      " << 100 * ctx.colored_lp.small_color_blacklist << "%"
-        << (ctx.colored_lp.only_blacklist_input_level ? " (input level only)" : "") << "\n";
-  }
-  if (ctx.includes_algorithm(RefinementAlgorithm::JET_REFINER)) {
-    out << "Jet refinement:               " << RefinementAlgorithm::JET_REFINER << "\n";
-    out << "  Number of rounds:           coarse " << ctx.jet.num_coarse_rounds << ", fine "
-        << ctx.jet.num_fine_rounds << "\n";
-    out << "  Number of iterations:       max " << ctx.jet.num_iterations << ", or "
-        << ctx.jet.num_fruitless_iterations << " fruitless (improvement < "
-        << 100.0 * (1 - ctx.jet.fruitless_threshold) << "%)\n";
-    out << "  Negative gain factors:      "
-        << (ctx.jet.dynamic_negative_gain_factor ? "dynamic" : "static") << "\n";
-    out << "  Static factors:             coarse " << ctx.jet.coarse_negative_gain_factor
-        << ", fine " << ctx.jet.fine_negative_gain_factor << "\n";
-    out << "  Dynamic factors:            initial " << ctx.jet.initial_negative_gain_factor
-        << ", final " << ctx.jet.final_negative_gain_factor << "\n";
-    out << "  Balancing algorithm:        " << ctx.jet.balancing_algorithm << "\n";
-    out << "  Gain cache strategy:        " << ctx.jet.gain_cache_strategy << "\n";
-  }
-  if (ctx.includes_algorithm(RefinementAlgorithm::HYBRID_NODE_BALANCER) ||
-      (ctx.includes_algorithm(RefinementAlgorithm::JET_REFINER) &&
-       ctx.jet.balancing_algorithm == RefinementAlgorithm::HYBRID_NODE_BALANCER)) {
-    out << "Node balancer:                " << RefinementAlgorithm::HYBRID_NODE_BALANCER << "\n";
-    out << "  Number of rounds:           " << ctx.node_balancer.max_num_rounds << "\n";
-    out << "  Sequential balancing:       "
-        << (ctx.node_balancer.enable_sequential_balancing ? "enabled" : "disabled") << "\n";
-    if (ctx.node_balancer.enable_sequential_balancing) {
-      out << "    Nodes per block:          " << ctx.node_balancer.seq_num_nodes_per_block << "\n";
-    }
-    out << "  Parallel balancing:         "
-        << (ctx.node_balancer.enable_parallel_balancing ? "enabled" : "disabled") << "\n";
-    if (ctx.node_balancer.enable_parallel_balancing) {
-      out << "    Threshold:                " << ctx.node_balancer.par_threshold << "\n";
-      out << "    # of dicing attempts:     " << ctx.node_balancer.par_num_dicing_attempts
-          << " --> " << (ctx.node_balancer.par_accept_imbalanced_moves ? "accept" : "reject")
-          << "\n";
-      out << "    Gain buckets:             base " << ctx.node_balancer.par_gain_bucket_base
-          << ", positive gain buckets: "
-          << (ctx.node_balancer.par_enable_positive_gain_buckets ? "yes" : "no") << "\n";
-      out << "    Partial buckets:          "
-          << (ctx.node_balancer.par_partial_buckets ? "yes" : "no") << "\n";
-      out << "    Update PQ during build:   "
-          << (ctx.node_balancer.par_update_pq_gains ? "yes" : "no") << "\n";
-      out << "    High degree thresholds:   insertions = "
-          << ctx.node_balancer.par_high_degree_insertion_threshold
-          << ", updates = " << ctx.node_balancer.par_high_degree_update_thresold
-          << " [interval: " << ctx.node_balancer.par_high_degree_update_interval << "]\n";
-    }
-  }
-  if (ctx.includes_algorithm(RefinementAlgorithm::HYBRID_CLUSTER_BALANCER) ||
-      (ctx.includes_algorithm(RefinementAlgorithm::JET_REFINER) &&
-       ctx.jet.balancing_algorithm == RefinementAlgorithm::HYBRID_CLUSTER_BALANCER)) {
-    out << "Cluster balancer:             " << RefinementAlgorithm::HYBRID_CLUSTER_BALANCER << "\n";
-    out << "  Clusters:                   " << ctx.cluster_balancer.cluster_strategy << "\n";
-    out << "    Max weight:               " << ctx.cluster_balancer.cluster_size_strategy << " x "
-        << ctx.cluster_balancer.cluster_size_multiplier << "\n";
-    out << "    Rebuild interval:         "
-        << (ctx.cluster_balancer.cluster_rebuild_interval == 0
-                ? "never"
-                : std::string("every ") +
-                      std::to_string(ctx.cluster_balancer.cluster_rebuild_interval) + " round(s)")
-        << "\n";
-    out << "  Maximum number of rounds:   " << ctx.cluster_balancer.max_num_rounds << "\n";
-    out << "  Sequential balancing:       "
-        << (ctx.cluster_balancer.enable_sequential_balancing ? "enabled" : "disabled") << "\n";
-    out << "    No. of nodes per block:   " << ctx.cluster_balancer.seq_num_nodes_per_block << "\n";
-    out << "  Parallel balancing:         "
-        << (ctx.cluster_balancer.enable_parallel_balancing ? "enabled" : "disabled") << "\n";
-    out << "    Trigger threshold:        " << ctx.cluster_balancer.parallel_threshold << "\n";
-    out << "    # of dicing attempts:     " << ctx.cluster_balancer.par_num_dicing_attempts
-        << " --> " << (ctx.cluster_balancer.par_accept_imbalanced ? "accept" : "reject") << "\n";
-    out << "    Gain buckets:             log" << ctx.cluster_balancer.par_gain_bucket_factor
-        << ", positive gain buckets: "
-        << (ctx.cluster_balancer.par_use_positive_gain_buckets ? "yes" : "no") << "\n";
-    out << "    Parallel rebalancing:     start at "
-        << 100.0 * ctx.cluster_balancer.par_initial_rebalance_fraction << "%, increase by "
-        << 100.0 * ctx.cluster_balancer.par_rebalance_fraction_increase << "% each round\n";
   }
 }
 

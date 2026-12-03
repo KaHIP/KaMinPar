@@ -13,6 +13,8 @@
 
 #include "kaminpar-mpi/wrapper.h"
 
+#include "kaminpar-dist/catalog.h"
+#include "kaminpar-dist/context_io.h"
 #include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
 #include "kaminpar-dist/graphutils/communication.h"
 #include "kaminpar-dist/logger.h"
@@ -60,7 +62,8 @@ template <typename Graph, typename GainCache> class NodeBalancer : public Global
 
 public:
   NodeBalancer(
-      const Context &ctx,
+      const NodeBalancerContext &config,
+      const BlockID input_k,
       DistributedPartitionedGraph &p_graph,
       const Graph &graph,
       const PartitionContext &p_ctx,
@@ -68,8 +71,8 @@ public:
   )
       : _p_graph(p_graph),
         _graph(graph),
-        _ctx(ctx),
-        _nb_ctx(ctx.refinement.node_balancer),
+        _input_k(input_k),
+        _nb_ctx(config),
         _p_ctx(p_ctx),
         _gain_cache(gain_cache),
         _pq(_graph.n(), p_graph.k()),
@@ -146,7 +149,7 @@ public:
 
         DBG0 << "Sequential rebalancing changed imbalance: " << previous_imbalance_distance
              << " --> " << current_imbalance_distance << " = by " << seq_rebalance_rate
-             << "; threshold: " << _ctx.refinement.node_balancer.par_threshold;
+             << "; threshold: " << _nb_ctx.par_threshold;
 
         if (seq_rebalance_rate < _nb_ctx.par_threshold || !is_sequential_balancing_enabled()) {
           if (!perform_parallel_round(round)) {
@@ -226,9 +229,7 @@ private:
 
     // Allocate helper PQs
     tbb::enumerable_thread_specific<std::vector<DynamicBinaryMinHeap<NodeID, double>>> local_pq_ets{
-        [&] {
-          return std::vector<DynamicBinaryMinHeap<NodeID, double>>(_p_graph.k());
-        }
+        [&] { return std::vector<DynamicBinaryMinHeap<NodeID, double>>(_p_graph.k()); }
     };
     tbb::enumerable_thread_specific<std::vector<NodeWeight>> local_pq_weight_ets{[&] {
       return std::vector<NodeWeight>(_p_graph.k());
@@ -273,7 +274,7 @@ private:
     // Build global PQ: one PQ per block, block-level parallelism
     _pq.clear();
     if (_pq.capacity() < _graph.n()) {
-      _pq = AddressableDynamicBinaryMinMaxForest<NodeID, double>(_graph.n(), _ctx.partition.k);
+      _pq = AddressableDynamicBinaryMinMaxForest<NodeID, double>(_graph.n(), _input_k);
     }
 
     _p_graph.pfor_blocks([&](const BlockID block) {
@@ -304,10 +305,7 @@ private:
 
     START_TIMER("Pick and reduce move candidates");
     auto candidates = reduce_candidates(
-        pick_sequential_candidates(),
-        _ctx.refinement.node_balancer.seq_num_nodes_per_block,
-        _p_graph,
-        _p_ctx
+        pick_sequential_candidates(), _nb_ctx.seq_num_nodes_per_block, _p_graph, _p_ctx
     );
     STOP_TIMER();
 
@@ -798,7 +796,7 @@ private:
   DistributedPartitionedGraph &_p_graph;
   const Graph &_graph;
 
-  const Context &_ctx;
+  BlockID _input_k;
   const NodeBalancerContext &_nb_ctx;
   const PartitionContext &_p_ctx;
   GainCache &_gain_cache;
@@ -819,7 +817,9 @@ private:
 // Public interface
 //
 
-NodeBalancerFactory::NodeBalancerFactory(const Context &ctx) : _ctx(ctx) {}
+NodeBalancerFactory::NodeBalancerFactory(const NodeBalancerContext &config, const BlockID input_k)
+    : _config(config),
+      _input_k(input_k) {}
 
 std::unique_ptr<GlobalRefiner>
 NodeBalancerFactory::create(DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx) {
@@ -827,11 +827,11 @@ NodeBalancerFactory::create(DistributedPartitionedGraph &p_graph, const Partitio
       [&]<typename Graph>(const Graph &graph) -> std::unique_ptr<GlobalRefiner> {
         using GainCache = OnTheFlyGainCache<Graph>;
 
-        _gain_cache.emplace<GainCache>(_ctx);
+        _gain_cache.emplace<GainCache>(_input_k);
         std::get<GainCache>(_gain_cache).init(graph, p_graph);
 
         return std::make_unique<NodeBalancer<Graph, GainCache>>(
-            _ctx, p_graph, graph, p_ctx, std::get<GainCache>(_gain_cache)
+            _config, _input_k, p_graph, graph, p_ctx, std::get<GainCache>(_gain_cache)
         );
       }
   );
@@ -839,9 +839,10 @@ NodeBalancerFactory::create(DistributedPartitionedGraph &p_graph, const Partitio
 
 template <typename GainCache>
 NodeBalancerWithDecoupledGainCacheFactory<GainCache>::NodeBalancerWithDecoupledGainCacheFactory(
-    const Context &ctx, GainCache &gain_cache
+    const NodeBalancerContext &config, const BlockID input_k, GainCache &gain_cache
 )
-    : _ctx(ctx),
+    : _config(config),
+      _input_k(input_k),
       _gain_cache(gain_cache) {}
 
 template <typename GainCache>
@@ -851,7 +852,7 @@ std::unique_ptr<GlobalRefiner> NodeBalancerWithDecoupledGainCacheFactory<GainCac
   return p_graph.graph().reified(
       [&]<typename Graph>(const Graph &graph) -> std::unique_ptr<GlobalRefiner> {
         return std::make_unique<NodeBalancer<Graph, GainCache>>(
-            _ctx, p_graph, graph, p_ctx, _gain_cache
+            _config, _input_k, p_graph, graph, p_ctx, _gain_cache
         );
       }
   );
@@ -866,5 +867,57 @@ template class NodeBalancerWithDecoupledGainCacheFactory<
 template class NodeBalancerWithDecoupledGainCacheFactory<
     LazyCompactHashingGainCache<DistributedCSRGraph>>;
 #endif // KAMINPAR_EXPERIMENTAL
+
+namespace {
+
+void print_config(const RefinementContext &ctx, const ParallelContext &, std::ostream &out) {
+  if (ctx.includes_algorithm(RefinementAlgorithm::HYBRID_NODE_BALANCER) ||
+      (ctx.includes_algorithm(RefinementAlgorithm::JET_REFINER) &&
+       ctx.jet.balancing_algorithm == RefinementAlgorithm::HYBRID_NODE_BALANCER)) {
+    out << "Node balancer:                " << RefinementAlgorithm::HYBRID_NODE_BALANCER << "\n";
+    out << "  Number of rounds:           " << ctx.node_balancer.max_num_rounds << "\n";
+    out << "  Sequential balancing:       "
+        << (ctx.node_balancer.enable_sequential_balancing ? "enabled" : "disabled") << "\n";
+    if (ctx.node_balancer.enable_sequential_balancing) {
+      out << "    Nodes per block:          " << ctx.node_balancer.seq_num_nodes_per_block << "\n";
+    }
+    out << "  Parallel balancing:         "
+        << (ctx.node_balancer.enable_parallel_balancing ? "enabled" : "disabled") << "\n";
+    if (ctx.node_balancer.enable_parallel_balancing) {
+      out << "    Threshold:                " << ctx.node_balancer.par_threshold << "\n";
+      out << "    # of dicing attempts:     " << ctx.node_balancer.par_num_dicing_attempts
+          << " --> " << (ctx.node_balancer.par_accept_imbalanced_moves ? "accept" : "reject")
+          << "\n";
+      out << "    Gain buckets:             base " << ctx.node_balancer.par_gain_bucket_base
+          << ", positive gain buckets: "
+          << (ctx.node_balancer.par_enable_positive_gain_buckets ? "yes" : "no") << "\n";
+      out << "    Partial buckets:          "
+          << (ctx.node_balancer.par_partial_buckets ? "yes" : "no") << "\n";
+      out << "    Update PQ during build:   "
+          << (ctx.node_balancer.par_update_pq_gains ? "yes" : "no") << "\n";
+      out << "    High degree thresholds:   insertions = "
+          << ctx.node_balancer.par_high_degree_insertion_threshold
+          << ", updates = " << ctx.node_balancer.par_high_degree_update_thresold
+          << " [interval: " << ctx.node_balancer.par_high_degree_update_interval << "]\n";
+    }
+  }
+}
+
+} // namespace
+
+constinit const RefinerComponent node_balancer_component{
+    RefinementAlgorithm::HYBRID_NODE_BALANCER,
+    "hybrid-node-balancer",
+    {"nb"},
+    {component::Storage::CSR | component::Storage::COMPRESSED,
+     component::MinimumWeights::UNSUPPORTED,
+     false},
+    "Hybrid node balancer",
+    true,
+    [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
+      return std::make_unique<NodeBalancerFactory>(ctx.refinement.node_balancer, ctx.partition.k);
+    },
+    print_config
+};
 
 } // namespace kaminpar::dist

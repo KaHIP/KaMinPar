@@ -18,7 +18,7 @@ namespace kaminpar::dist {
 
 class KaMinParInitialPartitioner : public InitialPartitioner {
 public:
-  KaMinParInitialPartitioner(const Context &ctx) : _ctx(ctx) {}
+  explicit KaMinParInitialPartitioner(const shm::Context &ctx) : _ctx(ctx) {}
 
   KaMinParInitialPartitioner(const KaMinParInitialPartitioner &) = delete;
   KaMinParInitialPartitioner &operator=(const KaMinParInitialPartitioner &) = delete;
@@ -30,7 +30,7 @@ public:
   initial_partition(const shm::Graph &graph, const shm::PartitionContext &p_ctx) override;
 
 private:
-  const Context &_ctx;
+  const shm::Context &_ctx;
 };
 
 } // namespace kaminpar::dist
