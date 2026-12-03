@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -130,52 +131,53 @@ enum class ContractionImplementation {
 };
 
 struct LabelPropagationCoarseningContext {
-  std::size_t num_iterations;
+  std::size_t num_iterations = 5;
 
-  LabelPropagationIterationOrder iteration_order;
-  LabelPropagationRatingAggregation rating_aggregation;
+  LabelPropagationIterationOrder iteration_order = LabelPropagationIterationOrder::CHUNK_SHUFFLED;
+  LabelPropagationRatingAggregation rating_aggregation =
+      LabelPropagationRatingAggregation::DEFERRED_PARALLEL;
 
-  TwoHopStrategy two_hop_strategy;
-  double two_hop_threshold;
+  TwoHopStrategy two_hop_strategy = TwoHopStrategy::MATCH_THREADWISE;
+  double two_hop_threshold = 0.5;
 };
 
 struct ContractionCoarseningContext {
-  ContractionAlgorithm algorithm;
-  ContractionImplementation unbuffered_implementation;
+  ContractionAlgorithm algorithm = ContractionAlgorithm::UNBUFFERED;
+  ContractionImplementation unbuffered_implementation = ContractionImplementation::TWO_PHASE;
 
-  double edge_buffer_fill_fraction;
+  double edge_buffer_fill_fraction = 1.0;
 };
 
 struct ClusterCoarseningContext {
-  ClusteringAlgorithm algorithm;
+  ClusteringAlgorithm algorithm = ClusteringAlgorithm::LABEL_PROPAGATION;
   LabelPropagationCoarseningContext lp;
 
-  ClusterWeightLimit cluster_weight_limit;
-  double cluster_weight_multiplier;
+  ClusterWeightLimit cluster_weight_limit = ClusterWeightLimit::EPSILON_BLOCK_WEIGHT;
+  double cluster_weight_multiplier = 1.0;
 
-  double shrink_factor;
+  double shrink_factor = std::numeric_limits<double>::max();
 
-  std::size_t max_mem_free_coarsening_level;
+  std::size_t max_mem_free_coarsening_level = 1;
 
-  bool forced_kc_level;
-  bool forced_pc_level;
-  double forced_level_upper_factor;
-  double forced_level_lower_factor;
+  bool forced_kc_level = false;
+  bool forced_pc_level = false;
+  double forced_level_upper_factor = 10.0;
+  double forced_level_lower_factor = 1.1;
 };
 
 struct OverlayClusterCoarseningContext {
-  int num_levels;
-  int max_level;
+  int num_levels = 1;
+  int max_level = std::numeric_limits<int>::max();
 };
 
 struct SparsificationClusterCoarseningContext {
-  double density_target_factor;
-  double edge_target_factor;
-  double laziness_factor;
+  double density_target_factor = 0.5;
+  double edge_target_factor = 0.5;
+  double laziness_factor = 4.0;
 };
 
 struct CoarseningContext {
-  CoarseningAlgorithm algorithm;
+  CoarseningAlgorithm algorithm = CoarseningAlgorithm::BASIC_CLUSTERING;
 
   ClusterCoarseningContext clustering;
   OverlayClusterCoarseningContext overlay_clustering;
@@ -183,8 +185,8 @@ struct CoarseningContext {
 
   ContractionCoarseningContext contraction;
 
-  NodeID contraction_limit;
-  double convergence_threshold;
+  NodeID contraction_limit = 2000;
+  double convergence_threshold = 0.05;
 };
 
 //
@@ -204,11 +206,11 @@ enum class RefinementAlgorithm {
 };
 
 struct LabelPropagationRefinementContext {
-  std::size_t num_iterations;
+  std::size_t num_iterations = 5;
 
-  LabelPropagationIterationOrder iteration_order;
+  LabelPropagationIterationOrder iteration_order = LabelPropagationIterationOrder::CHUNK_SHUFFLED;
 
-  double unconstrained_min_improvement_factor;
+  double unconstrained_min_improvement_factor = 0.001;
 };
 
 enum class GainCacheStrategy {
@@ -227,29 +229,29 @@ enum class GainCacheStrategy {
 
 struct KwayFMRefinementContext {
   // Zero selects algorithm-specific defaults; positive values are used verbatim.
-  NodeID num_seed_nodes;
-  double alpha;
-  int num_iterations;
-  bool unlock_locally_moved_nodes;
-  bool unlock_seed_nodes;
-  bool use_exact_abortion_threshold;
-  double abortion_threshold;
+  NodeID num_seed_nodes = 10;
+  double alpha = 1.0;
+  int num_iterations = 10;
+  bool unlock_locally_moved_nodes = true;
+  bool unlock_seed_nodes = true;
+  bool use_exact_abortion_threshold = false;
+  double abortion_threshold = 0.999;
 
-  int unconstrained_num_iterations;
-  double unconstrained_min_improvement;
-  double unconstrained_penalty_min;
-  double unconstrained_penalty_max;
-  double unconstrained_rebalancing_node_inclusion_threshold;
-  double unconstrained_upper_bound;
+  int unconstrained_num_iterations = 8;
+  double unconstrained_min_improvement = 0.002;
+  double unconstrained_penalty_min = 0.2;
+  double unconstrained_penalty_max = 1.0;
+  double unconstrained_rebalancing_node_inclusion_threshold = 0.7;
+  double unconstrained_upper_bound = 0.0;
 
-  GainCacheStrategy gain_cache_strategy;
-  EdgeID constant_high_degree_threshold;
-  double k_based_high_degree_threshold;
+  GainCacheStrategy gain_cache_strategy = GainCacheStrategy::COMPACT_HASHING;
+  EdgeID constant_high_degree_threshold = 0;
+  double k_based_high_degree_threshold = 1.0;
 
-  int minimal_parallelism;
+  int minimal_parallelism = std::numeric_limits<int>::max();
 
-  bool dbg_compute_batch_stats;
-  bool dbg_report_progress;
+  bool dbg_compute_batch_stats = false;
+  bool dbg_report_progress = false;
 
   [[nodiscard]] NodeID num_seed_nodes_for_fm() const {
     return num_seed_nodes == 0 ? 75 : num_seed_nodes;
@@ -263,55 +265,55 @@ struct KwayFMRefinementContext {
 };
 
 struct FlowSchedulerContext {
-  bool parallel;
-  bool deterministic;
-  double parallel_search_multiplier;
+  bool parallel = true;
+  bool deterministic = false;
+  double parallel_search_multiplier = 1;
 
-  bool skip_unpromising_cuts;
-  bool skip_small_cuts;
-  EdgeWeight small_cut_threshold;
+  bool skip_unpromising_cuts = false;
+  bool skip_small_cuts = false;
+  EdgeWeight small_cut_threshold = 10;
 };
 
 struct FlowNetworkConstructionContext {
-  bool deterministic;
-  NodeID small_graph_threshold;
+  bool deterministic = false;
+  NodeID small_graph_threshold = 131072;
 
-  double border_region_scaling_factor;
-  NodeID max_border_distance;
+  double border_region_scaling_factor = 16;
+  NodeID max_border_distance = 10;
 };
 
 struct PreflowPushContext {
-  double global_relabeling_frequency;
-  bool parallel_blocking_resolution;
-  NodeID sequential_discharge_threshold;
+  double global_relabeling_frequency = 3;
+  bool parallel_blocking_resolution = false;
+  NodeID sequential_discharge_threshold = 1024;
 };
 
 struct PiercingHeuristicContext {
-  bool deterministic;
+  bool deterministic = false;
 
-  bool determine_distance_from_cut;
-  bool fallback_heuristic;
+  bool determine_distance_from_cut = true;
+  bool fallback_heuristic = true;
 
-  bool bulk_piercing;
-  double bulk_piercing_shrinking_factor;
-  NodeID bulk_piercing_round_threshold;
+  bool bulk_piercing = true;
+  double bulk_piercing_shrinking_factor = 0.55;
+  NodeID bulk_piercing_round_threshold = 5;
 };
 
 struct FlowCutterContext {
-  bool use_whfc;
+  bool use_whfc = false;
 
-  NodeID small_flow_network_threshold;
+  NodeID small_flow_network_threshold = 131072;
   PreflowPushContext flow;
   PiercingHeuristicContext piercing;
 };
 
 struct TwowayFlowRefinementContext {
-  double min_round_improvement_factor;
-  std::size_t max_num_rounds;
-  std::size_t time_limit;
+  double min_round_improvement_factor = 0.001;
+  std::size_t max_num_rounds = std::numeric_limits<std::size_t>::max();
+  std::size_t time_limit = std::numeric_limits<std::size_t>::max();
 
-  bool run_sequentially;
-  bool free_memory_after_round;
+  bool run_sequentially = false;
+  bool free_memory_after_round = false;
 
   FlowSchedulerContext scheduler;
   FlowNetworkConstructionContext construction;
@@ -324,15 +326,15 @@ enum class JetBalancingAlgorithm {
 };
 
 struct JetRefinementContext {
-  int num_iterations;
-  int num_fruitless_iterations;
-  double fruitless_threshold;
-  int num_rounds_on_fine_level;
-  int num_rounds_on_coarse_level;
-  double initial_gain_temp_on_fine_level;
-  double final_gain_temp_on_fine_level;
-  double initial_gain_temp_on_coarse_level;
-  double final_gain_temp_on_coarse_level;
+  int num_iterations = 0;
+  int num_fruitless_iterations = 12;
+  double fruitless_threshold = 0.999;
+  int num_rounds_on_fine_level = 1;
+  int num_rounds_on_coarse_level = 1;
+  double initial_gain_temp_on_fine_level = 0.25;
+  double final_gain_temp_on_fine_level = 0.25;
+  double initial_gain_temp_on_coarse_level = 0.75;
+  double final_gain_temp_on_coarse_level = 0.75;
 
   GainCacheStrategy gain_cache_strategy = GainCacheStrategy::SPARSE;
   JetBalancingAlgorithm balancing_algorithm = JetBalancingAlgorithm::JET;
@@ -356,12 +358,12 @@ struct RefinementContext {
 //
 
 struct InitialCoarseningContext {
-  NodeID contraction_limit;
-  double convergence_threshold;
-  NodeID large_degree_threshold;
+  NodeID contraction_limit = 20;
+  double convergence_threshold = 0.05;
+  NodeID large_degree_threshold = 1000000;
 
-  ClusterWeightLimit cluster_weight_limit;
-  double cluster_weight_multiplier;
+  ClusterWeightLimit cluster_weight_limit = ClusterWeightLimit::BLOCK_WEIGHT;
+  double cluster_weight_multiplier = 1.0 / 12.0;
 };
 
 enum class InitialRefinementAlgorithm {
@@ -372,35 +374,40 @@ enum class InitialRefinementAlgorithm {
 };
 
 struct InitialFMRefinementContext {
-  NodeID num_fruitless_moves;
-  double alpha;
+  NodeID num_fruitless_moves = 100;
+  double alpha = 1.0;
 
-  std::size_t num_iterations;
-  double improvement_abortion_threshold;
+  std::size_t num_iterations = 5;
+  double improvement_abortion_threshold = 0.0001;
 };
 
 struct InitialRefinementContext {
-  std::vector<InitialRefinementAlgorithm> algorithms;
+  std::vector<InitialRefinementAlgorithm> algorithms{InitialRefinementAlgorithm::TWOWAY_SIMPLE_FM};
 
   InitialFMRefinementContext fm;
-  TwowayFlowRefinementContext twoway_flow;
+  TwowayFlowRefinementContext twoway_flow = [] {
+    TwowayFlowRefinementContext flow{};
+    flow.run_sequentially = true;
+    flow.scheduler.parallel = false;
+    return flow;
+  }();
 };
 
 struct InitialPoolPartitionerContext {
   InitialRefinementContext refinement;
 
-  double repetition_multiplier;
+  double repetition_multiplier = 1.0;
 
-  int min_num_repetitions;
-  int min_num_non_adaptive_repetitions;
-  int max_num_repetitions;
-  int num_seed_iterations;
+  int min_num_repetitions = 10;
+  int min_num_non_adaptive_repetitions = 5;
+  int max_num_repetitions = 50;
+  int num_seed_iterations = 1;
 
-  bool use_adaptive_bipartitioner_selection;
+  bool use_adaptive_bipartitioner_selection = true;
 
-  bool enable_bfs_bipartitioner;
-  bool enable_ggg_bipartitioner;
-  bool enable_random_bipartitioner;
+  bool enable_bfs_bipartitioner = true;
+  bool enable_ggg_bipartitioner = true;
+  bool enable_random_bipartitioner = true;
 };
 
 struct InitialPartitioningContext {
@@ -408,8 +415,8 @@ struct InitialPartitioningContext {
   InitialPoolPartitionerContext pool;
   InitialRefinementContext refinement;
 
-  bool refine_pool_partition;
-  bool use_adaptive_epsilon;
+  bool refine_pool_partition = false;
+  bool use_adaptive_epsilon = true;
 };
 
 //
@@ -570,22 +577,24 @@ enum class KwayInitialPartitioningMode {
 };
 
 struct PartitioningContext {
-  PartitioningMode mode;
+  PartitioningMode mode = PartitioningMode::DEEP;
 
-  DeepInitialPartitioningMode deep_initial_partitioning_mode;
-  double deep_initial_partitioning_load;
-  int min_consecutive_seq_bipartitioning_levels;
-  bool refine_after_extending_partition;
+  DeepInitialPartitioningMode deep_initial_partitioning_mode =
+      DeepInitialPartitioningMode::ASYNCHRONOUS_PARALLEL;
+  double deep_initial_partitioning_load = 1.0;
+  int min_consecutive_seq_bipartitioning_levels = 1;
+  bool refine_after_extending_partition = false;
 
-  bool use_lazy_subgraph_memory;
+  bool use_lazy_subgraph_memory = true;
 
   std::vector<BlockID> vcycles;
-  bool restrict_vcycle_refinement;
+  bool restrict_vcycle_refinement = false;
 
-  bool rb_enable_kway_toplevel_refinement;
-  int rb_switch_to_seq_factor;
+  bool rb_enable_kway_toplevel_refinement = false;
+  int rb_switch_to_seq_factor = 1;
 
-  KwayInitialPartitioningMode kway_initial_partitioning_mode;
+  KwayInitialPartitioningMode kway_initial_partitioning_mode =
+      KwayInitialPartitioningMode::PARALLEL;
 };
 
 struct GraphCompressionContext {

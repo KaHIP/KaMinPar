@@ -149,164 +149,165 @@ struct ParallelContext {
 };
 
 struct ChunksContext {
-  int total_num_chunks;
-  int fixed_num_chunks;
-  int min_num_chunks;
-  bool scale_chunks_with_threads;
+  int total_num_chunks = 128;
+  int fixed_num_chunks = 0;
+  int min_num_chunks = 8;
+  bool scale_chunks_with_threads = false;
 
   [[nodiscard]] int compute(const ParallelContext &parallel) const;
 };
 
 struct LabelPropagationCoarseningContext {
-  int num_iterations;
-  NodeID passive_high_degree_threshold;
-  NodeID active_high_degree_threshold;
-  NodeID max_num_neighbors;
-  bool merge_singleton_clusters;
+  int num_iterations = 3;
+  NodeID passive_high_degree_threshold = 1'000'000;
+  NodeID active_high_degree_threshold = 1'000'000;
+  NodeID max_num_neighbors = kInvalidNodeID;
+  bool merge_singleton_clusters = true;
 
-  ChunksContext chunks;
+  ChunksContext chunks{};
 
-  bool sync_cluster_weights;
-  bool enforce_cluster_weights;
+  bool sync_cluster_weights = true;
+  bool enforce_cluster_weights = true;
 
-  bool prevent_cyclic_moves;
+  bool prevent_cyclic_moves = false;
 
-  ActiveSetStrategy active_set_strategy;
+  ActiveSetStrategy active_set_strategy = ActiveSetStrategy::NONE;
 };
 
 struct LocalLabelPropagationCoarseningContext {
-  int num_iterations;
-  NodeID active_high_degree_threshold;
-  NodeID max_num_neighbors;
+  int num_iterations = 5;
+  NodeID active_high_degree_threshold = 1'000'000;
+  NodeID max_num_neighbors = kInvalidNodeID;
 
-  bool ignore_ghost_nodes;
-  bool keep_ghost_clusters;
+  bool ignore_ghost_nodes = true;
+  bool keep_ghost_clusters = false;
 };
 
 struct HEMCoarseningContext {
-  ChunksContext chunks;
+  ChunksContext chunks{};
 
-  bool ignore_weight_limit;
+  bool ignore_weight_limit = false;
 };
 
 struct ColoredLabelPropagationRefinementContext {
-  int num_iterations;
-  int num_move_execution_iterations;
-  int num_probabilistic_move_attempts;
-  bool sort_by_rel_gain;
+  int num_iterations = 5;
+  int num_move_execution_iterations = 1;
+  int num_probabilistic_move_attempts = 2;
+  bool sort_by_rel_gain = true;
 
-  ChunksContext coloring_chunks;
+  ChunksContext coloring_chunks{};
 
-  double small_color_blacklist;
-  bool only_blacklist_input_level;
+  double small_color_blacklist = 0;
+  bool only_blacklist_input_level = false;
 
-  bool track_local_block_weights;
-  bool use_active_set;
+  bool track_local_block_weights = true;
+  bool use_active_set = false;
 
-  LabelPropagationMoveExecutionStrategy move_execution_strategy;
+  LabelPropagationMoveExecutionStrategy move_execution_strategy =
+      LabelPropagationMoveExecutionStrategy::BEST_MOVES;
 };
 
 struct LabelPropagationRefinementContext {
-  NodeID active_high_degree_threshold;
-  int num_iterations;
+  NodeID active_high_degree_threshold = 1'000'000;
+  int num_iterations = 5;
 
-  ChunksContext chunks;
+  ChunksContext chunks{};
 
-  int num_move_attempts;
-  bool ignore_probabilities;
+  int num_move_attempts = 2;
+  bool ignore_probabilities = true;
 };
 
 struct CoarseningContext {
   // Global clustering
-  ClusteringAlgorithm global_clustering_algorithm;
-  LabelPropagationCoarseningContext global_lp;
-  HEMCoarseningContext hem;
+  ClusteringAlgorithm global_clustering_algorithm = ClusteringAlgorithm::GLOBAL_LP;
+  LabelPropagationCoarseningContext global_lp{};
+  HEMCoarseningContext hem{};
 
   // Local clustering
-  LocalLabelPropagationCoarseningContext local_lp;
+  LocalLabelPropagationCoarseningContext local_lp{};
 
   // Cluster weight limit
-  NodeID contraction_limit;
-  shm::ClusterWeightLimit cluster_weight_limit;
-  double cluster_weight_multiplier;
+  NodeID contraction_limit = 2000;
+  shm::ClusterWeightLimit cluster_weight_limit = shm::ClusterWeightLimit::EPSILON_BLOCK_WEIGHT;
+  double cluster_weight_multiplier = 1.0;
 
   // Graph contraction
-  double max_cnode_imbalance;
-  bool migrate_cnode_prefix;
-  bool force_perfect_cnode_balance;
+  double max_cnode_imbalance = 1.1;
+  bool migrate_cnode_prefix = true;
+  bool force_perfect_cnode_balance = false;
 };
 
 struct InitialPartitioningContext {
-  InitialPartitioningAlgorithm algorithm;
-  shm::Context kaminpar;
+  InitialPartitioningAlgorithm algorithm = InitialPartitioningAlgorithm::KAMINPAR;
+  shm::Context kaminpar = shm::create_default_context();
 };
 
 struct NodeBalancerContext {
-  int max_num_rounds;
+  int max_num_rounds = std::numeric_limits<int>::max();
 
-  bool enable_sequential_balancing;
-  NodeID seq_num_nodes_per_block;
+  bool enable_sequential_balancing = true;
+  NodeID seq_num_nodes_per_block = 5;
 
-  bool enable_parallel_balancing;
-  double par_threshold;
-  int par_num_dicing_attempts;
-  bool par_accept_imbalanced_moves;
-  bool par_enable_positive_gain_buckets;
-  double par_gain_bucket_base;
-  bool par_partial_buckets;
-  bool par_update_pq_gains;
-  int par_high_degree_update_interval;
+  bool enable_parallel_balancing = true;
+  double par_threshold = 0.1;
+  int par_num_dicing_attempts = 0;
+  bool par_accept_imbalanced_moves = true;
+  bool par_enable_positive_gain_buckets = true;
+  double par_gain_bucket_base = 1.1;
+  bool par_partial_buckets = true;
+  bool par_update_pq_gains = false;
+  int par_high_degree_update_interval = std::numeric_limits<int>::max();
 
-  EdgeID par_high_degree_insertion_threshold;
-  EdgeID par_high_degree_update_thresold;
+  EdgeID par_high_degree_insertion_threshold = std::numeric_limits<EdgeID>::max();
+  EdgeID par_high_degree_update_thresold = std::numeric_limits<EdgeID>::max();
 };
 
 struct ClusterBalancerContext {
-  int max_num_rounds;
+  int max_num_rounds = std::numeric_limits<int>::max();
 
-  bool enable_sequential_balancing;
-  NodeID seq_num_nodes_per_block;
+  bool enable_sequential_balancing = true;
+  NodeID seq_num_nodes_per_block = 5;
 
-  bool enable_parallel_balancing;
-  double parallel_threshold;
-  int par_num_dicing_attempts;
-  bool par_accept_imbalanced;
+  bool enable_parallel_balancing = true;
+  double parallel_threshold = 0.1;
+  int par_num_dicing_attempts = 0;
+  bool par_accept_imbalanced = true;
 
-  bool par_use_positive_gain_buckets;
-  double par_gain_bucket_factor;
+  bool par_use_positive_gain_buckets = true;
+  double par_gain_bucket_factor = 1.1;
 
-  double par_initial_rebalance_fraction;
-  double par_rebalance_fraction_increase;
+  double par_initial_rebalance_fraction = 1.0;
+  double par_rebalance_fraction_increase = 0.01;
 
-  ClusterSizeStrategy cluster_size_strategy;
-  double cluster_size_multiplier;
+  ClusterSizeStrategy cluster_size_strategy = ClusterSizeStrategy::ONE;
+  double cluster_size_multiplier = 1.0;
 
-  ClusterStrategy cluster_strategy;
-  int cluster_rebuild_interval;
+  ClusterStrategy cluster_strategy = ClusterStrategy::SINGLETONS;
+  int cluster_rebuild_interval = 0;
 
-  bool switch_to_sequential_after_stallmate;
-  bool switch_to_singleton_after_stallmate;
+  bool switch_to_sequential_after_stallmate = true;
+  bool switch_to_singleton_after_stallmate = true;
 };
 
 struct JetRefinementContext {
-  int num_coarse_rounds;
-  int num_fine_rounds;
+  int num_coarse_rounds = 1;
+  int num_fine_rounds = 1;
 
-  int num_iterations;
-  int num_fruitless_iterations;
-  double fruitless_threshold;
+  int num_iterations = 0;
+  int num_fruitless_iterations = 12;
+  double fruitless_threshold = 0.999;
 
-  bool dynamic_negative_gain_factor;
+  bool dynamic_negative_gain_factor = false;
 
-  double coarse_negative_gain_factor;
-  double fine_negative_gain_factor;
+  double coarse_negative_gain_factor = 0.75;
+  double fine_negative_gain_factor = 0.25;
 
-  double initial_negative_gain_factor;
-  double final_negative_gain_factor;
+  double initial_negative_gain_factor = 0.75;
+  double final_negative_gain_factor = 0.25;
 
-  RefinementAlgorithm balancing_algorithm;
+  RefinementAlgorithm balancing_algorithm = RefinementAlgorithm::HYBRID_NODE_BALANCER;
 
-  GainCacheStrategy gain_cache_strategy;
+  GainCacheStrategy gain_cache_strategy = GainCacheStrategy::ON_THE_FLY;
 };
 
 struct RefinementContext {
@@ -449,14 +450,14 @@ private:
 };
 
 struct PartitioningContext {
-  PartitioningMode mode;
+  PartitioningMode mode = PartitioningMode::DEEP;
 
-  BlockID initial_k;
-  BlockID extension_k;
+  BlockID initial_k = 2;
+  BlockID extension_k = 0;
 
-  bool avoid_toplevel_bipartitioning;
-  bool enable_pe_splitting;
-  bool simulate_singlethread;
+  bool avoid_toplevel_bipartitioning = false;
+  bool enable_pe_splitting = true;
+  bool simulate_singlethread = true;
 };
 
 struct DebugContext {

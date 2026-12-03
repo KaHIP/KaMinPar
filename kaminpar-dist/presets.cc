@@ -47,16 +47,7 @@ std::unordered_set<std::string> get_preset_names() {
 Context create_default_context() {
   return {
       .rearrange_by = GraphOrdering::DEGREE_BUCKETS,
-      .partitioning =
-          {
-
-              .mode = PartitioningMode::DEEP,
-              .initial_k = 2,
-              .extension_k = 0,
-              .avoid_toplevel_bipartitioning = false,
-              .enable_pe_splitting = true,
-              .simulate_singlethread = true,
-          },
+      .partitioning = {},
       .partition = {},
       .parallel =
           {
@@ -67,59 +58,8 @@ Context create_default_context() {
           {
               .enabled = false,
           },
-      .coarsening =
-          {
-              .global_clustering_algorithm = ClusteringAlgorithm::GLOBAL_LP,
-              .global_lp =
-                  {
-                      .num_iterations = 3,
-                      .passive_high_degree_threshold = 1'000'000,
-                      .active_high_degree_threshold = 1'000'000,
-                      .max_num_neighbors = kInvalidNodeID,
-                      .merge_singleton_clusters = true,
-                      .chunks =
-                          {
-                              .total_num_chunks = 128,
-                              .fixed_num_chunks = 0,
-                              .min_num_chunks = 8,
-                              .scale_chunks_with_threads = false,
-                          },
-                      .sync_cluster_weights = true,
-                      .enforce_cluster_weights = true,
-                      .prevent_cyclic_moves = false,
-                      .active_set_strategy = ActiveSetStrategy::NONE,
-                  },
-              .hem =
-                  {
-                      .chunks =
-                          {
-                              .total_num_chunks = 128,
-                              .fixed_num_chunks = 0,
-                              .min_num_chunks = 8,
-                              .scale_chunks_with_threads = false,
-                          },
-                      .ignore_weight_limit = false,
-                  },
-              .local_lp =
-                  {
-                      .num_iterations = 5,
-                      .active_high_degree_threshold = 1'000'000,
-                      .max_num_neighbors = kInvalidNodeID,
-                      .ignore_ghost_nodes = true,
-                      .keep_ghost_clusters = false,
-                  },
-              .contraction_limit = 2000,
-              .cluster_weight_limit = shm::ClusterWeightLimit::EPSILON_BLOCK_WEIGHT,
-              .cluster_weight_multiplier = 1.0,
-              .max_cnode_imbalance = 1.1,
-              .migrate_cnode_prefix = true,
-              .force_perfect_cnode_balance = false,
-          },
-      .initial_partitioning =
-          {
-              .algorithm = InitialPartitioningAlgorithm::KAMINPAR,
-              .kaminpar = shm::create_default_context(),
-          },
+      .coarsening = {},
+      .initial_partitioning = {},
       .refinement =
           {
               .algorithms =
@@ -127,91 +67,6 @@ Context create_default_context() {
                    RefinementAlgorithm::BATCHED_LP_REFINER,
                    RefinementAlgorithm::HYBRID_NODE_BALANCER},
               .refine_coarsest_level = false,
-              .lp =
-                  {
-                      .active_high_degree_threshold = 1'000'000,
-                      .num_iterations = 5,
-                      .chunks =
-                          {
-                              .total_num_chunks = 128,
-                              .fixed_num_chunks = 0,
-                              .min_num_chunks = 8,
-                              .scale_chunks_with_threads = false,
-                          },
-                      .num_move_attempts = 2,
-                      .ignore_probabilities = true,
-                  },
-              .colored_lp =
-                  {
-                      .num_iterations = 5,
-                      .num_move_execution_iterations = 1,
-                      .num_probabilistic_move_attempts = 2,
-                      .sort_by_rel_gain = true,
-                      .coloring_chunks =
-                          {
-                              .total_num_chunks = 128,
-                              .fixed_num_chunks = 0,
-                              .min_num_chunks = 8,
-                              .scale_chunks_with_threads = false,
-                          },
-                      .small_color_blacklist = 0,
-                      .only_blacklist_input_level = false,
-                      .track_local_block_weights = true,
-                      .use_active_set = false,
-                      .move_execution_strategy = LabelPropagationMoveExecutionStrategy::BEST_MOVES,
-                  },
-              .node_balancer =
-                  {
-                      .max_num_rounds = std::numeric_limits<int>::max(),
-                      .enable_sequential_balancing = true,
-                      .seq_num_nodes_per_block = 5,
-                      .enable_parallel_balancing = true,
-                      .par_threshold = 0.1,
-                      .par_num_dicing_attempts = 0,
-                      .par_accept_imbalanced_moves = true,
-                      .par_enable_positive_gain_buckets = true,
-                      .par_gain_bucket_base = 1.1,
-                      .par_partial_buckets = true,
-                      .par_update_pq_gains = false,
-                      .par_high_degree_update_interval = std::numeric_limits<int>::max(),
-                      .par_high_degree_insertion_threshold = std::numeric_limits<EdgeID>::max(),
-                      .par_high_degree_update_thresold = std::numeric_limits<EdgeID>::max(),
-                  },
-              .cluster_balancer =
-                  {
-                      .max_num_rounds = std::numeric_limits<int>::max(),
-                      .enable_sequential_balancing = true,
-                      .seq_num_nodes_per_block = 5,
-                      .enable_parallel_balancing = true,
-                      .parallel_threshold = 0.1,
-                      .par_num_dicing_attempts = 0,
-                      .par_accept_imbalanced = true,
-                      .par_use_positive_gain_buckets = true,
-                      .par_gain_bucket_factor = 1.1,
-                      .par_initial_rebalance_fraction = 1.0,
-                      .par_rebalance_fraction_increase = 0.01,
-                      .cluster_size_strategy = ClusterSizeStrategy::ONE,
-                      .cluster_size_multiplier = 1.0,
-                      .cluster_strategy = ClusterStrategy::SINGLETONS,
-                      .cluster_rebuild_interval = 0,
-                      .switch_to_sequential_after_stallmate = true,
-                      .switch_to_singleton_after_stallmate = true,
-                  },
-              .jet =
-                  {
-                      .num_coarse_rounds = 1,
-                      .num_fine_rounds = 1,
-                      .num_iterations = 0,
-                      .num_fruitless_iterations = 12,
-                      .fruitless_threshold = 0.999,
-                      .dynamic_negative_gain_factor = false,
-                      .coarse_negative_gain_factor = 0.75,
-                      .fine_negative_gain_factor = 0.25,
-                      .initial_negative_gain_factor = 0.75,
-                      .final_negative_gain_factor = 0.25,
-                      .balancing_algorithm = RefinementAlgorithm::HYBRID_NODE_BALANCER,
-                      .gain_cache_strategy = GainCacheStrategy::ON_THE_FLY,
-                  },
           },
       .debug = {
           .graph_filename = "<NA>",
