@@ -13,6 +13,7 @@
 
 #include "kaminpar-shm/algorithms/iteration_order.h"
 #include "kaminpar-shm/algorithms/label_propagation/active_set.h"
+#include "kaminpar-shm/algorithms/label_propagation/balanced_node_processor.h"
 #include "kaminpar-shm/algorithms/label_propagation/balanced_selector.h"
 #include "kaminpar-shm/algorithms/label_propagation/clustering_selector.h"
 #include "kaminpar-shm/algorithms/label_propagation/neighborhood_ratings.h"
@@ -21,6 +22,7 @@
 #include "kaminpar-shm/algorithms/label_propagation/rating_map.h"
 #include "kaminpar-shm/algorithms/label_propagation/rating_map_pool.h"
 #include "kaminpar-shm/algorithms/label_propagation/uniform_tie_set.h"
+#include "kaminpar-shm/graphutils/compressed_graph_builder.h"
 
 #include "kaminpar-common/datastructures/fixed_size_sparse_map.h"
 
@@ -785,6 +787,40 @@ TEST(BalancedSelectorTest, SelectsAndCommitsTheStrongestFeasibleBlock) {
   EXPECT_EQ(selected, 1);
   EXPECT_TRUE(state.commit(graph.csr_graph(), 0, 0, selected, 1));
   EXPECT_EQ(p_graph.block(0), 1);
+}
+
+TEST(BalancedNodeProcessorTest, RatesAnUnweightedTieAndAHeavyExternalEdgeInBothGraphFormats) {
+  const auto check = [](const std::vector<EdgeWeight> &weights,
+                        const std::vector<BlockID> &blocks) {
+    Graph csr = make_graph({0, 4, 5, 6, 7, 8}, {1, 2, 3, 4, 0, 0, 0, 0}, {}, weights);
+    Graph compressed = compress(csr.csr_graph());
+    for (const Graph *graph : {&csr, &compressed}) {
+      SCOPED_TRACE(
+          ::testing::Message() << "compressed=" << (graph == &compressed)
+                               << ", weighted=" << !weights.empty()
+      );
+      auto p_graph = make_p_graph(*graph, 2, blocks);
+      auto ctx = create_default_context();
+      ctx.partition.setup(*graph, 2, 0.03);
+      lp::BalancedState state;
+      state.reset(p_graph, ctx.partition, {});
+      lp::RoundStatistics stats;
+      reified(*graph, [&](const auto &g) {
+        using Processor = lp::BalancedNodeProcessor<std::decay_t<decltype(g)>>;
+        typename Processor::RatingMaps maps;
+        maps.ensure_capacity(2);
+        Processor processor(g, state, maps, stats, 2);
+        auto local = processor.make_local_worker(Random::instance());
+        processor.visit(0, local);
+      });
+      EXPECT_EQ(p_graph.block(0), 1);
+    }
+  };
+
+  // Two internal and two external unit edges tie. Block 1 is lighter.
+  check({}, {0, 0, 0, 1, 1});
+  // Three internal unit edges precede a heavier edge to block 1.
+  check({1, 1, 1, 8, 1, 1, 1, 8}, {0, 0, 0, 0, 1});
 }
 
 } // namespace kaminpar::shm::testing
