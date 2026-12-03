@@ -27,6 +27,7 @@
 #include "kaminpar-dist/datastructures/distributed_graph.h"
 #include "kaminpar-dist/datastructures/ghost_node_mapper.h"
 #include "kaminpar-dist/factories.h"
+#include "kaminpar-dist/graphutils/csr_import.h"
 #include "kaminpar-dist/graphutils/rearrangement.h"
 #include "kaminpar-dist/graphutils/synchronization.h"
 #include "kaminpar-dist/heap_profiler.h"
@@ -328,10 +329,21 @@ void dKaMinPar::copy_graph(
     const std::span<const GlobalNodeWeight> vwgt,
     const std::span<const GlobalEdgeWeight> adjwgt
 ) {
+  set_graph(graph::import_csr(_comm, vtxdist, xadj, adjncy, vwgt, adjwgt));
+}
+
+DistributedGraph graph::import_csr(
+    const MPI_Comm comm,
+    const std::span<const GlobalNodeID> vtxdist,
+    const std::span<const GlobalEdgeID> xadj,
+    const std::span<const GlobalNodeID> adjncy,
+    const std::span<const GlobalNodeWeight> vwgt,
+    const std::span<const GlobalEdgeWeight> adjwgt
+) {
   SCOPED_TIMER("Import graph");
 
-  const PEID size = mpi::get_comm_size(_comm);
-  const PEID rank = mpi::get_comm_rank(_comm);
+  const PEID size = mpi::get_comm_size(comm);
+  const PEID rank = mpi::get_comm_rank(comm);
 
   if (vtxdist.size() < static_cast<std::size_t>(size) + 1) {
     throw std::invalid_argument("vtxdist too small");
@@ -339,7 +351,7 @@ void dKaMinPar::copy_graph(
 
   const NodeID n = static_cast<NodeID>(vtxdist[rank + 1] - vtxdist[rank]);
 
-  if (xadj.size() + 1 < static_cast<std::size_t>(n)) {
+  if (xadj.size() < static_cast<std::size_t>(n) + 1) {
     throw std::invalid_argument("xadj too small");
   }
 
@@ -367,7 +379,7 @@ void dKaMinPar::copy_graph(
       edge_distribution.data(),
       1,
       mpi::type::get<GlobalEdgeID>(),
-      _comm
+      comm
   );
   std::exclusive_scan(
       edge_distribution.begin(),
@@ -419,7 +431,7 @@ void dKaMinPar::copy_graph(
 
   auto [global_to_ghost, ghost_to_global, ghost_owner] = mapper.finalize();
 
-  set_graph({std::make_unique<DistributedCSRGraph>(
+  DistributedGraph graph{std::make_unique<DistributedCSRGraph>(
       std::move(node_distribution),
       std::move(edge_distribution),
       std::move(nodes),
@@ -430,15 +442,16 @@ void dKaMinPar::copy_graph(
       std::move(ghost_to_global),
       std::move(global_to_ghost),
       false,
-      _comm
-  )});
+      comm
+  )};
 
   // Fill in ghost node weights
   bool has_vwgt = !vwgt.empty();
-  MPI_Allreduce(MPI_IN_PLACE, &has_vwgt, 1, MPI_C_BOOL, MPI_LOR, _comm);
+  MPI_Allreduce(MPI_IN_PLACE, &has_vwgt, 1, MPI_C_BOOL, MPI_LOR, comm);
   if (has_vwgt) {
-    graph::synchronize_ghost_node_weights(*_graph_ptr);
+    graph::synchronize_ghost_node_weights(graph);
   }
+  return graph;
 }
 
 void dKaMinPar::set_graph(DistributedGraph graph) {
