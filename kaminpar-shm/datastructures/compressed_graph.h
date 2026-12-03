@@ -92,6 +92,10 @@ public:
   // Size of the graph
   //
 
+  [[nodiscard]] component::Storage storage() const final {
+    return component::Storage::COMPRESSED;
+  }
+
   [[nodiscard]] NodeID n() const final {
     return _compressed_neighborhoods.num_nodes();
   }
@@ -178,14 +182,15 @@ public:
     constexpr bool kDecodeEdgeWeights = std::is_invocable_v<Lambda, NodeID, EdgeWeight>;
     static_assert(kDontDecodeEdgeWeights || kDecodeEdgeWeights);
 
-    _compressed_neighborhoods
-        .adjacent_nodes(u, max_num_neighbors, [&](const NodeID v, const EdgeWeight w) {
+    _compressed_neighborhoods.adjacent_nodes(
+        u, max_num_neighbors, [&](const NodeID v, const EdgeWeight w) {
           if constexpr (kDecodeEdgeWeights) {
             return l(v, w);
           } else {
             return l(v);
           }
-        });
+        }
+    );
   }
 
   //

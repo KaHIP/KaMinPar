@@ -77,6 +77,10 @@ public:
   // Size of the graph
   //
 
+  [[nodiscard]] component::Storage storage() const final {
+    return component::Storage::CSR;
+  }
+
   [[nodiscard]] inline NodeID n() const final {
     return static_cast<NodeID>(_nodes.size() - 1);
   }

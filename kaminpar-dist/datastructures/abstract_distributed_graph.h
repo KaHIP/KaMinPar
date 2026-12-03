@@ -37,6 +37,8 @@ public:
 
   virtual ~AbstractDistributedGraph() = default;
 
+  [[nodiscard]] virtual component::Storage storage() const = 0;
+
   // Size of the graph
   [[nodiscard]] virtual GlobalNodeID global_n() const = 0;
   [[nodiscard]] virtual GlobalEdgeID global_m() const = 0;

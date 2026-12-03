@@ -571,6 +571,7 @@ include(GNUInstallDirs)
 
 set(KAMINPAR_PUBLIC_HEADERS
     include/ckaminpar.h
+    include/component_info.h
     include/kaminpar.h
     include/kaminpar_io.h)
 if(KAMINPAR_BUILD_DISTRIBUTED)

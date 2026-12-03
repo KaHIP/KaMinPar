@@ -32,6 +32,8 @@ public:
 
   virtual ~AbstractGraph() = default;
 
+  [[nodiscard]] virtual component::Storage storage() const = 0;
+
   // Size of the graph
   [[nodiscard]] virtual NodeID n() const = 0;
   [[nodiscard]] virtual EdgeID m() const = 0;

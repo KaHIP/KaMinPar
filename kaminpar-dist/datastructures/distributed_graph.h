@@ -61,6 +61,10 @@ public:
     return _underlying_graph->global_m();
   }
 
+  [[nodiscard]] component::Storage storage() const final {
+    return _underlying_graph->storage();
+  }
+
   [[nodiscard]] inline NodeID n() const final {
     return _underlying_graph->n();
   }

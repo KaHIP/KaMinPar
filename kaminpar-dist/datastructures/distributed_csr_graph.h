@@ -120,6 +120,10 @@ public:
     return _global_m;
   }
 
+  [[nodiscard]] component::Storage storage() const final {
+    return component::Storage::CSR;
+  }
+
   [[nodiscard]] inline NodeID n() const final {
     return _n;
   }

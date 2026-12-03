@@ -62,6 +62,10 @@ int Graph::level() const {
   return _level;
 }
 
+component::Storage Graph::storage() const {
+  return _underlying_graph->storage();
+}
+
 AbstractGraph *Graph::underlying_graph() {
   return _underlying_graph.get();
 }

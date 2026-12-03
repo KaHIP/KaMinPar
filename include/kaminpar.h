@@ -24,6 +24,8 @@
 
 #include <tbb/global_control.h>
 
+#include "component_info.h"
+
 #define KAMINPAR_VERSION_MAJOR 3
 #define KAMINPAR_VERSION_MINOR 7
 #define KAMINPAR_VERSION_PATCH 3
@@ -707,6 +709,7 @@ public:
   void set_level(int level);
   [[nodiscard]] int level() const;
 
+  [[nodiscard]] component::Storage storage() const;
   [[nodiscard]] AbstractGraph *underlying_graph();
   [[nodiscard]] const AbstractGraph *underlying_graph() const;
 
