@@ -10,9 +10,7 @@
  ******************************************************************************/
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_pool_bipartitioner.h"
 
-#include "kaminpar-shm/initial_partitioning/bipartitioning/initial_bfs_bipartitioner.h"
-#include "kaminpar-shm/initial_partitioning/bipartitioning/initial_ggg_bipartitioner.h"
-#include "kaminpar-shm/initial_partitioning/bipartitioning/initial_random_bipartitioner.h"
+#include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/metrics.h"
 
 #include "kaminpar-common/assert.h"
@@ -61,19 +59,22 @@ void InitialPoolBipartitioner::BipartitionerStatistics::reset() {
 InitialPoolBipartitioner::InitialPoolBipartitioner(const InitialPoolPartitionerContext &pool_ctx)
     : _pool_ctx(pool_ctx),
       _refiner(create_initial_refiner(pool_ctx.refinement)) {
-  if (pool_ctx.enable_bfs_bipartitioner) {
-    register_bipartitioner<AlternatingBfsBipartitioner>("bfs_alternating");
-    register_bipartitioner<LighterBlockBfsBipartitioner>("bfs_lighter_block");
-    register_bipartitioner<LongerQueueBfsBipartitioner>("bfs_longer_queue");
-    register_bipartitioner<ShorterQueueBfsBipartitioner>("bfs_shorter_queue");
-    register_bipartitioner<SequentialBfsBipartitioner>("bfs_sequential");
+  const auto entries = initial_bipartitioner_components();
+  for (const auto algorithm : selected_initial_bipartitioners(pool_ctx)) {
+    const auto &entry = component::lookup(entries, algorithm);
+    if (std::find(_bipartitioner_names.begin(), _bipartitioner_names.end(), entry.name) !=
+        _bipartitioner_names.end()) {
+      throw std::invalid_argument("Duplicate initial bipartitioner: " + std::string(entry.name));
+    }
+    _bipartitioners.push_back(entry.create(pool_ctx));
+    _bipartitioner_names.push_back(entry.name);
   }
-  if (pool_ctx.enable_ggg_bipartitioner) {
-    register_bipartitioner<InitialGGGBipartitioner>("greedy_graph_growing");
+  if (_bipartitioners.empty()) {
+    throw std::invalid_argument("The initial bipartitioner pool needs at least one algorithm");
   }
-  if (pool_ctx.enable_random_bipartitioner) {
-    register_bipartitioner<InitialRandomBipartitioner>("random");
-  }
+
+  _running_statistics.resize(_bipartitioners.size());
+  _statistics.per_bipartitioner.resize(_bipartitioners.size());
 }
 
 void InitialPoolBipartitioner::set_num_repetitions(const int num_repetitions) {

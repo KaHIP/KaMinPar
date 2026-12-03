@@ -9,6 +9,7 @@
 
 #include <algorithm>
 
+#include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/metrics.h"
 
@@ -358,10 +359,9 @@ void InitialFMRefiner<QueueSelectionPolicy, CutAcceptancePolicy, StoppingPolicy>
 
   std::iota(_chunks.begin(), _chunks.begin() + num_chunks, 0);
   std::transform(
-      _chunks.begin(),
-      _chunks.begin() + num_chunks,
-      _chunks.begin(),
-      [](const NodeID i) { return i * kChunkSize; }
+      _chunks.begin(), _chunks.begin() + num_chunks, _chunks.begin(), [](const NodeID i) {
+        return i * kChunkSize;
+      }
   );
   _rand.shuffle(_chunks.begin(), _chunks.begin() + num_chunks);
 
@@ -462,5 +462,23 @@ template class InitialFMRefiner<
     fm::MaxOverloadSelectionPolicy,
     fm::BalancedMinCutAcceptancePolicy,
     fm::AdaptiveStoppingPolicy>;
+
+constinit const InitialRefinerComponent initial_simple_fm_component{
+    InitialRefinementAlgorithm::TWOWAY_SIMPLE_FM,
+    "simple-fm",
+    {component::Storage::CSR, component::MinimumWeights::SUPPORTED, false},
+    [](const InitialRefinementContext &config) -> std::unique_ptr<InitialRefiner> {
+      return std::make_unique<InitialSimple2WayFM>(config.fm);
+    },
+};
+
+constinit const InitialRefinerComponent initial_adaptive_fm_component{
+    InitialRefinementAlgorithm::TWOWAY_ADAPTIVE_FM,
+    "adaptive-fm",
+    {component::Storage::CSR, component::MinimumWeights::SUPPORTED, false},
+    [](const InitialRefinementContext &config) -> std::unique_ptr<InitialRefiner> {
+      return std::make_unique<InitialAdaptive2WayFM>(config.fm);
+    },
+};
 
 } // namespace kaminpar::shm

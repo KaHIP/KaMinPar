@@ -15,7 +15,7 @@ namespace kaminpar::shm {
 
 class InitialRandomBipartitioner : public InitialFlatBipartitioner {
 public:
-  explicit InitialRandomBipartitioner(const InitialPoolPartitionerContext &pool_ctx);
+  InitialRandomBipartitioner() = default;
 
 protected:
   void fill_bipartition() final;

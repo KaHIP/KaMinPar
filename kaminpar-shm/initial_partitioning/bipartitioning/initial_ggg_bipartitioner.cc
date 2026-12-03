@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "kaminpar-shm/datastructures/csr_graph.h"
+#include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"
@@ -106,5 +107,15 @@ void InitialGGGBipartitioner::fill_bipartition() {
 
   return gain;
 }
+
+constinit const InitialBipartitionerComponent ggg_component{
+    InitialBipartitioningAlgorithm::GREEDY_GRAPH_GROWING,
+    "greedy_graph_growing",
+    {component::Storage::CSR, component::MinimumWeights::UNSUPPORTED, false},
+    &InitialPoolPartitionerContext::enable_ggg_bipartitioner,
+    [](const InitialPoolPartitionerContext &) -> std::unique_ptr<InitialFlatBipartitioner> {
+      return std::make_unique<InitialGGGBipartitioner>();
+    }
+};
 
 } // namespace kaminpar::shm

@@ -24,7 +24,7 @@ void InitialFlatBipartitioner::init(const CSRGraph &graph, const PartitionContex
 }
 
 PartitionedCSRGraph InitialFlatBipartitioner::bipartition(
-    StaticArray<BlockID> partition, StaticArray<BlockWeight> block_weights
+    StaticArray<BlockID> &&partition, StaticArray<BlockWeight> &&block_weights
 ) {
   if (_graph->n() == 0) {
     block_weights[0] = 0;
@@ -49,7 +49,15 @@ PartitionedCSRGraph InitialFlatBipartitioner::bipartition(
   _block_weights[0] = 0;
   _block_weights[1] = 0;
 
-  fill_bipartition();
+  try {
+    fill_bipartition();
+  } catch (...) {
+    // A worker can reject its input or return an invalid assignment. Restore
+    // ownership of the pool's workspace so that it can start another trial.
+    partition = std::move(_partition);
+    block_weights = std::move(_final_block_weights);
+    throw;
+  }
 
   _final_block_weights[0] = _block_weights[0];
   _final_block_weights[1] = _block_weights[1];

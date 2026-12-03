@@ -1,5 +1,7 @@
 #include "kaminpar-shm/initial_partitioning/refinement/initial_twoway_flow_refiner.h"
 
+#include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
+
 namespace kaminpar::shm {
 
 InitialTwowayFlowRefiner::InitialTwowayFlowRefiner(const TwowayFlowRefinementContext &f_ctx)
@@ -16,5 +18,14 @@ void InitialTwowayFlowRefiner::init(const CSRGraph &graph) {
 bool InitialTwowayFlowRefiner::refine(PartitionedCSRGraph &p_graph, const PartitionContext &p_ctx) {
   return _refiner.refine(p_graph, *_graph, p_ctx);
 }
+
+constinit const InitialRefinerComponent initial_twoway_flow_component{
+    InitialRefinementAlgorithm::TWOWAY_FLOW,
+    "twoway-flow",
+    {component::Storage::CSR, component::MinimumWeights::SUPPORTED, false},
+    [](const InitialRefinementContext &config) -> std::unique_ptr<InitialRefiner> {
+      return std::make_unique<InitialTwowayFlowRefiner>(config.twoway_flow);
+    },
+};
 
 } // namespace kaminpar::shm

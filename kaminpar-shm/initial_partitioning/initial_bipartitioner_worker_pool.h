@@ -43,7 +43,11 @@ class InitialBipartitionerWorkerPool {
   SET_DEBUG(false);
 
 public:
-  explicit InitialBipartitionerWorkerPool(const Context &ctx) : _ctx(ctx) {}
+  InitialBipartitionerWorkerPool(
+      const PartitionContext &partition, const InitialPartitioningContext &config
+  )
+      : _partition(partition),
+        _config(config) {}
 
   PartitionedGraph bipartition(
       const Graph *graph,
@@ -104,7 +108,7 @@ private:
       return initial_partitioner;
     }
 
-    return InitialMultilevelBipartitioner(_ctx);
+    return InitialMultilevelBipartitioner(_partition, _config);
   }
 
   void put(InitialMultilevelBipartitioner initial_partitioner) {
@@ -112,7 +116,8 @@ private:
     pool.push_back(std::move(initial_partitioner));
   }
 
-  const Context &_ctx;
+  const PartitionContext &_partition;
+  const InitialPartitioningContext &_config;
   tbb::enumerable_thread_specific<std::vector<InitialMultilevelBipartitioner>> _pool_ets;
 };
 

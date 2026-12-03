@@ -6,6 +6,7 @@
  * @date:   13.03.2023
  ******************************************************************************/
 #include "kaminpar-shm/context.h"
+#include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
 #include "kaminpar-shm/refinement/catalog.h"
 #include "kaminpar-shm/coarsening/components.h"
 
@@ -362,27 +363,11 @@ std::unordered_map<std::string, JetBalancingAlgorithm> get_jet_balancing_algorit
 }
 
 std::ostream &operator<<(std::ostream &out, InitialRefinementAlgorithm algorithm) {
-  switch (algorithm) {
-  case InitialRefinementAlgorithm::NOOP:
-    return out << "noop";
-  case InitialRefinementAlgorithm::TWOWAY_SIMPLE_FM:
-    return out << "simple-fm";
-  case InitialRefinementAlgorithm::TWOWAY_ADAPTIVE_FM:
-    return out << "adaptive-fm";
-  case InitialRefinementAlgorithm::TWOWAY_FLOW:
-    return out << "twoway-flow";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(initial_refiner_components(), algorithm);
 }
 
 std::unordered_map<std::string, InitialRefinementAlgorithm> get_initial_refinement_algorithms() {
-  return {
-      {"noop", InitialRefinementAlgorithm::NOOP},
-      {"simple-fm", InitialRefinementAlgorithm::TWOWAY_SIMPLE_FM},
-      {"adaptive-fm", InitialRefinementAlgorithm::TWOWAY_ADAPTIVE_FM},
-      {"twoway-flow", InitialRefinementAlgorithm::TWOWAY_FLOW},
-  };
+  return component::names(initial_refiner_components());
 }
 
 std::ostream &operator<<(std::ostream &out, const PartitioningMode mode) {

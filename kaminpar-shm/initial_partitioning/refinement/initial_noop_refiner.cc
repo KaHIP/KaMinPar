@@ -9,6 +9,7 @@
 
 #include "kaminpar-shm/datastructures/csr_graph.h"
 #include "kaminpar-shm/datastructures/partitioned_graph.h"
+#include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
 #include "kaminpar-shm/kaminpar.h"
 
 namespace kaminpar::shm {
@@ -18,5 +19,14 @@ void InitialNoopRefiner::init(const CSRGraph &) {}
 bool InitialNoopRefiner::refine(PartitionedCSRGraph &, const PartitionContext &) {
   return false;
 }
+
+constinit const InitialRefinerComponent initial_noop_component{
+    InitialRefinementAlgorithm::NOOP,
+    "noop",
+    {component::Storage::CSR, component::MinimumWeights::SUPPORTED, true},
+    [](const InitialRefinementContext &) -> std::unique_ptr<InitialRefiner> {
+      return std::make_unique<InitialNoopRefiner>();
+    },
+};
 
 } // namespace kaminpar::shm

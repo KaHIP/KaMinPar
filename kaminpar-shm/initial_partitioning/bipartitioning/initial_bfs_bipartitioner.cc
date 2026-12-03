@@ -8,6 +8,7 @@
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_bfs_bipartitioner.h"
 
 #include "kaminpar-shm/datastructures/csr_graph.h"
+#include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/initial_partitioning/util/seed_node_utils.h"
 #include "kaminpar-shm/kaminpar.h"
 
@@ -22,24 +23,36 @@ namespace bfs {
 
 /*! Always selects the inactive block, i.e., switches blocks after each step. */
 struct alternating {
-  BlockID
-  operator()(const BlockID active_block, const std::array<BlockWeight, 2> &, const PartitionContext &, const Queues &) {
+  BlockID operator()(
+      const BlockID active_block,
+      const std::array<BlockWeight, 2> &,
+      const PartitionContext &,
+      const Queues &
+  ) {
     return 1 - active_block;
   }
 };
 
 /*! Always selects the block with the smaller weight. */
 struct lighter {
-  BlockID
-  operator()(const BlockID, const std::array<BlockWeight, 2> &block_weights, const PartitionContext &, const Queues &) {
+  BlockID operator()(
+      const BlockID,
+      const std::array<BlockWeight, 2> &block_weights,
+      const PartitionContext &,
+      const Queues &
+  ) {
     return (block_weights[0] < block_weights[1]) ? 0 : 1;
   }
 };
 
 /*! Selects the first block until it has more than half weight. */
 struct sequential {
-  BlockID
-  operator()(const BlockID, const std::array<BlockWeight, 2> &block_weights, const PartitionContext &context, const Queues &) {
+  BlockID operator()(
+      const BlockID,
+      const std::array<BlockWeight, 2> &block_weights,
+      const PartitionContext &context,
+      const Queues &
+  ) {
     return (block_weights[0] < context.perfectly_balanced_block_weight(0)) ? 0 : 1;
   }
 };
@@ -72,10 +85,9 @@ struct shorter_queue {
 
 template <typename BlockSelectionStrategy>
 InitialBFSBipartitioner<BlockSelectionStrategy>::InitialBFSBipartitioner(
-    const InitialPoolPartitionerContext &pool_ctx
+    const int num_seed_iterations
 )
-    : InitialFlatBipartitioner(pool_ctx),
-      _num_seed_iterations(pool_ctx.num_seed_iterations) {}
+    : _num_seed_iterations(num_seed_iterations) {}
 
 template <typename BlockSelectionStrategy>
 void InitialBFSBipartitioner<BlockSelectionStrategy>::init(
@@ -174,5 +186,44 @@ template class InitialBFSBipartitioner<bfs::lighter>;
 template class InitialBFSBipartitioner<bfs::sequential>;
 template class InitialBFSBipartitioner<bfs::longer_queue>;
 template class InitialBFSBipartitioner<bfs::shorter_queue>;
+
+namespace {
+
+template <typename BFS>
+constexpr InitialBipartitionerComponent
+bfs_component(InitialBipartitioningAlgorithm id, std::string_view name) {
+  return {
+      id,
+      name,
+      {component::Storage::CSR, component::MinimumWeights::UNSUPPORTED, false},
+      &InitialPoolPartitionerContext::enable_bfs_bipartitioner,
+      [](const InitialPoolPartitionerContext &config) -> std::unique_ptr<InitialFlatBipartitioner> {
+        return std::make_unique<BFS>(config.num_seed_iterations);
+      }
+  };
+}
+
+} // namespace
+
+constinit const InitialBipartitionerComponent bfs_alternating_component =
+    bfs_component<AlternatingBfsBipartitioner>(
+        InitialBipartitioningAlgorithm::BFS_ALTERNATING, "bfs_alternating"
+    );
+constinit const InitialBipartitionerComponent bfs_lighter_block_component =
+    bfs_component<LighterBlockBfsBipartitioner>(
+        InitialBipartitioningAlgorithm::BFS_LIGHTER_BLOCK, "bfs_lighter_block"
+    );
+constinit const InitialBipartitionerComponent bfs_longer_queue_component =
+    bfs_component<LongerQueueBfsBipartitioner>(
+        InitialBipartitioningAlgorithm::BFS_LONGER_QUEUE, "bfs_longer_queue"
+    );
+constinit const InitialBipartitionerComponent bfs_shorter_queue_component =
+    bfs_component<ShorterQueueBfsBipartitioner>(
+        InitialBipartitioningAlgorithm::BFS_SHORTER_QUEUE, "bfs_shorter_queue"
+    );
+constinit const InitialBipartitionerComponent bfs_sequential_component =
+    bfs_component<SequentialBfsBipartitioner>(
+        InitialBipartitioningAlgorithm::BFS_SEQUENTIAL, "bfs_sequential"
+    );
 
 } // namespace kaminpar::shm

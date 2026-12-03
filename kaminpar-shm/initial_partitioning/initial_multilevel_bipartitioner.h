@@ -57,7 +57,9 @@ struct InitialPartitionerTimings {
 
 class InitialMultilevelBipartitioner {
 public:
-  explicit InitialMultilevelBipartitioner(const Context &ctx);
+  InitialMultilevelBipartitioner(
+      const PartitionContext &partition, const InitialPartitioningContext &config
+  );
 
   /**
    * Initializes the bipartitioner for bipartitioning a block-induced subgraph.
@@ -96,7 +98,7 @@ private:
   const CSRGraph *_graph;
   PartitionContext _p_ctx;
 
-  const Context &_ctx;
+  const PartitionContext &_input_partition;
   const InitialPartitioningContext &_i_ctx;
 
   std::unique_ptr<InitialCoarsener> _coarsener;

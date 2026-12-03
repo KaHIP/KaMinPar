@@ -59,18 +59,6 @@ public:
 
   void init(const CSRGraph &graph, const PartitionContext &p_ctx);
 
-  template <typename BipartitionerType> void register_bipartitioner(const std::string_view name) {
-    KASSERT(
-        std::find(_bipartitioner_names.begin(), _bipartitioner_names.end(), name) ==
-        _bipartitioner_names.end()
-    );
-
-    _bipartitioners.push_back(std::make_unique<BipartitionerType>(_pool_ctx));
-    _bipartitioner_names.push_back(name);
-    _running_statistics.emplace_back();
-    _statistics.per_bipartitioner.emplace_back();
-  }
-
   void reset();
 
   PartitionedCSRGraph bipartition();

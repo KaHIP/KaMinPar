@@ -7,13 +7,10 @@
  ******************************************************************************/
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_random_bipartitioner.h"
 
+#include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/kaminpar.h"
 
 namespace kaminpar::shm {
-
-InitialRandomBipartitioner::InitialRandomBipartitioner(const InitialPoolPartitionerContext &pool_ctx
-)
-    : InitialFlatBipartitioner(pool_ctx) {}
 
 void InitialRandomBipartitioner::fill_bipartition() {
   for (const NodeID u : _graph->nodes()) {
@@ -27,5 +24,15 @@ void InitialRandomBipartitioner::fill_bipartition() {
     }
   }
 }
+
+constinit const InitialBipartitionerComponent random_component{
+    InitialBipartitioningAlgorithm::RANDOM,
+    "random",
+    {component::Storage::CSR, component::MinimumWeights::UNSUPPORTED, false},
+    &InitialPoolPartitionerContext::enable_random_bipartitioner,
+    [](const InitialPoolPartitionerContext &) -> std::unique_ptr<InitialFlatBipartitioner> {
+      return std::make_unique<InitialRandomBipartitioner>();
+    }
+};
 
 } // namespace kaminpar::shm

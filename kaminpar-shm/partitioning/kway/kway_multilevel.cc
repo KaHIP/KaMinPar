@@ -36,7 +36,7 @@ KWayMultilevelPartitioner::KWayMultilevelPartitioner(
       _current_p_ctx(input_ctx.partition),
       _coarsener(factory::create_coarsener(input_ctx)),
       _refiner(factory::create_refiner(input_ctx)),
-      _bipartitioner_pool(_input_ctx) {
+      _bipartitioner_pool(_input_ctx.partition, _input_ctx.initial_partitioning) {
   _coarsener->initialize(&_input_graph);
 }
 

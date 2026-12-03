@@ -25,7 +25,7 @@ SET_DEBUG(false);
 RBMultilevelPartitioner::RBMultilevelPartitioner(const Graph &graph, const Context &ctx)
     : _input_graph(graph),
       _input_ctx(ctx),
-      _bipartitioner_pool(_input_ctx) {
+      _bipartitioner_pool(_input_ctx.partition, _input_ctx.initial_partitioning) {
   if (!math::is_power_of_2(_input_ctx.partition.k)) {
     throw std::invalid_argument("k must be a power of two");
   }
@@ -48,7 +48,7 @@ PartitionedGraph RBMultilevelPartitioner::partition() {
             p_graph.graph().n(), _input_ctx.partition.k, p_graph.graph().m()
         );
         partitioning::TemporarySubgraphMemoryEts _tmp_extraction_mem_pool_ets;
-        InitialBipartitionerWorkerPool _bipartitioner_pool(_input_ctx);
+        InitialBipartitionerWorkerPool _bipartitioner_pool(_input_ctx.partition, _input_ctx.initial_partitioning);
 
         partitioning::extend_partition(
             p_graph,
@@ -125,7 +125,7 @@ PartitionedGraph RBMultilevelPartitioner::bipartition(
 ) {
   // set k to 2 for max cluster weight computation
   PartitionContext p_ctx =
-      partitioning::create_twoway_context(_input_ctx, current_block, current_k, graph);
+      partitioning::create_twoway_context(_input_ctx.partition, _input_ctx.initial_partitioning.use_adaptive_epsilon, current_block, current_k, graph);
 
   auto coarsener = factory::create_coarsener(_input_ctx, p_ctx);
   coarsener->initialize(&graph);

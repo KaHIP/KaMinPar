@@ -42,9 +42,11 @@ SET_DEBUG(false);
 
 }
 
-InitialMultilevelBipartitioner::InitialMultilevelBipartitioner(const Context &ctx)
-    : _ctx(ctx),
-      _i_ctx(ctx.initial_partitioning),
+InitialMultilevelBipartitioner::InitialMultilevelBipartitioner(
+    const PartitionContext &partition, const InitialPartitioningContext &config
+)
+    : _input_partition(partition),
+      _i_ctx(config),
       _coarsener(std::make_unique<InitialCoarsener>(_i_ctx.coarsening)),
       _bipartitioner(std::make_unique<InitialPoolBipartitioner>(_i_ctx.pool)),
       _refiner(create_initial_refiner(_i_ctx.refinement)) {}
@@ -59,15 +61,17 @@ void InitialMultilevelBipartitioner::initialize(
 ) {
   KASSERT(graph.n() > 0u);
   _graph = &graph;
-  _p_ctx = partitioning::create_twoway_context(_ctx, current_block, current_k, abstract_graph);
+  _p_ctx = partitioning::create_twoway_context(
+      _input_partition, _i_ctx.use_adaptive_epsilon, current_block, current_k, abstract_graph
+  );
 
   _coarsener->init(graph);
   _refiner->init(graph);
 
   const BlockID num_sub_blocks =
-      partitioning::compute_final_k(current_block, current_k, _ctx.partition.k);
+      partitioning::compute_final_k(current_block, current_k, _input_partition.k);
   const int num_bipartition_repetitions = std::ceil(
-      _i_ctx.pool.repetition_multiplier * num_sub_blocks / math::ceil_log2(_ctx.partition.k)
+      _i_ctx.pool.repetition_multiplier * num_sub_blocks / math::ceil_log2(_input_partition.k)
   );
   _bipartitioner->set_num_repetitions(num_bipartition_repetitions);
 

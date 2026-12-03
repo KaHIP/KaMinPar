@@ -404,6 +404,16 @@ struct InitialRefinementContext {
   }();
 };
 
+enum class InitialBipartitioningAlgorithm {
+  BFS_ALTERNATING,
+  BFS_LIGHTER_BLOCK,
+  BFS_LONGER_QUEUE,
+  BFS_SHORTER_QUEUE,
+  BFS_SEQUENTIAL,
+  GREEDY_GRAPH_GROWING,
+  RANDOM,
+};
+
 struct InitialPoolPartitionerContext {
   InitialRefinementContext refinement;
 
@@ -419,6 +429,9 @@ struct InitialPoolPartitionerContext {
   bool enable_bfs_bipartitioner = true;
   bool enable_ggg_bipartitioner = true;
   bool enable_random_bipartitioner = true;
+
+  // Empty selects the default portfolio using the three family switches above.
+  std::vector<InitialBipartitioningAlgorithm> algorithms;
 };
 
 struct InitialPartitioningContext {

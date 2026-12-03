@@ -31,13 +31,13 @@ public:
   virtual void init(const CSRGraph &graph, const PartitionContext &p_ctx);
 
   PartitionedCSRGraph
-  bipartition(StaticArray<BlockID> partition, StaticArray<BlockWeight> block_weights);
+  bipartition(StaticArray<BlockID> &&partition, StaticArray<BlockWeight> &&block_weights);
 
 protected:
   static constexpr BlockID V1 = 0;
   static constexpr BlockID V2 = 1;
 
-  InitialFlatBipartitioner(const InitialPoolPartitionerContext &pool_ctx) : _pool_ctx(pool_ctx) {}
+  InitialFlatBipartitioner() = default;
 
   virtual void fill_bipartition() = 0;
 
@@ -75,7 +75,6 @@ protected:
 
   const CSRGraph *_graph;
   const PartitionContext *_p_ctx;
-  const InitialPoolPartitionerContext &_pool_ctx;
 
   std::array<BlockWeight, 2> _block_weights;
 

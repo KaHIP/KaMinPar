@@ -9,9 +9,8 @@
 
 #include <utility>
 
-#include "kaminpar-shm/initial_partitioning/refinement/initial_fm_refiner.h"
+#include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
 #include "kaminpar-shm/initial_partitioning/refinement/initial_noop_refiner.h"
-#include "kaminpar-shm/initial_partitioning/refinement/initial_twoway_flow_refiner.h"
 
 namespace kaminpar::shm {
 
@@ -45,21 +44,7 @@ namespace {
 std::unique_ptr<InitialRefiner> create_initial_refiner(
     const InitialRefinementContext &r_ctx, const InitialRefinementAlgorithm algorithm
 ) {
-  switch (algorithm) {
-  case InitialRefinementAlgorithm::NOOP:
-    return std::make_unique<InitialNoopRefiner>();
-
-  case InitialRefinementAlgorithm::TWOWAY_SIMPLE_FM:
-    return std::make_unique<InitialSimple2WayFM>(r_ctx.fm);
-
-  case InitialRefinementAlgorithm::TWOWAY_ADAPTIVE_FM:
-    return std::make_unique<InitialAdaptive2WayFM>(r_ctx.fm);
-
-  case InitialRefinementAlgorithm::TWOWAY_FLOW:
-    return std::make_unique<InitialTwowayFlowRefiner>(r_ctx.twoway_flow);
-  }
-
-  __builtin_unreachable();
+  return component::lookup(initial_refiner_components(), algorithm).create(r_ctx);
 }
 
 } // namespace
