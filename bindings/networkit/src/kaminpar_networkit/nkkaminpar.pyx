@@ -7,7 +7,7 @@ from libc.stdint cimport uint64_t, int32_t
 import networkit
 
 
-cdef extern from "kaminpar-shm/kaminpar.h":
+cdef extern from "kaminpar.h":
     cdef cppclass _KaMinPar "kaminpar::KaMinPar":
         pass
 

@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <vector>
 
-#include <kaminpar-shm/kaminpar.h>
+#include <kaminpar.h>
 
 #include <networkit/graph/Graph.hpp>
 

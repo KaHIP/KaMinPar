@@ -1,4 +1,4 @@
-#include <kaminpar-shm/ckaminpar.h>
+#include <ckaminpar.h>
 #include <stdio.h>
 #include <stdlib.h>
 

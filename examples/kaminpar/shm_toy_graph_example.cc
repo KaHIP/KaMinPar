@@ -1,7 +1,7 @@
 #include <iostream>
 #include <vector>
 
-#include <kaminpar-shm/kaminpar.h>
+#include <kaminpar.h>
 
 using namespace kaminpar;
 using namespace kaminpar::shm;

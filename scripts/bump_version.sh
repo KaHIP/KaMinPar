@@ -25,13 +25,13 @@ else
     SED_INPLACE=(-i '')
 fi
 
-sed "${SED_INPLACE[@]}" "s/#define KAMINPAR_VERSION_MAJOR $from_major/#define KAMINPAR_VERSION_MAJOR $to_major/g" include/kaminpar-shm/kaminpar.h
-sed "${SED_INPLACE[@]}" "s/#define KAMINPAR_VERSION_MINOR $from_minor/#define KAMINPAR_VERSION_MINOR $to_minor/g" include/kaminpar-shm/kaminpar.h
-sed "${SED_INPLACE[@]}" "s/#define KAMINPAR_VERSION_PATCH $from_patch/#define KAMINPAR_VERSION_PATCH $to_patch/g" include/kaminpar-shm/kaminpar.h
+sed "${SED_INPLACE[@]}" "s/#define KAMINPAR_VERSION_MAJOR $from_major/#define KAMINPAR_VERSION_MAJOR $to_major/g" include/kaminpar.h
+sed "${SED_INPLACE[@]}" "s/#define KAMINPAR_VERSION_MINOR $from_minor/#define KAMINPAR_VERSION_MINOR $to_minor/g" include/kaminpar.h
+sed "${SED_INPLACE[@]}" "s/#define KAMINPAR_VERSION_PATCH $from_patch/#define KAMINPAR_VERSION_PATCH $to_patch/g" include/kaminpar.h
 
-sed "${SED_INPLACE[@]}" "s/#define CKAMINPAR_VERSION_MAJOR $from_major/#define CKAMINPAR_VERSION_MAJOR $to_major/g" include/kaminpar-shm/ckaminpar.h
-sed "${SED_INPLACE[@]}" "s/#define CKAMINPAR_VERSION_MINOR $from_minor/#define CKAMINPAR_VERSION_MINOR $to_minor/g" include/kaminpar-shm/ckaminpar.h
-sed "${SED_INPLACE[@]}" "s/#define CKAMINPAR_VERSION_PATCH $from_patch/#define CKAMINPAR_VERSION_PATCH $to_patch/g" include/kaminpar-shm/ckaminpar.h
+sed "${SED_INPLACE[@]}" "s/#define CKAMINPAR_VERSION_MAJOR $from_major/#define CKAMINPAR_VERSION_MAJOR $to_major/g" include/ckaminpar.h
+sed "${SED_INPLACE[@]}" "s/#define CKAMINPAR_VERSION_MINOR $from_minor/#define CKAMINPAR_VERSION_MINOR $to_minor/g" include/ckaminpar.h
+sed "${SED_INPLACE[@]}" "s/#define CKAMINPAR_VERSION_PATCH $from_patch/#define CKAMINPAR_VERSION_PATCH $to_patch/g" include/ckaminpar.h
 
 sed "${SED_INPLACE[@]}" "s/VERSION $from/VERSION $to/g" CMakeLists.txt
 sed "${SED_INPLACE[@]}" "s/version = \"$from\"/version = \"$to\"/g" flake.nix

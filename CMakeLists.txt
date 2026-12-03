@@ -569,13 +569,16 @@ endif()
 include(CMakePackageConfigHelpers)
 include(GNUInstallDirs)
 
-set(KAMINPAR_INSTALL_INCLUDE_DIRS include/kaminpar-io/ include/kaminpar-shm/)
+set(KAMINPAR_PUBLIC_HEADERS
+    include/ckaminpar.h
+    include/kaminpar.h
+    include/kaminpar_io.h)
 if(KAMINPAR_BUILD_DISTRIBUTED)
-  list(APPEND KAMINPAR_INSTALL_INCLUDE_DIRS include/kaminpar-dist/)
+  list(APPEND KAMINPAR_PUBLIC_HEADERS include/dkaminpar.h)
 endif()
 
 install(
-    DIRECTORY ${KAMINPAR_INSTALL_INCLUDE_DIRS}
+    FILES ${KAMINPAR_PUBLIC_HEADERS}
     DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
     COMPONENT KaMinPar_Development
 )

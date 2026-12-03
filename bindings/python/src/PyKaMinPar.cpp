@@ -14,9 +14,9 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
-#include <kaminpar-io/kaminpar_io.h>
+#include <kaminpar_io.h>
 #include <kaminpar-shm/datastructures/graph.h>
-#include <kaminpar-shm/kaminpar.h>
+#include <kaminpar.h>
 
 #define STRINGIFY(x) #x
 #define MACRO_STRINGIFY(x) STRINGIFY(x)

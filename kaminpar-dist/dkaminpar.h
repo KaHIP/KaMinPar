@@ -8,4 +8,4 @@
 #pragma once
 
 // Part of this header is defined in the public library header:
-#include "../include/kaminpar-dist/dkaminpar.h" // IWYU pragma: export
+#include "../include/dkaminpar.h" // IWYU pragma: export
