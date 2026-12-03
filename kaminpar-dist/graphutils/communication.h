@@ -156,9 +156,7 @@ void sparse_alltoall_interface_to_ghost_custom_range(
 
   // Count messages to each PE for each thread
   parallel::deterministic_for<NodeID>(
-      from,
-      to,
-      [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
+      from, to, [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
         for (NodeID seq_u = range_from; seq_u < range_to; ++seq_u) {
           const NodeID u = mapper(seq_u);
 
@@ -194,9 +192,7 @@ void sparse_alltoall_interface_to_ghost_custom_range(
   });
 
   parallel::deterministic_for<NodeID>(
-      from,
-      to,
-      [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
+      from, to, [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
         for (NodeID seq_u = range_from; seq_u < range_to; ++seq_u) {
           const NodeID u = mapper(seq_u);
 
@@ -370,9 +366,9 @@ template <
 std::vector<Buffer> sparse_alltoall_interface_to_ghost_get(const Graph &graph, Builder &&builder) {
   std::vector<Buffer> recv_buffers(mpi::get_comm_size(graph.communicator()));
   sparse_alltoall_interface_to_ghost<Message, Buffer>(
-      graph,
-      std::forward<Builder>(builder),
-      [&](auto recv_buffer, const PEID pe) { recv_buffers[pe] = std::move(recv_buffer); }
+      graph, std::forward<Builder>(builder), [&](auto recv_buffer, const PEID pe) {
+        recv_buffers[pe] = std::move(recv_buffer);
+      }
   );
   return recv_buffers;
 }
@@ -482,9 +478,7 @@ void sparse_alltoall_interface_to_pe_custom_range(
   );
 
   parallel::deterministic_for<NodeID>(
-      from,
-      to,
-      [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
+      from, to, [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
         Marker<> created_message_for_pe(static_cast<std::size_t>(size));
 
         for (NodeID seq_u = range_from; seq_u < range_to; ++seq_u) {
@@ -530,9 +524,7 @@ void sparse_alltoall_interface_to_pe_custom_range(
   });
 
   parallel::deterministic_for<NodeID>(
-      from,
-      to,
-      [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
+      from, to, [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
         Marker<> created_message_for_pe(static_cast<std::size_t>(size));
 
         for (NodeID seq_u = range_from; seq_u < range_to; ++seq_u) {
@@ -763,9 +755,7 @@ void sparse_alltoall_custom(
 
   // Count messages to each PE for each thread
   parallel::deterministic_for<NodeID>(
-      from,
-      to,
-      [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
+      from, to, [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
         for (NodeID u = range_from; u < range_to; ++u) {
           if (filter(u)) {
             ++num_messages[thread][pe_getter(u)];
@@ -785,9 +775,7 @@ void sparse_alltoall_custom(
 
   // Fill buffers
   parallel::deterministic_for<NodeID>(
-      from,
-      to,
-      [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
+      from, to, [&](const NodeID range_from, const NodeID range_to, const PEID thread) {
         for (NodeID u = range_from; u < range_to; ++u) {
           if (filter(u)) {
             const PEID pe = pe_getter(u);

@@ -212,13 +212,15 @@ int main(int argc, char *argv[]) {
   bool compress = false;
   app.add_option("-G,--graph", graph_filename, "Input graph in METIS/ParHIP format")->required();
   app.add_option("-f,--graph-file-format", graph_file_format)
-      ->transform(CLI::CheckedTransformer(
-        std::unordered_map<std::string, io::GraphFileFormat>{
-            {"metis", io::GraphFileFormat::METIS},
-            {"parhip", io::GraphFileFormat::PARHIP},
-        },
-        CLI::ignore_case
-    ))
+      ->transform(
+          CLI::CheckedTransformer(
+              std::unordered_map<std::string, io::GraphFileFormat>{
+                  {"metis", io::GraphFileFormat::METIS},
+                  {"parhip", io::GraphFileFormat::PARHIP},
+              },
+              CLI::ignore_case
+          )
+      )
       ->description(R"(Graph file format of the input graph:
   - metis
   - parhip)")
@@ -234,13 +236,15 @@ int main(int argc, char *argv[]) {
       "Ouput file for storing the largest connected component of the input graph"
   );
   app.add_option("--out-f,--out-graph-file-format", out_graph_file_format)
-      ->transform(CLI::CheckedTransformer(
-          std::unordered_map<std::string, io::GraphFileFormat>{
-              {"metis", io::GraphFileFormat::METIS},
-              {"parhip", io::GraphFileFormat::PARHIP},
-          },
-          CLI::ignore_case
-      ))
+      ->transform(
+          CLI::CheckedTransformer(
+              std::unordered_map<std::string, io::GraphFileFormat>{
+                  {"metis", io::GraphFileFormat::METIS},
+                  {"parhip", io::GraphFileFormat::PARHIP},
+              },
+              CLI::ignore_case
+          )
+      )
       ->description(R"(Graph file format used for storing the largest connected component:
   - metis
   - parhip)");

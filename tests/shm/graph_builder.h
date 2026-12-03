@@ -55,13 +55,15 @@ public:
 
   template <typename... Args> Graph build(Args &&...args) {
     _nodes.push_back(_edges.size());
-    return Graph(std::make_unique<CSRGraph>(
-        static_array::create(_nodes),
-        static_array::create(_edges),
-        static_array::create(_node_weights),
-        static_array::create(_edge_weights),
-        std::forward<Args>(args)...
-    ));
+    return Graph(
+        std::make_unique<CSRGraph>(
+            static_array::create(_nodes),
+            static_array::create(_edges),
+            static_array::create(_node_weights),
+            static_array::create(_edge_weights),
+            std::forward<Args>(args)...
+        )
+    );
   }
 
 private:
@@ -112,9 +114,11 @@ public:
       edge_weights.free();
     }
 
-    return Graph(std::make_unique<CSRGraph>(
-        std::move(nodes), std::move(edges), StaticArray<NodeWeight>(), std::move(edge_weights)
-    ));
+    return Graph(
+        std::make_unique<CSRGraph>(
+            std::move(nodes), std::move(edges), StaticArray<NodeWeight>(), std::move(edge_weights)
+        )
+    );
   }
 
 private:

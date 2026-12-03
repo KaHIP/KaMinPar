@@ -1,7 +1,5 @@
 #include <gmock/gmock.h>
-
 #include <kaminpar-common/datastructures/static_array.h>
-
 #include <kaminpar-shm/datastructures/csr_graph.h>
 #include <kaminpar-shm/graphutils/compressed_graph_builder.h>
 

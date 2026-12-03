@@ -19,9 +19,7 @@ public:
 
   explicit vector_ets(const std::size_t size)
       : _size(size),
-        _ets{[size] {
-          return Container(size);
-        }} {}
+        _ets{[size] { return Container(size); }} {}
 
   vector_ets(const vector_ets &) = delete;
   vector_ets(vector_ets &&) noexcept = default;

@@ -5,11 +5,11 @@
  * @author: Daniel Seemaier
  * @date:   21.09.2021
  ******************************************************************************/
-#include <stdexcept>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <span>
+#include <stdexcept>
 #include <system_error>
 
 #if __has_include(<numa.h>)

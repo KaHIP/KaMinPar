@@ -146,13 +146,15 @@ SequentialSubgraphExtractionResult extract_subgraphs_sequential_generic_graph(
         subgraph_memory.edge_weights.data() +
             is_edge_weighted * (memory_position.edges_start_pos + m0)
     );
-    return shm::Graph(std::make_unique<CSRGraph>(
-        CSRGraph::seq{},
-        std::move(s_nodes),
-        std::move(s_edges),
-        std::move(s_node_weights),
-        std::move(s_edge_weights)
-    ));
+    return shm::Graph(
+        std::make_unique<CSRGraph>(
+            CSRGraph::seq{},
+            std::move(s_nodes),
+            std::move(s_edges),
+            std::move(s_node_weights),
+            std::move(s_edge_weights)
+        )
+    );
   };
 
   std::array<shm::Graph, 2> subgraphs{
@@ -296,15 +298,17 @@ shm::Graph extract_subgraph_generic_graph(
   }
   nodes[block_nodes.size()] = cur_edge;
 
-  return shm::Graph(std::make_unique<CSRGraph>(
-      CSRGraph::seq{},
-      StaticArray<EdgeID>(cur_node + 1, nodes.data()),
-      StaticArray<NodeID>(cur_edge, edges.data()),
-      has_node_weights ? StaticArray<NodeWeight>(cur_node, node_weights.data())
-                       : StaticArray<NodeWeight>(),
-      has_edge_weights ? StaticArray<EdgeWeight>(cur_edge, edge_weights.data())
-                       : StaticArray<EdgeWeight>()
-  ));
+  return shm::Graph(
+      std::make_unique<CSRGraph>(
+          CSRGraph::seq{},
+          StaticArray<EdgeID>(cur_node + 1, nodes.data()),
+          StaticArray<NodeID>(cur_edge, edges.data()),
+          has_node_weights ? StaticArray<NodeWeight>(cur_node, node_weights.data())
+                           : StaticArray<NodeWeight>(),
+          has_edge_weights ? StaticArray<EdgeWeight>(cur_edge, edge_weights.data())
+                           : StaticArray<EdgeWeight>()
+      )
+  );
 }
 
 } // namespace
@@ -454,9 +458,11 @@ SubgraphExtractionResult extract_subgraphs_generic_graph(
     StaticArray<EdgeWeight> edge_weights(
         is_edge_weighted * m, subgraph_memory.edge_weights.data() + is_edge_weighted * m0
     );
-    subgraphs[b] = shm::Graph(std::make_unique<CSRGraph>(
-        std::move(nodes), std::move(edges), std::move(node_weights), std::move(edge_weights)
-    ));
+    subgraphs[b] = shm::Graph(
+        std::make_unique<CSRGraph>(
+            std::move(nodes), std::move(edges), std::move(node_weights), std::move(edge_weights)
+        )
+    );
   });
   STOP_TIMER();
 

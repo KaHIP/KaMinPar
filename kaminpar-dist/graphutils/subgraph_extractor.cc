@@ -578,13 +578,15 @@ std::pair<std::vector<shm::Graph>, std::vector<std::vector<NodeID>>> construct_s
     }
     subgraphs_offsets[b].push_back(pos_n);
 
-    subgraphs[b] = shm::Graph(std::make_unique<shm::CSRGraph>(
-        std::move(subgraph_nodes),
-        std::move(subgraph_edges),
-        std::move(subgraph_node_weights),
-        std::move(subgraph_edge_weights),
-        false
-    ));
+    subgraphs[b] = shm::Graph(
+        std::make_unique<shm::CSRGraph>(
+            std::move(subgraph_nodes),
+            std::move(subgraph_edges),
+            std::move(subgraph_node_weights),
+            std::move(subgraph_edge_weights),
+            false
+        )
+    );
   });
 
   return {std::move(subgraphs), std::move(subgraphs_offsets)};

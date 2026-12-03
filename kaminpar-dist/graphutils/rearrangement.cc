@@ -139,8 +139,7 @@ DistributedCSRGraph rearrange_by_permutation(
   };
 
   auto received = mpi::graph::sparse_alltoall_interface_to_pe_get<ChangedNodeLabel>(
-      graph,
-      [&](const NodeID u) -> ChangedNodeLabel {
+      graph, [&](const NodeID u) -> ChangedNodeLabel {
         return {.old_node_local = u, .new_node_local = permutations.old_to_new[u]};
       }
   );

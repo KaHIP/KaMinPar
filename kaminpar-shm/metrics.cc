@@ -101,7 +101,9 @@ EdgeWeight edge_cut(const CSRGraph &graph, std::span<const BlockID> partition) {
   return asserting_cast<assert::always, EdgeWeight>(cut / 2);
 }
 
-bool are_weights_balanced(std::span<const BlockWeight> block_weights, const PartitionContext &p_ctx) {
+bool are_weights_balanced(
+    std::span<const BlockWeight> block_weights, const PartitionContext &p_ctx
+) {
   KASSERT(block_weights.size() == p_ctx.k);
 
   for (BlockID b = 0, k = block_weights.size(); b < k; ++b) {

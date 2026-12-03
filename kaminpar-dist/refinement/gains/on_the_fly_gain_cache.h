@@ -44,8 +44,7 @@ public:
 
   MaxGainer compute_max_gainer(const NodeID u, const PartitionContext &p_ctx) const {
     return compute_max_gainer_impl(
-        u,
-        [&p_ctx](const BlockID block, const BlockWeight weight_after_move) {
+        u, [&p_ctx](const BlockID block, const BlockWeight weight_after_move) {
           return weight_after_move <= p_ctx.max_block_weight(block);
         }
     );
@@ -53,8 +52,7 @@ public:
 
   MaxGainer compute_max_gainer(const NodeID u, const BlockWeight max_block_weight) const {
     return compute_max_gainer_impl(
-        u,
-        [max_block_weight](BlockID /* block */, const BlockWeight weight_after_move) {
+        u, [max_block_weight](BlockID /* block */, const BlockWeight weight_after_move) {
           return weight_after_move <= max_block_weight;
         }
     );

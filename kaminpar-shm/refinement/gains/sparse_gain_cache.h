@@ -399,8 +399,8 @@ private:
     return static_cast<EdgeWeight>(create_dense_wrapper(node).get(block));
   }
 
-  [[nodiscard]] KAMINPAR_INLINE std::pair<std::size_t, std::size_t> index_dense(const NodeID node
-  ) const {
+  [[nodiscard]] KAMINPAR_INLINE std::pair<std::size_t, std::size_t>
+  index_dense(const NodeID node) const {
     const int bucket = find_bucket(node);
     const std::size_t size = lowest_degree_in_bucket<NodeID>(bucket + 1);
     KASSERT(math::is_power_of_2(size));

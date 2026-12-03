@@ -259,8 +259,7 @@ bool validate_graph(const DistributedGraph &graph) {
     };
 
     const auto recvbufs = mpi::graph::sparse_alltoall_interface_to_pe_get<GhostNodeWeightMessage>(
-        graph,
-        [&](const NodeID u) -> GhostNodeWeightMessage {
+        graph, [&](const NodeID u) -> GhostNodeWeightMessage {
           return {.node = graph.local_to_global_node(u), .weight = graph.node_weight(u)};
         }
     );
@@ -285,8 +284,7 @@ bool validate_graph(const DistributedGraph &graph) {
     };
 
     const auto recvbufs = mpi::graph::sparse_alltoall_interface_to_ghost_get<GhostNodeEdge>(
-        graph,
-        [&](const NodeID u, const NodeID v, EdgeWeight) -> GhostNodeEdge {
+        graph, [&](const NodeID u, const NodeID v, EdgeWeight) -> GhostNodeEdge {
           return {.owned = graph.local_to_global_node(u), .ghost = graph.local_to_global_node(v)};
         }
     );

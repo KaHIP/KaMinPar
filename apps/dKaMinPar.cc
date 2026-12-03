@@ -13,6 +13,7 @@
 // clang-format on
 
 #include <stdexcept>
+
 #include <kagen.h>
 #include <mpi.h>
 

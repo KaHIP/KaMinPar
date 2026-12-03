@@ -31,13 +31,15 @@ int main(int argc, char *argv[]) {
 
   GraphFileFormat graph_file_format = io::GraphFileFormat::METIS;
   app.add_option("-f,--graph-file-format", graph_file_format)
-      ->transform(CLI::CheckedTransformer(
-          std::unordered_map<std::string, io::GraphFileFormat>{
-              {"metis", io::GraphFileFormat::METIS},
-              {"parhip", io::GraphFileFormat::PARHIP},
-          },
-          CLI::ignore_case
-      ))
+      ->transform(
+          CLI::CheckedTransformer(
+              std::unordered_map<std::string, io::GraphFileFormat>{
+                  {"metis", io::GraphFileFormat::METIS},
+                  {"parhip", io::GraphFileFormat::PARHIP},
+              },
+              CLI::ignore_case
+          )
+      )
       ->description(R"(Graph file formats:
   - metis
   - parhip)");

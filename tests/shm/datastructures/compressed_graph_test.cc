@@ -200,17 +200,13 @@ static void test_compressed_graph_pfor_neighbors_operation(const Graph &graph) {
   tbb::concurrent_vector<std::pair<NodeID, EdgeWeight>> compressed_graph_adjacent_node;
   for (const NodeID u : csr_graph.nodes()) {
     csr_graph.pfor_adjacent_nodes(
-        u,
-        std::numeric_limits<NodeID>::max(),
-        1,
-        [&](const NodeID v, const EdgeWeight w) { graph_adjacent_node.emplace_back(v, w); }
+        u, std::numeric_limits<NodeID>::max(), 1, [&](const NodeID v, const EdgeWeight w) {
+          graph_adjacent_node.emplace_back(v, w);
+        }
     );
 
     compressed_graph.pfor_adjacent_nodes(
-        u,
-        std::numeric_limits<NodeID>::max(),
-        1,
-        [&](const NodeID v, const EdgeWeight w) {
+        u, std::numeric_limits<NodeID>::max(), 1, [&](const NodeID v, const EdgeWeight w) {
           compressed_graph_adjacent_node.emplace_back(v, w);
         }
     );
@@ -236,17 +232,13 @@ static void test_compressed_graph_pfor_neighbors_indirect_operation(const Graph 
   tbb::concurrent_vector<std::pair<NodeID, EdgeWeight>> compressed_graph_adjacent_node;
   for (const NodeID u : csr_graph.nodes()) {
     csr_graph.pfor_adjacent_nodes(
-        u,
-        std::numeric_limits<NodeID>::max(),
-        1,
-        [&](const NodeID v, const EdgeWeight w) { graph_adjacent_node.emplace_back(v, w); }
+        u, std::numeric_limits<NodeID>::max(), 1, [&](const NodeID v, const EdgeWeight w) {
+          graph_adjacent_node.emplace_back(v, w);
+        }
     );
 
     compressed_graph.pfor_adjacent_nodes(
-        u,
-        std::numeric_limits<NodeID>::max(),
-        1,
-        [&](auto &&pfor_adjacent_nodes) {
+        u, std::numeric_limits<NodeID>::max(), 1, [&](auto &&pfor_adjacent_nodes) {
           pfor_adjacent_nodes([&](const NodeID v, const EdgeWeight w) {
             compressed_graph_adjacent_node.emplace_back(v, w);
           });

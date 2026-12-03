@@ -137,12 +137,11 @@ private:
 
   NoinitVector<EdgeWeight> _external_degrees;
 
-  Marker<> _finished_pe_search{static_cast<std::size_t>(mpi::get_comm_size(_graph->communicator()))
+  Marker<> _finished_pe_search{
+      static_cast<std::size_t>(mpi::get_comm_size(_graph->communicator()))
   };
 
-  tbb::enumerable_thread_specific<Marker<>> _taken_ets{[&] {
-    return Marker<>(_graph->total_n());
-  }};
+  tbb::enumerable_thread_specific<Marker<>> _taken_ets{[&] { return Marker<>(_graph->total_n()); }};
   tbb::enumerable_thread_specific<FastResetArray<EdgeWeight>> _external_degrees_ets{[&] {
     return FastResetArray<EdgeWeight>(_p_graph->k());
   }};

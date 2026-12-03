@@ -71,10 +71,9 @@ namespace internal {
 template <typename SendBuffers>
 bool use_sparse_grid_alltoall(const SendBuffers &send_buffers, MPI_Comm comm) {
   const std::size_t local_num_elements = parallel::accumulate(
-      send_buffers.begin(),
-      send_buffers.end(),
-      0,
-      [&](const auto &send_buffer) { return send_buffer.size(); }
+      send_buffers.begin(), send_buffers.end(), 0, [&](const auto &send_buffer) {
+        return send_buffer.size();
+      }
   );
 
   const std::size_t global_num_elements = allreduce(local_num_elements, MPI_SUM, comm);

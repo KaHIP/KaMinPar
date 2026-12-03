@@ -32,8 +32,7 @@ public:
 
   Queue() : Queue(0) {}
 
-  explicit Queue(const std::size_t capacity) : _data(capacity) {
-  }
+  explicit Queue(const std::size_t capacity) : _data(capacity) {}
 
   Queue(const Queue &) = delete;
   Queue &operator=(const Queue &) = delete;

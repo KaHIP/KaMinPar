@@ -298,14 +298,15 @@ public:
     constexpr bool kDecodeEdgeWeights = std::is_invocable_v<Lambda, NodeID, EdgeWeight>;
     static_assert(kDontDecodeEdgeWeights || kDecodeEdgeWeights);
 
-    _compressed_neighborhoods
-        .adjacent_nodes(u, max_num_neighbors, [&](const NodeID v, const EdgeWeight w) {
+    _compressed_neighborhoods.adjacent_nodes(
+        u, max_num_neighbors, [&](const NodeID v, const EdgeWeight w) {
           if constexpr (kDecodeEdgeWeights) {
             return l(v, w);
           } else {
             return l(v);
           }
-        });
+        }
+    );
   }
 
   template <typename Lambda> inline void adjacent_ghost_nodes(const NodeID u, Lambda &&l) const {

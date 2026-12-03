@@ -484,8 +484,7 @@ private:
 
       const std::uint8_t *part_data = node_data + part_offset;
       return invoke_indirect2<kInvokeDirectly, bool>(
-          std::forward<Callback>(callback),
-          [&](auto &&actual_callback) {
+          std::forward<Callback>(callback), [&](auto &&actual_callback) {
             return decode_edges<kHasEdgeWeights>(
                 part_data,
                 node,

@@ -165,8 +165,7 @@ public:
 
   MaxGainer compute_max_gainer(const NodeID u, const PartitionContext &p_ctx) {
     return compute_max_gainer_impl(
-        u,
-        [&p_ctx](const BlockID block, const BlockWeight weight_after_move) {
+        u, [&p_ctx](const BlockID block, const BlockWeight weight_after_move) {
           return weight_after_move <= p_ctx.max_block_weight(block);
         }
     );
@@ -174,8 +173,7 @@ public:
 
   MaxGainer compute_max_gainer(const NodeID u, const BlockWeight max_block_weight) {
     return compute_max_gainer_impl(
-        u,
-        [max_block_weight](BlockID /* block */, const BlockWeight weight_after_move) {
+        u, [max_block_weight](BlockID /* block */, const BlockWeight weight_after_move) {
           return weight_after_move <= max_block_weight;
         }
     );
@@ -497,8 +495,7 @@ private:
     KASSERT(_graph->is_owned_node(node));
 
     return with_hash_table_impl(
-        node,
-        [&]<typename Width>(const Width *storage, const std::size_t size) {
+        node, [&]<typename Width>(const Width *storage, const std::size_t size) {
           return l(CompactHashMap<const Width, true>(storage, size, _bits_for_key));
         }
     );
@@ -509,8 +506,7 @@ private:
     KASSERT(_graph->is_owned_node(node));
 
     return static_cast<const Self *>(this)->with_hash_table_impl(
-        node,
-        [&]<typename Width>(const Width *storage, const std::size_t size) {
+        node, [&]<typename Width>(const Width *storage, const std::size_t size) {
           return l(CompactHashMap<Width, true>(const_cast<Width *>(storage), size, _bits_for_key));
         }
     );
@@ -535,21 +531,27 @@ private:
       break;
 
     case 2:
-      return l(reinterpret_cast<const std::uint16_t *>(
-          reinterpret_cast<const std::uint8_t *>(_gain_cache.data()) + start
-      ));
+      return l(
+          reinterpret_cast<const std::uint16_t *>(
+              reinterpret_cast<const std::uint8_t *>(_gain_cache.data()) + start
+          )
+      );
       break;
 
     case 4:
-      return l(reinterpret_cast<const std::uint32_t *>(
-          reinterpret_cast<const std::uint8_t *>(_gain_cache.data()) + start
-      ));
+      return l(
+          reinterpret_cast<const std::uint32_t *>(
+              reinterpret_cast<const std::uint8_t *>(_gain_cache.data()) + start
+          )
+      );
       break;
 
     case 8:
-      return l(reinterpret_cast<const std::uint64_t *>(
-          reinterpret_cast<const std::uint8_t *>(_gain_cache.data()) + start
-      ));
+      return l(
+          reinterpret_cast<const std::uint64_t *>(
+              reinterpret_cast<const std::uint8_t *>(_gain_cache.data()) + start
+          )
+      );
       break;
     }
 
@@ -588,7 +590,6 @@ private:
         __atomic_load_n(&_weighted_degrees[node], __ATOMIC_RELAXED) & kWeightedDegreeMask
     );
   }
-
 
   const DistributedGraph *_graph = nullptr;
   const DistributedPartitionedGraph *_p_graph = nullptr;

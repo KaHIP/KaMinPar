@@ -160,8 +160,7 @@ private:
   [[nodiscard]] static std::size_t table_capacity_for(const std::size_t capacity) {
     std::size_t table_capacity = kInitialCapacity;
     const std::size_t min_table_capacity = std::max<std::size_t>(
-        kInitialCapacity,
-        kInverseMaxLoadFactor * std::max<std::size_t>(capacity, 1)
+        kInitialCapacity, kInverseMaxLoadFactor * std::max<std::size_t>(capacity, 1)
     );
 
     while (table_capacity < min_table_capacity) {

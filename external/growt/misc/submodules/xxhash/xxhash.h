@@ -2485,8 +2485,8 @@ static xxh_u64 XXH64_finalize(xxh_u64 h64, const xxh_u8 *ptr, size_t len, XXH_al
 #undef XXH_PROCESS8_64
 #endif
 
-XXH_FORCE_INLINE xxh_u64
-XXH64_endian_align(const xxh_u8 *input, size_t len, xxh_u64 seed, XXH_alignment align) {
+XXH_FORCE_INLINE
+    xxh_u64 XXH64_endian_align(const xxh_u8 *input, size_t len, xxh_u64 seed, XXH_alignment align) {
   const xxh_u8 *bEnd = input + len;
   xxh_u64 h64;
 
@@ -2697,9 +2697,9 @@ XXH_PUBLIC_API XXH64_hash_t XXH64_hashFromCanonical(const XXH64_canonical_t *src
 
 /* ===   Compiler specifics   === */
 
-#if ((defined(sun) || defined(__sun)) &&                                                           \
-     __cplusplus)    /* Solaris includes __STDC_VERSION__ with C++. Tested with GCC 5.5 */
-#define XXH_RESTRICT /* disable */
+#if ((defined(sun) || defined(__sun)) && __cplusplus) /* Solaris includes __STDC_VERSION__ with    \
+                                                         C++. Tested with GCC 5.5 */
+#define XXH_RESTRICT                                  /* disable */
 #elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 199901L /* >= C99 */
 #define XXH_RESTRICT restrict
 #else

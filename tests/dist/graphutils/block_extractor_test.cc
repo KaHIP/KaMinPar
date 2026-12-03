@@ -267,8 +267,9 @@ void expect_circle(const shm::Graph &graph) {
   NodeID num_nodes_in_circle = 1;
   NodeID start = 0;
   NodeID prev = start;
-  NodeID cur =
-      graph.csr_graph().degree(start) > 0 ? csr_graph->edge_target(csr_graph->first_edge(start)) : start;
+  NodeID cur = graph.csr_graph().degree(start) > 0
+                   ? csr_graph->edge_target(csr_graph->first_edge(start))
+                   : start;
 
   while (cur != start) {
     EXPECT_EQ(graph.csr_graph().degree(cur), 2);

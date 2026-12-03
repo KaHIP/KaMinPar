@@ -173,7 +173,8 @@ CompressedGraphBuilder::CompressedGraphBuilder(
     const bool has_edge_weights,
     const bool sorted
 )
-    : _impl(std::make_unique<Impl>(num_nodes, num_edges, has_node_weights, has_edge_weights, sorted)
+    : _impl(
+          std::make_unique<Impl>(num_nodes, num_edges, has_node_weights, has_edge_weights, sorted)
       ) {}
 
 void CompressedGraphBuilder::add_node(std::span<NodeID> neighbors) {
@@ -205,7 +206,8 @@ ParallelCompressedGraphBuilder::ParallelCompressedGraphBuilder(
     const bool has_edge_weights,
     const bool sorted
 )
-    : _impl(std::make_unique<Impl>(num_nodes, num_edges, has_node_weights, has_edge_weights, sorted)
+    : _impl(
+          std::make_unique<Impl>(num_nodes, num_edges, has_node_weights, has_edge_weights, sorted)
       ) {}
 
 void ParallelCompressedGraphBuilder::register_neighborhood(
