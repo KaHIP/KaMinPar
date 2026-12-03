@@ -566,11 +566,18 @@ GlobalEdgeWeight dKaMinPar::compute_partition(const std::span<BlockID> partition
     _was_rearranged = true;
   }
   auto p_graph = [&] {
-    auto partitioner = factory::create_partitioner(_ctx, graph);
-    if (_output_level >= OutputLevel::DEBUG) {
-      partitioner->enable_graph_stats_output();
+    try {
+      auto partitioner = factory::create_partitioner(_ctx, graph);
+      if (_output_level >= OutputLevel::DEBUG) {
+        partitioner->enable_graph_stats_output();
+      }
+      return partitioner->partition();
+    } catch (...) {
+#ifdef KAMINPAR_ENABLE_TIMERS
+      GLOBAL_TIMER.reset();
+#endif
+      throw;
     }
-    return partitioner->partition();
   }();
   STOP_TIMER();
   STOP_HEAP_PROFILER();

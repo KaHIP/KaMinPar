@@ -31,6 +31,58 @@ using namespace shm;
 
 namespace {
 
+// A partitioner temporarily sees only the nonisolated prefix. Restore the caller's
+// graph and the full-graph bounds on both normal return and stack unwinding.
+class IsolatedNodes {
+public:
+  IsolatedNodes(Graph &graph, PartitionContext &partition) : _graph(graph), _partition(partition) {}
+
+  void remove(const NodeID count) {
+    if (count == 0) {
+      return;
+    }
+    if (_partition.has_min_block_weights()) {
+      _original_partition = _partition;
+    }
+    _graph.underlying_graph()->remove_isolated_nodes(count);
+    _removed = true;
+    _partition.n = _graph.n();
+    _partition.total_node_weight = _graph.total_node_weight();
+    if (_original_partition) {
+      const auto isolated_weight =
+          _original_partition->total_node_weight - _partition.total_node_weight;
+      _partition.setup_min_block_weights(
+          graph::compute_nonisolated_min_block_weights(*_original_partition, isolated_weight)
+      );
+    }
+  }
+
+  NodeID restore() {
+    if (!_removed) {
+      return 0;
+    }
+    const NodeID count = _graph.underlying_graph()->integrate_isolated_nodes();
+    if (_original_partition) {
+      _partition = std::move(*_original_partition);
+    } else {
+      _partition.n = _graph.n();
+      _partition.total_node_weight = _graph.total_node_weight();
+    }
+    _removed = false;
+    return count;
+  }
+
+  ~IsolatedNodes() {
+    restore();
+  }
+
+private:
+  Graph &_graph;
+  PartitionContext &_partition;
+  std::optional<PartitionContext> _original_partition;
+  bool _removed = false;
+};
+
 void print_statistics(
     const Context &ctx,
     const PartitionedGraph &p_graph,
@@ -293,7 +345,7 @@ void KaMinPar::clear_min_block_weights() {
   _relative_min_block_weights.clear();
 }
 
-EdgeWeight KaMinPar::compute_partition(std::span<BlockID> partition) {
+EdgeWeight KaMinPar::compute_partition(std::span<BlockID> partition) try {
   validate_partition_parameters();
 
   if (_output_level == OutputLevel::QUIET) {
@@ -386,27 +438,13 @@ EdgeWeight KaMinPar::compute_partition(std::span<BlockID> partition) {
     _was_rearranged = true;
   }
 
-  std::optional<PartitionContext> original_partition_context;
+  IsolatedNodes isolated_nodes(*_graph_ptr, _ctx.partition);
 
   // Cut off isolated nodes if the graph has been rearranged such that the isolated nodes are placed
   // at the end.
   if (_graph_ptr->sorted()) {
     const NodeID num_isolated_nodes = graph::count_isolated_nodes(*_graph_ptr);
-    if (num_isolated_nodes > 0 && _ctx.partition.has_min_block_weights()) {
-      original_partition_context = _ctx.partition;
-    }
-    reified(*_graph_ptr, [&](auto &graph) {
-      graph.remove_isolated_nodes(num_isolated_nodes);
-      _ctx.partition.n = graph.n();
-      _ctx.partition.total_node_weight = graph.total_node_weight();
-    });
-    if (original_partition_context) {
-      const BlockWeight isolated_weight =
-          original_partition_context->total_node_weight - _ctx.partition.total_node_weight;
-      _ctx.partition.setup_min_block_weights(
-          graph::compute_nonisolated_min_block_weights(*original_partition_context, isolated_weight)
-      );
-    }
+    isolated_nodes.remove(num_isolated_nodes);
 
     cio::print_delimiter("Preprocessing");
     LOG << "Removed " << num_isolated_nodes << " isolated nodes";
@@ -434,15 +472,8 @@ EdgeWeight KaMinPar::compute_partition(std::span<BlockID> partition) {
     SCOPED_HEAP_PROFILER("Re-integrate isolated nodes");
     SCOPED_TIMER("Re-integrate isolated nodes");
 
-    if (original_partition_context) {
-      _ctx.partition = std::move(*original_partition_context);
-    }
-
-    reified(*_graph_ptr, [&](auto &graph) {
-      const NodeID num_isolated_nodes = graph.integrate_isolated_nodes();
-      p_graph =
-          graph::assign_isolated_nodes(std::move(p_graph), num_isolated_nodes, _ctx.partition);
-    });
+    const NodeID count = isolated_nodes.restore();
+    p_graph = graph::assign_isolated_nodes(std::move(p_graph), count, _ctx.partition);
   }
 
   STOP_TIMER();
@@ -475,6 +506,12 @@ EdgeWeight KaMinPar::compute_partition(std::span<BlockID> partition) {
 #endif // KAMINPAR_ENABLE_TIMERS
 
   return final_cut;
+} catch (...) {
+#ifdef KAMINPAR_ENABLE_TIMERS
+  // A failing stage can unwind past manually started timers.
+  GLOBAL_TIMER.reset();
+#endif
+  throw;
 }
 
 void KaMinPar::validate_partition_parameters() {
