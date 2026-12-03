@@ -17,6 +17,7 @@
 #include "kaminpar-shm/initial_partitioning/initial_bipartitioner_worker_pool.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/partitioning/helper.h"
+#include "kaminpar-shm/partitioning/initial_strategies.h"
 #include "kaminpar-shm/partitioning/partitioner.h"
 #include "kaminpar-shm/refinement/refiner.h"
 
@@ -38,11 +39,17 @@ public:
   PartitionedGraph partition() final;
 
 private:
+  friend std::span<const DeepInitialStrategy> deep_initial_strategies();
+
   const Graph *coarsen();
 
   NodeID initial_partitioning_threshold();
 
   PartitionedGraph initial_partition(const Graph *graph);
+
+  PartitionedGraph sequential_initial_partition(const Graph *graph);
+  template <typename InitialPartitioner>
+  PartitionedGraph replicated_initial_partition(const Graph *graph);
 
   StaticArray<BlockID> copy_coarsest_communities();
   PartitionedGraph initial_partition_by_communities(const Graph *graph);
@@ -57,6 +64,7 @@ private:
 
   const Graph &_input_graph;
   const Context &_input_ctx;
+  const DeepInitialStrategy &_initial_strategy;
 
   PartitionContext _current_p_ctx;
 

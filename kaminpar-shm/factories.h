@@ -17,6 +17,8 @@
 namespace kaminpar::shm::factory {
 
 std::unique_ptr<Partitioner> create_partitioner(const Graph &graph, const Context &ctx);
+std::unique_ptr<Partitioner>
+create_partitioner(const Graph &graph, const Context &ctx, PartitioningMode mode);
 
 std::unique_ptr<Clusterer> create_clusterer(const ClusterCoarseningContext &ctx);
 

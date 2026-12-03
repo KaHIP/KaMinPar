@@ -9,12 +9,13 @@
 
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
 #include "kaminpar-shm/factories.h"
+#include "kaminpar-shm/partitioning/catalog.h"
 #include "kaminpar-shm/partitioning/debug.h"
 #include "kaminpar-shm/partitioning/helper.h"
-#include "kaminpar-shm/partitioning/rb/rb_multilevel.h"
 
 #include "kaminpar-common/console_io.h"
 #include "kaminpar-common/heap_profiler.h"
+#include "kaminpar-common/math.h"
 #include "kaminpar-common/timer.h"
 
 namespace kaminpar::shm {
@@ -33,6 +34,11 @@ KWayMultilevelPartitioner::KWayMultilevelPartitioner(
 )
     : _input_graph(input_graph),
       _input_ctx(input_ctx),
+      _initial_strategy(
+          component::lookup(
+              kway_initial_strategies(), input_ctx.partitioning.kway_initial_partitioning_mode
+          )
+      ),
       _current_p_ctx(input_ctx.partition),
       _coarsener(factory::create_coarsener(input_ctx)),
       _refiner(factory::create_refiner(input_ctx)),
@@ -146,16 +152,7 @@ NodeID KWayMultilevelPartitioner::initial_partitioning_threshold() {
 }
 
 PartitionedGraph KWayMultilevelPartitioner::initial_partition(const Graph *graph) {
-  switch (_input_ctx.partitioning.kway_initial_partitioning_mode) {
-  case KwayInitialPartitioningMode::SEQUENTIAL:
-    return sequential_initial_partition(graph);
-  case KwayInitialPartitioningMode::PARALLEL:
-    return parallel_initial_partition(graph);
-  case KwayInitialPartitioningMode::LEGACY:
-    return legacy_initial_partition(graph);
-  }
-
-  __builtin_unreachable();
+  return (this->*_initial_strategy.partition)(graph);
 }
 
 PartitionedGraph KWayMultilevelPartitioner::sequential_initial_partition(const Graph *graph) {
@@ -258,8 +255,8 @@ PartitionedGraph KWayMultilevelPartitioner::parallel_initial_partition(const Gra
   // initial partitioning.
   DISABLE_TIMERS();
 
-  RBMultilevelPartitioner rb(*graph, _input_ctx);
-  PartitionedGraph p_graph = rb.partition();
+  auto rb = factory::create_partitioner(*graph, _input_ctx, PartitioningMode::RB);
+  PartitionedGraph p_graph = rb->partition();
   _current_p_ctx = create_kway_context(_input_ctx, p_graph);
 
   ENABLE_TIMERS();
@@ -332,5 +329,45 @@ PartitionedGraph KWayMultilevelPartitioner::legacy_initial_partition(const Graph
 
   return p_graph;
 }
+
+std::span<const KwayInitialStrategy> kway_initial_strategies() {
+  using Mode = KwayInitialPartitioningMode;
+  using Scheme = KWayMultilevelPartitioner;
+  static constexpr KwayInitialStrategy strategies[] = {
+      {Mode::SEQUENTIAL,
+       "sequential",
+       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+       &Scheme::sequential_initial_partition},
+      {Mode::PARALLEL,
+       "parallel",
+       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+       &Scheme::parallel_initial_partition,
+       true},
+      {Mode::LEGACY,
+       "legacy",
+       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+       &Scheme::legacy_initial_partition},
+  };
+  return strategies;
+}
+
+constinit const PartitionerComponent kway_scheme{
+    PartitioningMode::KWAY,
+    "kway",
+    {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+    false,
+    [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
+      const auto &strategy = component::lookup(
+          kway_initial_strategies(), ctx.partitioning.kway_initial_partitioning_mode
+      );
+      if (strategy.power_of_two_blocks_only && !math::is_power_of_2(ctx.partition.k)) {
+        throw std::invalid_argument(
+            "k-way " + std::string(strategy.name) +
+            " initial partitioning requires k to be a power of two"
+        );
+      }
+      return std::make_unique<KWayMultilevelPartitioner>(graph, ctx);
+    },
+};
 
 } // namespace kaminpar::shm

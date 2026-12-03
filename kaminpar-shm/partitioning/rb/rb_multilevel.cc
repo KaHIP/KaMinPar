@@ -9,6 +9,7 @@
 
 #include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/graphutils/subgraph_extractor.h"
+#include "kaminpar-shm/partitioning/catalog.h"
 #include "kaminpar-shm/partitioning/helper.h"
 
 #include "kaminpar-common/math.h"
@@ -25,19 +26,17 @@ SET_DEBUG(false);
 RBMultilevelPartitioner::RBMultilevelPartitioner(const Graph &graph, const Context &ctx)
     : _input_graph(graph),
       _input_ctx(ctx),
-      _bipartitioner_pool(_input_ctx.partition, _input_ctx.initial_partitioning) {
-  if (!math::is_power_of_2(_input_ctx.partition.k)) {
-    throw std::invalid_argument("k must be a power of two");
-  }
-}
+      _bipartitioner_pool(_input_ctx.partition, _input_ctx.initial_partitioning) {}
 
 PartitionedGraph RBMultilevelPartitioner::partition() {
   DISABLE_TIMERS();
   PartitionedGraph p_graph = [&] {
     if (_input_ctx.partitioning.rb_switch_to_seq_factor > 0) {
-      const BlockID parallel_k = math::ceil2(static_cast<std::uint32_t>(
-          _input_ctx.partitioning.rb_switch_to_seq_factor * _input_ctx.parallel.num_threads
-      ));
+      const BlockID parallel_k = math::ceil2(
+          static_cast<std::uint32_t>(
+              _input_ctx.partitioning.rb_switch_to_seq_factor * _input_ctx.parallel.num_threads
+          )
+      );
 
       PartitionedGraph p_graph = partition_recursive(
           _input_graph, 0, 1, std::min<BlockID>(_input_ctx.partition.k, parallel_k)
@@ -48,7 +47,9 @@ PartitionedGraph RBMultilevelPartitioner::partition() {
             p_graph.graph().n(), _input_ctx.partition.k, p_graph.graph().m()
         );
         partitioning::TemporarySubgraphMemoryEts _tmp_extraction_mem_pool_ets;
-        InitialBipartitionerWorkerPool _bipartitioner_pool(_input_ctx.partition, _input_ctx.initial_partitioning);
+        InitialBipartitionerWorkerPool _bipartitioner_pool(
+            _input_ctx.partition, _input_ctx.initial_partitioning
+        );
 
         partitioning::extend_partition(
             p_graph,
@@ -124,8 +125,13 @@ PartitionedGraph RBMultilevelPartitioner::bipartition(
     const Graph &graph, const BlockID current_block, const BlockID current_k
 ) {
   // set k to 2 for max cluster weight computation
-  PartitionContext p_ctx =
-      partitioning::create_twoway_context(_input_ctx.partition, _input_ctx.initial_partitioning.use_adaptive_epsilon, current_block, current_k, graph);
+  PartitionContext p_ctx = partitioning::create_twoway_context(
+      _input_ctx.partition,
+      _input_ctx.initial_partitioning.use_adaptive_epsilon,
+      current_block,
+      current_k,
+      graph
+  );
 
   auto coarsener = factory::create_coarsener(_input_ctx, p_ctx);
   coarsener->initialize(&graph);
@@ -156,5 +162,15 @@ PartitionedGraph RBMultilevelPartitioner::bipartition(
 
   return p_graph;
 }
+
+constinit const PartitionerComponent rb_scheme{
+    PartitioningMode::RB,
+    "rb",
+    {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+    true,
+    [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
+      return std::make_unique<RBMultilevelPartitioner>(graph, ctx);
+    },
+};
 
 } // namespace kaminpar::shm

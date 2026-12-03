@@ -6,16 +6,18 @@
  * @date:   13.03.2023
  ******************************************************************************/
 #include "kaminpar-shm/context.h"
-#include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
-#include "kaminpar-shm/refinement/catalog.h"
-#include "kaminpar-shm/coarsening/components.h"
 
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
 
+#include "kaminpar-shm/coarsening/components.h"
 #include "kaminpar-shm/datastructures/compressed_graph.h"
+#include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
 #include "kaminpar-shm/kaminpar.h"
+#include "kaminpar-shm/partitioning/catalog.h"
+#include "kaminpar-shm/partitioning/initial_strategies.h"
+#include "kaminpar-shm/refinement/catalog.h"
 
 #include "kaminpar-common/console_io.h"
 #include "kaminpar-common/random.h"
@@ -371,72 +373,27 @@ std::unordered_map<std::string, InitialRefinementAlgorithm> get_initial_refineme
 }
 
 std::ostream &operator<<(std::ostream &out, const PartitioningMode mode) {
-  switch (mode) {
-  case PartitioningMode::DEEP:
-    return out << "deep";
-  case PartitioningMode::VCYCLE:
-    return out << "vcycle";
-  case PartitioningMode::RB:
-    return out << "rb";
-  case PartitioningMode::KWAY:
-    return out << "kway";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(partitioner_components(), mode);
 }
 
 std::unordered_map<std::string, PartitioningMode> get_partitioning_modes() {
-  return {
-      {"deep", PartitioningMode::DEEP},
-      {"vcycle", PartitioningMode::VCYCLE},
-      {"rb", PartitioningMode::RB},
-      {"kway", PartitioningMode::KWAY},
-  };
+  return component::names(partitioner_components());
 }
 
 std::ostream &operator<<(std::ostream &out, const DeepInitialPartitioningMode mode) {
-  switch (mode) {
-  case DeepInitialPartitioningMode::SEQUENTIAL:
-    return out << "sequential";
-  case DeepInitialPartitioningMode::ASYNCHRONOUS_PARALLEL:
-    return out << "async-parallel";
-  case DeepInitialPartitioningMode::SYNCHRONOUS_PARALLEL:
-    return out << "sync-parallel";
-  case DeepInitialPartitioningMode::COMMUNITIES:
-    return out << "communities";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(deep_initial_strategies(), mode);
 }
 
 std::unordered_map<std::string, DeepInitialPartitioningMode> get_deep_initial_partitioning_modes() {
-  return {
-      {"sequential", DeepInitialPartitioningMode::SEQUENTIAL},
-      {"async-parallel", DeepInitialPartitioningMode::ASYNCHRONOUS_PARALLEL},
-      {"sync-parallel", DeepInitialPartitioningMode::SYNCHRONOUS_PARALLEL},
-      {"communities", DeepInitialPartitioningMode::COMMUNITIES},
-  };
+  return component::names(deep_initial_strategies());
 }
 
 std::ostream &operator<<(std::ostream &out, const KwayInitialPartitioningMode mode) {
-  switch (mode) {
-  case KwayInitialPartitioningMode::SEQUENTIAL:
-    return out << "sequential";
-  case KwayInitialPartitioningMode::PARALLEL:
-    return out << "parallel";
-  case KwayInitialPartitioningMode::LEGACY:
-    return out << "legacy";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(kway_initial_strategies(), mode);
 }
 
 std::unordered_map<std::string, KwayInitialPartitioningMode> get_kway_initial_partitioning_modes() {
-  return {
-      {"sequential", KwayInitialPartitioningMode::SEQUENTIAL},
-      {"parallel", KwayInitialPartitioningMode::PARALLEL},
-      {"legacy", KwayInitialPartitioningMode::LEGACY},
-  };
+  return component::names(kway_initial_strategies());
 }
 
 //
@@ -447,11 +404,6 @@ namespace {
 
 const char *yn(const bool value, const char *yes = "yes", const char *no = "no") {
   return value ? yes : no;
-}
-
-template <typename Int>
-std::string unlimited(Int value, const char *unlimited_str = "<unlimited>") {
-  return value == std::numeric_limits<Int>::max() ? unlimited_str : std::to_string(value);
 }
 
 } // namespace
@@ -528,7 +480,8 @@ std::ostream &operator<<(std::ostream &out, const PartitioningContext &p_ctx) {
   } else if (p_ctx.mode == PartitioningMode::KWAY) {
     out << "  Initial partitioning mode:  " << p_ctx.kway_initial_partitioning_mode << "\n";
   } else if (p_ctx.mode == PartitioningMode::RB) {
-    out << "  k-way refinement:           " << yn(p_ctx.rb_enable_kway_toplevel_refinement) << "\n";
+    out << "  k-way refinement:           "
+        << (p_ctx.rb_enable_kway_toplevel_refinement ? "yes" : "no") << "\n";
     out << "  Sequential partitioning:    "
         << (p_ctx.rb_switch_to_seq_factor == 0
                 ? "never"
@@ -620,8 +573,8 @@ std::ostream &operator<<(std::ostream &out, const LabelPropagationCoarseningCont
 }
 
 std::ostream &operator<<(std::ostream &out, const InitialPartitioningContext &i_ctx) {
-  out << "Adaptive algorithm selection: " << yn(i_ctx.pool.use_adaptive_bipartitioner_selection)
-      << "\n";
+  out << "Adaptive algorithm selection: "
+      << (i_ctx.pool.use_adaptive_bipartitioner_selection ? "yes" : "no") << "\n";
   out << "Refinement algorithms:        [" << str::implode(i_ctx.refinement.algorithms, " -> ")
       << "]\n";
 
@@ -631,112 +584,10 @@ std::ostream &operator<<(std::ostream &out, const InitialPartitioningContext &i_
 std::ostream &operator<<(std::ostream &out, const RefinementContext &r_ctx) {
   out << "Refinement algorithms:        [" << str::implode(r_ctx.algorithms, " -> ") << "]\n";
 
-  if (r_ctx.includes_algorithm(RefinementAlgorithm::LABEL_PROPAGATION) ||
-      r_ctx.includes_algorithm(RefinementAlgorithm::UNCONSTRAINED_LABEL_PROPAGATION)) {
-    out << "Label propagation:\n";
-    out << "  Number of iterations:       " << r_ctx.lp.num_iterations << "\n";
-    if (r_ctx.includes_algorithm(RefinementAlgorithm::UNCONSTRAINED_LABEL_PROPAGATION)) {
-      out << "  Unconstrained min gain:     "
-          << 100.0 * r_ctx.lp.unconstrained_min_improvement_factor << "%\n";
+  for (const auto &component : refiner_components()) {
+    if (component.print_config) {
+      component.print_config(r_ctx, out);
     }
-    if (r_ctx.includes_algorithm(RefinementAlgorithm::LABEL_PROPAGATION)) {
-      out << "  Iteration order:            " << r_ctx.lp.iteration_order << "\n";
-    }
-  }
-
-  if (r_ctx.includes_algorithm(RefinementAlgorithm::KWAY_FM) ||
-      r_ctx.includes_algorithm(RefinementAlgorithm::UNCONSTRAINED_FM)) {
-    out << "k-way FM:\n";
-    out << "  Number of iterations:       " << r_ctx.kway_fm.num_iterations
-        << " [or improvement drops below < " << 100.0 * (1.0 - r_ctx.kway_fm.abortion_threshold)
-        << "%]\n";
-    out << "  Number of seed nodes:       ";
-    if (r_ctx.kway_fm.num_seed_nodes == 0) {
-      out << "auto (FM: " << r_ctx.kway_fm.num_seed_nodes_for_fm()
-          << ", UFM: 25 on sparse levels, 75 otherwise)\n";
-    } else {
-      out << r_ctx.kway_fm.num_seed_nodes << "\n";
-    }
-    out << "  Locking strategies:         seed nodes: "
-        << (r_ctx.kway_fm.unlock_seed_nodes ? "unlock" : "lock") << ", locally moved nodes: "
-        << (r_ctx.kway_fm.unlock_locally_moved_nodes ? "unlock" : "lock") << "\n";
-    if (r_ctx.includes_algorithm(RefinementAlgorithm::UNCONSTRAINED_FM)) {
-      out << "  Unconstrained iterations:   " << r_ctx.kway_fm.unconstrained_num_iterations << "\n";
-      out << "  Unconstrained min gain:     " << 100.0 * r_ctx.kway_fm.unconstrained_min_improvement
-          << "%\n";
-      out << "  Unconstrained penalty:      " << r_ctx.kway_fm.unconstrained_penalty_min << " -> "
-          << r_ctx.kway_fm.unconstrained_penalty_max << "\n";
-    }
-    out << "  Gain cache:                 " << r_ctx.kway_fm.gain_cache_strategy << "\n";
-  }
-
-  if (r_ctx.includes_algorithm(RefinementAlgorithm::TWOWAY_FLOW)) {
-    out << "Two-way flow:\n";
-    out << "  Min round improvement:      " << r_ctx.twoway_flow.min_round_improvement_factor
-        << "\n";
-    out << "  Max num rounds:             " << unlimited(r_ctx.twoway_flow.max_num_rounds) << "\n";
-    out << "  Time limit:                 " << unlimited(r_ctx.twoway_flow.time_limit)
-        << " minute(s)" << "\n";
-    out << "  Sequential mode:            " << yn(r_ctx.twoway_flow.run_sequentially) << "\n";
-    out << "  Free memory after round:    " << yn(r_ctx.twoway_flow.free_memory_after_round)
-        << "\n";
-
-    out << "  Scheduling:                 "
-        << yn(r_ctx.twoway_flow.scheduler.parallel, "Parallel", "Sequential") << "\n";
-    if (r_ctx.twoway_flow.scheduler.parallel) {
-      out << "    Deterministic:            " << yn(r_ctx.twoway_flow.scheduler.deterministic)
-          << "\n";
-      out << "    Search multiplier:        "
-          << r_ctx.twoway_flow.scheduler.parallel_search_multiplier << "\n";
-    }
-
-    out << "  Flow network construction:  " << "\n";
-    out << "    Deterministic:            " << yn(r_ctx.twoway_flow.construction.deterministic)
-        << "\n";
-    out << "    Border region scaling:    "
-        << r_ctx.twoway_flow.construction.border_region_scaling_factor << "\n";
-    out << "    Max border distance:      " << r_ctx.twoway_flow.construction.max_border_distance
-        << "\n";
-
-    out << "  Flow cutter:                "
-        << yn(r_ctx.twoway_flow.flow_cutter.use_whfc, "WHFC", "Built-in") << "\n";
-    out << "    Deterministic piercing:   "
-        << yn(r_ctx.twoway_flow.flow_cutter.piercing.deterministic) << "\n";
-    out << "    Determine cut-distance:   "
-        << yn(r_ctx.twoway_flow.flow_cutter.piercing.determine_distance_from_cut) << "\n";
-    out << "    Fallback heuristic:       "
-        << yn(r_ctx.twoway_flow.flow_cutter.piercing.fallback_heuristic) << "\n";
-    out << "    Bulk piercing:            "
-        << yn(r_ctx.twoway_flow.flow_cutter.piercing.bulk_piercing) << "\n";
-    if (!r_ctx.twoway_flow.flow_cutter.use_whfc) {
-      if (r_ctx.twoway_flow.flow_cutter.piercing.bulk_piercing) {
-        out << "      Round threshold:        "
-            << r_ctx.twoway_flow.flow_cutter.piercing.bulk_piercing_round_threshold << "\n";
-        out << "      Shrinking factor:       "
-            << r_ctx.twoway_flow.flow_cutter.piercing.bulk_piercing_shrinking_factor << "\n";
-      }
-      out << "    Global relabeling freq.:  "
-          << r_ctx.twoway_flow.flow_cutter.flow.global_relabeling_frequency << "\n";
-      out << "    Blocking relabel/push:    "
-          << yn(r_ctx.twoway_flow.flow_cutter.flow.parallel_blocking_resolution) << "\n";
-      out << "    Seq. discharge thresh.:   "
-          << r_ctx.twoway_flow.flow_cutter.flow.sequential_discharge_threshold << "\n";
-    }
-  }
-
-  if (r_ctx.includes_algorithm(RefinementAlgorithm::JET)) {
-    out << "Jet refinement:               " << RefinementAlgorithm::JET << "\n";
-    out << "  Gain cache:                 " << r_ctx.jet.gain_cache_strategy << "\n";
-    out << "  Balancer:                   " << r_ctx.jet.balancing_algorithm << "\n";
-    out << "  Number of rounds:           coarse " << r_ctx.jet.num_rounds_on_coarse_level
-        << ", fine " << r_ctx.jet.num_rounds_on_fine_level << "\n";
-    out << "  Number of iterations:       max " << r_ctx.jet.num_iterations << ", or "
-        << r_ctx.jet.num_fruitless_iterations << " fruitless (improvement < "
-        << 100.0 * (1 - r_ctx.jet.fruitless_threshold) << "%)\n";
-    out << "  Gain temperature:           coarse [" << r_ctx.jet.initial_gain_temp_on_coarse_level
-        << ", " << r_ctx.jet.final_gain_temp_on_coarse_level << "], " << "fine ["
-        << r_ctx.jet.initial_gain_temp_on_fine_level << ", "
-        << r_ctx.jet.final_gain_temp_on_fine_level << "]\n";
   }
 
   return out;

@@ -10,6 +10,7 @@
 #include "kaminpar-shm/coarsening/coarsener.h"
 #include "kaminpar-shm/initial_partitioning/initial_bipartitioner_worker_pool.h"
 #include "kaminpar-shm/kaminpar.h"
+#include "kaminpar-shm/partitioning/initial_strategies.h"
 #include "kaminpar-shm/partitioning/partitioner.h"
 #include "kaminpar-shm/refinement/refiner.h"
 
@@ -28,6 +29,8 @@ public:
   PartitionedGraph partition() final;
 
 private:
+  friend std::span<const KwayInitialStrategy> kway_initial_strategies();
+
   PartitionedGraph uncoarsen(PartitionedGraph p_graph);
 
   void refine(PartitionedGraph &p_graph);
@@ -43,6 +46,7 @@ private:
 
   const Graph &_input_graph;
   const Context &_input_ctx;
+  const KwayInitialStrategy &_initial_strategy;
   PartitionContext _current_p_ctx;
 
   std::unique_ptr<Coarsener> _coarsener;

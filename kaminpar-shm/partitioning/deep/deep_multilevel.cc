@@ -9,6 +9,7 @@
 
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
 #include "kaminpar-shm/factories.h"
+#include "kaminpar-shm/partitioning/catalog.h"
 #include "kaminpar-shm/partitioning/debug.h"
 #include "kaminpar-shm/partitioning/deep/async_initial_partitioning.h"
 #include "kaminpar-shm/partitioning/deep/sync_initial_partitioning.h"
@@ -37,6 +38,11 @@ DeepMultilevelPartitioner::DeepMultilevelPartitioner(
 )
     : _input_graph(input_graph),
       _input_ctx(input_ctx),
+      _initial_strategy(
+          component::lookup(
+              deep_initial_strategies(), input_ctx.partitioning.deep_initial_partitioning_mode
+          )
+      ),
       _current_p_ctx(input_ctx.partition),
       _coarsener(factory::create_coarsener(input_ctx)),
       _refiner(factory::create_refiner(input_ctx)),
@@ -60,6 +66,11 @@ void DeepMultilevelPartitioner::use_communities(
 }
 
 PartitionedGraph DeepMultilevelPartitioner::partition() {
+  if (_initial_strategy.requires_previous_partition && _community_p_ctx.k == 0) {
+    throw std::invalid_argument(
+        "Community-based initial partitioning requires a previous partition"
+    );
+  }
   cio::print_delimiter("Partitioning");
 
   if (_print_metrics) {
@@ -218,25 +229,7 @@ PartitionedGraph DeepMultilevelPartitioner::initial_partition(const Graph *graph
   // Since timers are not multi-threaded, we disable them during (parallel)
   // initial partitioning.
   DISABLE_TIMERS();
-  PartitionedGraph p_graph = [&] {
-    switch (_input_ctx.partitioning.deep_initial_partitioning_mode) {
-    case DeepInitialPartitioningMode::SEQUENTIAL:
-      return _bipartitioner_pool.bipartition(graph, 0, 1, true);
-
-    case DeepInitialPartitioningMode::SYNCHRONOUS_PARALLEL:
-      return SyncInitialPartitioner(_input_ctx, _bipartitioner_pool, _tmp_extraction_mem_pool_ets)
-          .partition(_coarsener.get(), _current_p_ctx);
-
-    case DeepInitialPartitioningMode::ASYNCHRONOUS_PARALLEL:
-      return AsyncInitialPartitioner(_input_ctx, _bipartitioner_pool, _tmp_extraction_mem_pool_ets)
-          .partition(_coarsener.get(), _current_p_ctx);
-
-    case DeepInitialPartitioningMode::COMMUNITIES:
-      return initial_partition_by_communities(graph);
-    }
-
-    __builtin_unreachable();
-  }();
+  PartitionedGraph p_graph = (this->*_initial_strategy.partition)(graph);
   ENABLE_TIMERS();
 
   if (_input_ctx.partitioning.deep_initial_partitioning_mode ==
@@ -264,6 +257,16 @@ PartitionedGraph DeepMultilevelPartitioner::initial_partition(const Graph *graph
   debug::dump_partition_hierarchy(p_graph, _coarsener->level(), "post-refinement", _input_ctx);
 
   return p_graph;
+}
+
+PartitionedGraph DeepMultilevelPartitioner::sequential_initial_partition(const Graph *graph) {
+  return _bipartitioner_pool.bipartition(graph, 0, 1, true);
+}
+
+template <typename InitialPartitioner>
+PartitionedGraph DeepMultilevelPartitioner::replicated_initial_partition(const Graph *) {
+  return InitialPartitioner(_input_ctx, _bipartitioner_pool, _tmp_extraction_mem_pool_ets)
+      .partition(_coarsener.get(), _current_p_ctx);
 }
 
 StaticArray<BlockID> DeepMultilevelPartitioner::copy_coarsest_communities() {
@@ -436,5 +439,49 @@ void DeepMultilevelPartitioner::extend_partition(PartitionedGraph &p_graph, cons
   DBG << "Partition state after extending partition to " << k_prime << " blocks:";
   DBG << debug::describe_partition_state(p_graph, _current_p_ctx);
 }
+
+std::span<const DeepInitialStrategy> deep_initial_strategies() {
+  using Mode = DeepInitialPartitioningMode;
+  using Scheme = DeepMultilevelPartitioner;
+  static constexpr DeepInitialStrategy strategies[] = {
+      {Mode::SEQUENTIAL,
+       "sequential",
+       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+       &Scheme::sequential_initial_partition},
+      {Mode::ASYNCHRONOUS_PARALLEL,
+       "async-parallel",
+       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+       &Scheme::replicated_initial_partition<AsyncInitialPartitioner>},
+      {Mode::SYNCHRONOUS_PARALLEL,
+       "sync-parallel",
+       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+       &Scheme::replicated_initial_partition<SyncInitialPartitioner>},
+      {Mode::COMMUNITIES,
+       "communities",
+       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
+       &Scheme::initial_partition_by_communities,
+       false,
+       true},
+  };
+  return strategies;
+}
+
+constinit const PartitionerComponent deep_scheme{
+    PartitioningMode::DEEP,
+    "deep",
+    {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
+    false,
+    [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
+      const auto &strategy = component::lookup(
+          deep_initial_strategies(), ctx.partitioning.deep_initial_partitioning_mode
+      );
+      if (strategy.requires_previous_partition) {
+        throw std::invalid_argument(
+            std::string(strategy.name) + " initial partitioning requires a previous partition"
+        );
+      }
+      return std::make_unique<DeepMultilevelPartitioner>(graph, ctx);
+    },
+};
 
 } // namespace kaminpar::shm

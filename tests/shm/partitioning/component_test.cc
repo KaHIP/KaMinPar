@@ -1,0 +1,122 @@
+#include <gtest/gtest.h>
+
+#include "tests/shm/graph_factories.h"
+
+#include "kaminpar-shm/context.h"
+#include "kaminpar-shm/factories.h"
+#include "kaminpar-shm/graphutils/compressed_graph_builder.h"
+#include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
+#include "kaminpar-shm/initial_partitioning/bipartitioning/initial_pool_bipartitioner.h"
+#include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
+#include "kaminpar-shm/partitioning/catalog.h"
+#include "kaminpar-shm/refinement/catalog.h"
+
+namespace kaminpar::shm::testing {
+
+TEST(PartitioningComponentsTest, StorageCapabilitiesDistinguishAnyFromAnExplicitMask) {
+  using component::Storage;
+  const Graph csr = make_grid_graph(4, 4);
+  const Graph compressed = compress(csr.csr_graph());
+  ASSERT_EQ(csr.storage(), Storage::CSR);
+  ASSERT_EQ(compressed.storage(), Storage::COMPRESSED);
+
+  constexpr auto future_storage = static_cast<Storage>(1u << 2);
+  const component::Capabilities explicit_formats{
+      Storage::CSR | Storage::COMPRESSED, component::MinimumWeights::SUPPORTED, false
+  };
+  EXPECT_TRUE(explicit_formats.supports_storage(csr.storage()));
+  EXPECT_TRUE(explicit_formats.supports_storage(compressed.storage()));
+  EXPECT_FALSE(explicit_formats.supports_storage(future_storage));
+
+  for (const auto id : {RefinementAlgorithm::LABEL_PROPAGATION, RefinementAlgorithm::KWAY_FM}) {
+    const auto &entry = component::lookup(refiner_components(), id);
+    SCOPED_TRACE(entry.name);
+    EXPECT_EQ(entry.capabilities.storage, Storage::ANY);
+    EXPECT_TRUE(entry.capabilities.supports_storage(csr.storage()));
+    EXPECT_TRUE(entry.capabilities.supports_storage(compressed.storage()));
+    EXPECT_TRUE(entry.capabilities.supports_storage(future_storage));
+    EXPECT_FALSE(entry.capabilities.supports_storage(Storage{}));
+  }
+}
+
+TEST(PartitioningComponentsTest, BuiltinNamesResolveToTheConstructedScheme) {
+  const auto names = get_partitioning_modes();
+  const Graph graph = make_grid_graph(4, 4);
+  Context ctx = create_default_context();
+  ctx.parallel.num_threads = 1;
+  ctx.partition.setup(graph, 4, 0.1);
+  for (const auto &scheme : partitioner_components()) {
+    SCOPED_TRACE(scheme.name);
+    ctx.partitioning.mode = names.at(std::string(scheme.name));
+    EXPECT_EQ(ctx.partitioning.mode, scheme.id);
+    ASSERT_NE(factory::create_partitioner(graph, ctx), nullptr);
+  }
+  ctx.partition.setup(graph, 3, 0.1);
+  EXPECT_THROW(
+      factory::create_partitioner(graph, ctx, PartitioningMode::RB), std::invalid_argument
+  );
+}
+
+TEST(PartitioningComponentsTest, InitialPortfolioUsesLegacySwitchesOrExplicitMembers) {
+  using Algorithm = InitialBipartitioningAlgorithm;
+  auto pool = create_default_context().initial_partitioning.pool;
+  pool.enable_bfs_bipartitioner = false;
+  EXPECT_EQ(
+      selected_initial_bipartitioners(pool),
+      (std::vector{Algorithm::GREEDY_GRAPH_GROWING, Algorithm::RANDOM})
+  );
+
+  pool.algorithms = {Algorithm::BFS_SHORTER_QUEUE, Algorithm::RANDOM};
+  EXPECT_EQ(selected_initial_bipartitioners(pool), pool.algorithms);
+  pool.algorithms.push_back(Algorithm::RANDOM);
+  EXPECT_THROW((void)InitialPoolBipartitioner(pool), std::invalid_argument);
+}
+
+TEST(PartitioningComponentsTest, EachInitialAlgorithmBuildsABipartition) {
+  const Graph graph = make_grid_graph(6, 6);
+  PartitionContext partition;
+  partition.setup(graph, 2, 0.1);
+  auto pool = create_default_context().initial_partitioning.pool;
+  pool.min_num_repetitions = pool.max_num_repetitions = 1;
+  for (const auto &algorithm : initial_bipartitioner_components()) {
+    SCOPED_TRACE(algorithm.name);
+    pool.algorithms = {algorithm.id};
+    InitialPoolBipartitioner bipartitioner(pool);
+    bipartitioner.set_num_repetitions(1);
+    bipartitioner.init(graph.csr_graph(), partition);
+    const auto result = bipartitioner.bipartition();
+    EXPECT_EQ(result.block_weight(0) + result.block_weight(1), graph.total_node_weight());
+    for (const NodeID u : graph.csr_graph().nodes()) {
+      EXPECT_LT(result.block(u), 2u);
+    }
+  }
+}
+
+TEST(PartitioningComponentsTest, InitialRefinerNamesAndSequentialFlowDefaults) {
+  auto config = create_default_context().initial_partitioning;
+  for (const auto *refinement : {&config.pool.refinement, &config.refinement}) {
+    EXPECT_TRUE(refinement->twoway_flow.run_sequentially);
+    EXPECT_FALSE(refinement->twoway_flow.scheduler.parallel);
+    for (const auto &entry : initial_refiner_components()) {
+      EXPECT_EQ(get_initial_refinement_algorithms().at(std::string(entry.name)), entry.id);
+      EXPECT_NE(entry.create(*refinement), nullptr);
+    }
+  }
+}
+
+TEST(PartitioningComponentsTest, NestedInitialPrerequisitesAreCheckedBeforeConstruction) {
+  const Graph graph = make_grid_graph(4, 4);
+  auto ctx = create_default_context();
+  ctx.partition.setup(graph, 3, 0.1);
+  EXPECT_THROW(
+      factory::create_partitioner(graph, ctx, PartitioningMode::KWAY), std::invalid_argument
+  );
+  ctx.partitioning.kway_initial_partitioning_mode = KwayInitialPartitioningMode::SEQUENTIAL;
+  EXPECT_NO_THROW(factory::create_partitioner(graph, ctx, PartitioningMode::KWAY));
+  ctx.partitioning.deep_initial_partitioning_mode = DeepInitialPartitioningMode::COMMUNITIES;
+  EXPECT_THROW(
+      factory::create_partitioner(graph, ctx, PartitioningMode::DEEP), std::invalid_argument
+  );
+}
+
+} // namespace kaminpar::shm::testing

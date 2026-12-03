@@ -8,6 +8,7 @@
 #include "kaminpar-shm/partitioning/deep/vcycle_deep_multilevel.h"
 
 #include "kaminpar-shm/kaminpar.h"
+#include "kaminpar-shm/partitioning/catalog.h"
 #include "kaminpar-shm/partitioning/deep/deep_multilevel.h"
 #include "kaminpar-shm/partitioning/partition_utils.h"
 
@@ -85,7 +86,8 @@ PartitionedGraph VcycleDeepMultilevelPartitioner::partition() {
   for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
     const BlockID current_k = *it;
     if (vcycle_block_weights.empty()) {
-      vcycle_block_weights.push_back(compute_max_block_weights(current_k, _input_ctx.partition, {})
+      vcycle_block_weights.push_back(
+          compute_max_block_weights(current_k, _input_ctx.partition, {})
       );
     } else {
       auto &prev_block_weights = vcycle_block_weights.back();
@@ -164,5 +166,15 @@ PartitionedGraph VcycleDeepMultilevelPartitioner::partition() {
 
   return {_input_graph, _input_ctx.partition.k, std::move(partition)};
 }
+
+constinit const PartitionerComponent vcycle_scheme{
+    PartitioningMode::VCYCLE,
+    "vcycle",
+    {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
+    false,
+    [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
+      return std::make_unique<VcycleDeepMultilevelPartitioner>(graph, ctx);
+    },
+};
 
 } // namespace kaminpar::shm

@@ -10,11 +10,9 @@
 
 #include <memory>
 
-// Partitioning schemes
-#include "kaminpar-shm/partitioning/deep/deep_multilevel.h"
-#include "kaminpar-shm/partitioning/deep/vcycle_deep_multilevel.h"
-#include "kaminpar-shm/partitioning/kway/kway_multilevel.h"
-#include "kaminpar-shm/partitioning/rb/rb_multilevel.h"
+#include "kaminpar-shm/partitioning/catalog.h"
+
+#include "kaminpar-common/math.h"
 
 // Refinement
 #include "kaminpar-shm/refinement/catalog.h"
@@ -23,23 +21,17 @@
 namespace kaminpar::shm::factory {
 
 std::unique_ptr<Partitioner> create_partitioner(const Graph &graph, const Context &ctx) {
+  return create_partitioner(graph, ctx, ctx.partitioning.mode);
+}
+
+std::unique_ptr<Partitioner>
+create_partitioner(const Graph &graph, const Context &ctx, const PartitioningMode mode) {
   SCOPED_HEAP_PROFILER("Create partitioner");
-
-  switch (ctx.partitioning.mode) {
-  case PartitioningMode::DEEP:
-    return std::make_unique<DeepMultilevelPartitioner>(graph, ctx);
-
-  case PartitioningMode::VCYCLE:
-    return std::make_unique<VcycleDeepMultilevelPartitioner>(graph, ctx);
-
-  case PartitioningMode::RB:
-    return std::make_unique<RBMultilevelPartitioner>(graph, ctx);
-
-  case PartitioningMode::KWAY:
-    return std::make_unique<KWayMultilevelPartitioner>(graph, ctx);
+  const auto &scheme = component::lookup(partitioner_components(), mode);
+  if (scheme.power_of_two_blocks_only && !math::is_power_of_2(ctx.partition.k)) {
+    throw std::invalid_argument(std::string(scheme.name) + " requires k to be a power of two");
   }
-
-  __builtin_unreachable();
+  return scheme.create(graph, ctx);
 }
 
 namespace {
