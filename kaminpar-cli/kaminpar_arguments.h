@@ -15,6 +15,8 @@
 
 namespace kaminpar::shm {
 
+std::string dump_config(Context &ctx);
+
 void create_all_options(CLI::App *app, Context &ctx);
 
 CLI::Option_group *create_graph_compression_options(CLI::App *app, Context &ctx);

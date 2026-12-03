@@ -8,7 +8,9 @@
 #include "kaminpar-cli/dkaminpar_arguments.h"
 
 #include "kaminpar-cli/CLI11.h"
+#include "kaminpar-cli/component_help.h"
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/context_io.h"
 #include "kaminpar-dist/dkaminpar.h"
 
@@ -159,7 +161,7 @@ CLI::Option_group *create_refinement_options(CLI::App *app, Context &ctx) {
           std::string("Refinement algorithm(s). Possible options are:\n") +
           get_refinement_algorithms_description()
       )
-      ->capture_default_str();
+      ->default_str(CLI::detail::to_string(ctx.refinement.algorithms));
   refinement
       ->add_flag(
           "--r-refine-coarsest-graph",
@@ -215,7 +217,7 @@ CLI::Option_group *create_colored_lp_refinement_options(CLI::App *app, Context &
           CLI::CheckedTransformer(get_label_propagation_move_execution_strategies()).description("")
       )
       ->description(R"(Strategy to decide which moves to execute:
-  - probabilistic: Assign each node a probability based on its gain and execute random moves accordingly 
+  - probabilistic: Assign each node a probability based on its gain and execute random moves accordingly
   - best:          Identify the best global moves and execute them
   - local:         Execute all local moves, risking an imbalanced partition)")
       ->capture_default_str();
@@ -414,7 +416,8 @@ CLI::Option_group *create_cluster_balancer_options(CLI::App *app, Context &ctx) 
       ->capture_default_str();
   balancer->add_option("--r-cb-strategy", ctx.refinement.cluster_balancer.cluster_strategy)
       ->transform(CLI::CheckedTransformer(get_move_set_strategies()).description(""))
-      ->description(R"(Strategy for constructing move sets:
+      ->description(
+          R"(Strategy for constructing move sets:
   - singletons:          put each node into its own set
   - greedy-batch-prefix: grow batches around nodes in the same block, use the prefix that maximizes the gain when moving the set to a non-overloaded block)"
       )
@@ -446,12 +449,9 @@ CLI::Option_group *create_coarsening_options(CLI::App *app, Context &ctx) {
   coarsening
       ->add_option("--c-global-clustering-algorithm", ctx.coarsening.global_clustering_algorithm)
       ->transform(CLI::CheckedTransformer(get_clustering_algorithms()).description(""))
-      ->description(R"(Global clustering algorithm, options are:
-  - noop:           disable global clustering
-  - lp:             parallel label propagation without active set strategy
-  - hem:            heavy edge matching
-  - hem-lp:         heavy edge matching + label propagation)")
-
+      ->description(
+          kaminpar::cli::choice_help("Global clustering algorithm", clustering_components())
+      )
       ->capture_default_str();
   coarsening->add_option(
       "--c-max-cnode-imbalance",

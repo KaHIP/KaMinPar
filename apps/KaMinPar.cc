@@ -5,6 +5,7 @@
  * @author: Daniel Seemaier
  * @date:   21.09.2021
  ******************************************************************************/
+#include <stdexcept>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -464,9 +465,7 @@ int main(int argc, char *argv[]) {
   CLI11_PARSE(cli, argc, argv);
 
   if (app.dump_config) {
-    CLI::App dump;
-    create_all_options(&dump, ctx);
-    std::cout << dump.config_to_str(true, true);
+    std::cout << dump_config(ctx);
     std::exit(1);
   }
 
@@ -642,7 +641,12 @@ int main(int argc, char *argv[]) {
     partitioner.set_uniform_max_block_weights(app.epsilon);
   }
 
-  partitioner.compute_partition(partition);
+  try {
+    partitioner.compute_partition(partition);
+  } catch (const std::invalid_argument &error) {
+    LOG_ERROR << error.what();
+    return EXIT_FAILURE;
+  }
 
   // Save graph partition
   if (!app.partition_filename.empty()) {

@@ -12,6 +12,7 @@
 #include "kaminpar-dist/timer.h"
 // clang-format on
 
+#include <stdexcept>
 #include <kagen.h>
 #include <mpi.h>
 
@@ -631,7 +632,13 @@ int main(int argc, char *argv[]) {
   std::vector<BlockID> partition(n);
   STOP_HEAP_PROFILER();
 
-  run_partitioner(partitioner, partition, app);
+  try {
+    run_partitioner(partitioner, partition, app);
+  } catch (const std::invalid_argument &error) {
+    LOG_ERROR << error.what();
+    MPI_Abort(MPI_COMM_WORLD, EXIT_FAILURE);
+    return EXIT_FAILURE;
+  }
 
   if (!app.partition_filename.empty()) {
     dist::io::partition::write(app.partition_filename, partition);

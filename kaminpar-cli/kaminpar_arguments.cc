@@ -8,11 +8,28 @@
 #include "kaminpar-cli/kaminpar_arguments.h"
 
 #include "kaminpar-cli/CLI11.h"
+#include "kaminpar-cli/component_help.h"
 
+#include "kaminpar-shm/coarsening/components.h"
 #include "kaminpar-shm/context.h"
+#include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/kaminpar.h"
+#include "kaminpar-shm/refinement/catalog.h"
+
+#include "kaminpar-common/strutils.h"
 
 namespace kaminpar::shm {
+
+std::string dump_config(Context &ctx) {
+  CLI::App dump;
+  create_all_options(&dump, ctx);
+  // CLI11 omits empty optional lists from the TOML defaults. Record an explicit
+  // empty pipeline so that loading the dump overrides the default refiners.
+  if (ctx.refinement.algorithms.empty()) {
+    return "r-algorithms=[]\n" + dump.config_to_str(true, true);
+  }
+  return dump.config_to_str(true, true);
+}
 
 void create_all_options(CLI::App *app, Context &ctx) {
   create_graph_compression_options(app, ctx);
@@ -37,13 +54,8 @@ CLI::Option_group *create_partitioning_options(CLI::App *app, Context &ctx) {
 
   // Partitioning options
   partitioning->add_option("-m,--p-mode", ctx.partitioning.mode)
-      ->transform(CLI::CheckedTransformer(get_partitioning_modes()).description(""))
-      ->description(
-          R"(Chooses the partitioning scheme:
-  - deep: Deep multilevel (also see --p-deep-* options).
-  - rb:   Recursive multilevel bipartitioning (also see --p-rb-* options).
-  - kway: k-way multilevel, initial partitioning via recursive bipartitioning (also see --p-kway-* options).)"
-      )
+      ->transform(CLI::CheckedTransformer(get_partitioning_modes()))
+      ->description("Multilevel partitioning scheme.")
       ->capture_default_str();
 
   partitioning
@@ -58,13 +70,17 @@ CLI::Option_group *create_partitioning_options(CLI::App *app, Context &ctx) {
   - sync-parallel:  All branches proceed synchronously, i.e., perform coarsening, initial partitioning and refinement in a lock-step.)"
       )
       ->capture_default_str();
-  partitioning->add_option(
-      "--p-deep-initial-partitioning-load",
-      ctx.partitioning.deep_initial_partitioning_load,
-      "Controls the fraction of cores that should be assumed during the coarse graph replication "
-      "phase of deep MGP: a value of '1' means that there will be <number of PEs> replications of "
-      "the coarsest graph."
-  );
+  partitioning
+      ->add_option(
+          "--p-deep-initial-partitioning-load",
+          ctx.partitioning.deep_initial_partitioning_load,
+          "Controls the fraction of cores that should be assumed during the coarse graph "
+          "replication "
+          "phase of deep MGP: a value of '1' means that there will be <number of PEs> replications "
+          "of "
+          "the coarsest graph."
+      )
+      ->capture_default_str();
   partitioning
       ->add_flag(
           "--p-deep-refine-after-extending",
@@ -73,7 +89,7 @@ CLI::Option_group *create_partitioning_options(CLI::App *app, Context &ctx) {
           "blocks and uncontracting the coarse graph. Might improve partition quality slightly but "
           "costs additional running time."
       )
-      ->capture_default_str();
+      ->default_str(ctx.partitioning.refine_after_extending_partition ? "true" : "false");
 
   partitioning
       ->add_flag(
@@ -82,10 +98,10 @@ CLI::Option_group *create_partitioning_options(CLI::App *app, Context &ctx) {
           "If set, performs additional k-way refinement on the toplevel (when using the recursive "
           "bipartitioning scheme)."
       )
-      ->capture_default_str();
+      ->default_str(ctx.partitioning.rb_enable_kway_toplevel_refinement ? "true" : "false");
 
   partitioning
-      ->add_flag(
+      ->add_option(
           "--p-kway-initial-partitioning-mode", ctx.partitioning.kway_initial_partitioning_mode
       )
       ->transform(CLI::CheckedTransformer(get_kway_initial_partitioning_modes()).description(""))
@@ -105,6 +121,7 @@ CLI::Option_group *create_partitioning_options(CLI::App *app, Context &ctx) {
           "will first be partitioned into 2 blocks, then 4, then 16, then 16 (standard v-cycle). "
           "See also --p-vcycle-* for further options."
       )
+      ->expected(0, -1)
       ->capture_default_str();
   partitioning
       ->add_flag(
@@ -116,7 +133,7 @@ CLI::Option_group *create_partitioning_options(CLI::App *app, Context &ctx) {
           "be further partitioned into 4 more blocks (for a total of 8 blocks). In this step, "
           "nodes may not be moved into the other block of the original bipartition."
       )
-      ->capture_default_str();
+      ->default_str(ctx.partitioning.restrict_vcycle_refinement ? "true" : "false");
 
   create_partitioning_rearrangement_options(app, ctx);
 
@@ -252,7 +269,6 @@ Also see --c-cluster-weight-multiplier.)"
           "Only use cluster ensembles on the first <arg> coarsening levels."
       )
       ->capture_default_str();
-
   coarsening
       ->add_option(
           "--c-sparsification-density-factor",
@@ -283,7 +299,6 @@ Also see --c-cluster-weight-multiplier.)"
           "target. Thus greater laziness leads to less sparsification. The default is 1."
       )
       ->capture_default_str();
-
   create_lp_coarsening_options(app, ctx);
   create_contraction_coarsening_options(app, ctx);
 
@@ -344,10 +359,9 @@ CLI::Option_group *create_contraction_coarsening_options(CLI::App *app, Context 
 
   con->add_option("--c-contraction-algorithm", ctx.coarsening.contraction.algorithm)
       ->transform(CLI::CheckedTransformer(get_contraction_algorithms()).description(""))
-      ->description(R"(Chooses the algorithm used for graph contraction:
-  - buffered:   Use an edge buffer that is partially filled (slightly faster).
-  - unbuffered: Use no edge buffer by remapping the coarse nodes (uses less memory).
-  )")
+      ->description(
+          kaminpar::cli::choice_help("Graph contraction algorithm", contraction_components())
+      )
       ->capture_default_str();
   con->add_option(
          "--c-contraction-unbuffered-impl", ctx.coarsening.contraction.unbuffered_implementation
@@ -376,9 +390,24 @@ CLI::Option_group *create_initial_partitioning_options(CLI::App *app, Context &c
   auto *ip = app->add_option_group("Initial Partitioning");
 
   ip->add_flag("--i-adaptive-epsilon", ctx.initial_partitioning.use_adaptive_epsilon)
-      ->capture_default_str();
+      ->default_str(ctx.initial_partitioning.use_adaptive_epsilon ? "true" : "false");
 
   // Pool
+  ip->add_option(
+        "--i-p-algorithms",
+        ctx.initial_partitioning.pool.algorithms,
+        "Ordered portfolio of initial bipartitioners."
+  )
+      ->expected(0, -1)
+      ->transform(
+          CLI::CheckedTransformer(component::names(initial_bipartitioner_components())) |
+          CLI::IsMember({"{}"})
+      )
+      ->default_str(
+          "[" + str::implode(selected_initial_bipartitioners(ctx.initial_partitioning.pool), ",") +
+          "]"
+      );
+
   ip->add_option("--i-p-r-algorithms", ctx.initial_partitioning.pool.refinement.algorithms)
       ->transform(CLI::CheckedTransformer(get_initial_refinement_algorithms()))
       ->description(
@@ -394,6 +423,13 @@ The following algorithms can be used:
   ip->add_option("--i-p-min-num-repetitions", ctx.initial_partitioning.pool.min_num_repetitions)
       ->capture_default_str();
   ip->add_option("--i-p-max-num-repetitions", ctx.initial_partitioning.pool.max_num_repetitions)
+      ->capture_default_str();
+  ip->add_option(
+        "--i-p-num-seed-iterations",
+        ctx.initial_partitioning.pool.num_seed_iterations,
+        "Number of BFS iterations to select pseudo-peripheral seeds."
+  )
+      ->check(CLI::PositiveNumber)
       ->capture_default_str();
 
   // Refinement
@@ -411,7 +447,6 @@ The following algorithms can be used:
 
   ip->add_option("--i-r-fm-num-iterations", ctx.initial_partitioning.refinement.fm.num_iterations)
       ->capture_default_str();
-
   return ip;
 }
 
@@ -419,20 +454,24 @@ CLI::Option_group *create_refinement_options(CLI::App *app, Context &ctx) {
   auto *refinement = app->add_option_group("Refinement");
 
   refinement->add_option("--r-algorithms", ctx.refinement.algorithms)
-      ->transform(CLI::CheckedTransformer(get_refinement_algorithms()).description(""))
+      ->expected(0, -1)
+      // CLI11 represents an empty vector by "{}" while capturing defaults and reading TOML.
+      ->transform((CLI::IsMember({"{}"}) | CLI::CheckedTransformer(get_refinement_algorithms()))
+                      .description(""))
       ->description(
-          R"(Chooses the k-way refinement algorithm(s): expects a list of algorithms which are run in sequence. Algorithms can appear multiple times in the list.
-The following algorithms can be used:
-  - noop:               No k-way refinement.
-  - overload-balancer:  Rebalancer for maximum block weights.
-  - underload-balancer: Rebalancer for minimum block weights.
-  - lp:                 Label propagation (also see --r-lp-*).
-  - unconstrained-lp:   Label propagation with temporary balance violations (also see --r-lp-*).
-  - fm:                 FM (also see --r-fm-*).
-  - unconstrained-fm:   FM with temporary balance violations (also see --r-fm-*).
-  - twoway-flow:        Two-Way Flow (also see --r-twoway-flow-*).)"
+          "K-way refiners in execution order. Entries may repeat. Choices: " +
+          [&] {
+            std::string names;
+            for (const auto &component : refiner_components()) {
+              if (!names.empty()) {
+                names += ", ";
+              }
+              names += component.name;
+            }
+            return names;
+          }()
       )
-      ->capture_default_str();
+      ->default_str(CLI::detail::to_string(ctx.refinement.algorithms));
 
   create_lp_refinement_options(app, ctx);
   create_kway_fm_refinement_options(app, ctx);

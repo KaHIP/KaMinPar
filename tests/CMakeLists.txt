@@ -305,3 +305,18 @@ if (KAMINPAR_BUILD_DISTRIBUTED)
             TIMEOUT 15 PROCESSORS 2 LABELS "distributed;growt")
     endforeach()
 endif ()
+
+if(KAMINPAR_BUILD_APPS)
+    add_test(NAME shm_cli_component_choices
+        COMMAND "${CMAKE_COMMAND}" "-DAPP=$<TARGET_FILE:KaMinParApp>"
+            "-DHELP_CHOICES=unbuffered-naive"
+            "-DSELECTORS=--p-mode;--p-kway-initial-partitioning-mode;--c-algorithm;--c-contraction-algorithm;--i-p-algorithms;--r-algorithms"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckComponentChoices.cmake")
+    if(KAMINPAR_BUILD_DISTRIBUTED)
+        add_test(NAME dist_cli_component_choices
+            COMMAND "${CMAKE_COMMAND}" "-DAPP=$<TARGET_FILE:dKaMinParApp>"
+                "-DHELP_CHOICES=local-lp;local-noop"
+                "-DSELECTORS=--mode;--i-algorithm;--r-algorithms"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckComponentChoices.cmake")
+    endif()
+endif()
