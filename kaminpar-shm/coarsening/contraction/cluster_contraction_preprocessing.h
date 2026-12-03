@@ -39,7 +39,7 @@ public:
     });
   }
 
-  void project_down(std::span<const BlockID> fine, const std::span<BlockID> coarse) final {
+  void project_down(std::span<const NodeID> fine, const std::span<NodeID> coarse) final {
     tbb::parallel_for<std::size_t>(0, fine.size(), [&](const std::size_t i) {
       __atomic_store_n(&coarse[_mapping[i]], fine[i], __ATOMIC_RELAXED);
     });

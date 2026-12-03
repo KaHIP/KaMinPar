@@ -23,9 +23,14 @@ namespace kaminpar::shm {
 
 class AbstractClusterCoarsener : public Coarsener {
 public:
-  AbstractClusterCoarsener(const Context &ctx, const PartitionContext &p_ctx);
+  AbstractClusterCoarsener(
+      const CoarseningContext &config,
+      const PartitionContext &p_ctx,
+      int num_threads,
+      std::unique_ptr<Clusterer> clusterer
+  );
 
-  void initialize(const Graph *graph) override;
+  void initialize_impl(const Graph *graph) override;
 
   [[nodiscard]] const Graph &current() const override;
 
@@ -33,7 +38,7 @@ public:
 
   PartitionedGraph uncoarsen(PartitionedGraph &&p_graph) override;
 
-  void use_communities(std::span<const NodeID> communities) override;
+  void use_communities_impl(std::span<const NodeID> communities) override;
 
   [[nodiscard]] std::span<const NodeID> current_communities() const override;
 
@@ -44,13 +49,15 @@ protected:
 
   void contract_current_graph_and_push(StaticArray<NodeID> &clustering);
 
+  void push_level(std::unique_ptr<CoarseGraph> graph);
+
   [[nodiscard]] bool has_not_converged(NodeID prev_n) const;
 
   std::unique_ptr<CoarseGraph> pop_hierarchy(PartitionedGraph &&p_graph);
 
   [[nodiscard]] bool keep_allocated_memory() const;
 
-  const Context &_ctx;
+  int _num_threads;
   const CoarseningContext &_c_ctx;
   const PartitionContext &_p_ctx;
 

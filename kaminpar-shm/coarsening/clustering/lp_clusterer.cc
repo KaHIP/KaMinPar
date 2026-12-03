@@ -165,8 +165,8 @@ private:
 
 class LPClusteringImplWrapper {
 public:
-  explicit LPClusteringImplWrapper(const CoarseningContext &c_ctx)
-      : _lp_ctx(c_ctx.clustering.lp),
+  explicit LPClusteringImplWrapper(const LabelPropagationCoarseningContext &config)
+      : _lp_ctx(config),
         _chunk_shuffled(_permutations) {}
 
   void set_max_cluster_weight(const NodeWeight max_cluster_weight) {
@@ -214,8 +214,8 @@ private:
   std::span<const NodeID> _communities;
 };
 
-LPClustering::LPClustering(const CoarseningContext &c_ctx)
-    : _impl_wrapper(std::make_unique<LPClusteringImplWrapper>(c_ctx)) {}
+LPClustering::LPClustering(const LabelPropagationCoarseningContext &config)
+    : _impl_wrapper(std::make_unique<LPClusteringImplWrapper>(config)) {}
 
 LPClustering::~LPClustering() = default;
 

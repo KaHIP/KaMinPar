@@ -291,8 +291,6 @@ template <typename Graph>
 
 } // namespace
 
-HEMClustering::HEMClustering([[maybe_unused]] const CoarseningContext &c_ctx) {}
-
 void HEMClustering::set_max_cluster_weight(const NodeWeight max_cluster_weight) {
   _max_cluster_weight = max_cluster_weight;
 }

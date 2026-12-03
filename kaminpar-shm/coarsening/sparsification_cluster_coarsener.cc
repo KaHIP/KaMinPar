@@ -29,14 +29,13 @@ SET_DEBUG(false);
 } // namespace
 
 SparsificationClusterCoarsener::SparsificationClusterCoarsener(
-    const Context &ctx, const PartitionContext &p_ctx
+    const CoarseningContext &config,
+    const PartitionContext &p_ctx,
+    int num_threads,
+    std::unique_ptr<Clusterer> clusterer
 )
-    : AbstractClusterCoarsener(ctx, p_ctx),
-      _s_ctx(ctx.coarsening.sparsification_clustering) {}
-
-void SparsificationClusterCoarsener::use_communities(std::span<const NodeID>) {
-  KAMINPAR_NOT_IMPLEMENTED_ERROR("This coarsener does not support V-cycles.");
-}
+    : AbstractClusterCoarsener(config, p_ctx, num_threads, std::move(clusterer)),
+      _s_ctx(config.sparsification_clustering) {}
 
 EdgeID SparsificationClusterCoarsener::sparsification_target(
     const EdgeID old_m, const NodeID old_n, const EdgeID new_n

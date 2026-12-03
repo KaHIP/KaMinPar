@@ -20,8 +20,7 @@ namespace kaminpar::shm::testing {
 namespace {
 
 StaticArray<NodeID> compute_hem_clustering(Graph &graph, const NodeWeight max_cluster_weight) {
-  Context ctx = create_default_context();
-  HEMClustering hem(ctx.coarsening);
+  HEMClustering hem;
   hem.set_max_cluster_weight(max_cluster_weight);
 
   StaticArray<NodeID> clustering(graph.n(), static_array::noinit);
@@ -82,8 +81,7 @@ TEST(HEMClustererTest, TwoHopMatchesNodesWithCommonHeavyNeighbor) {
 
 TEST(HEMClustererTest, RespectsCommunities) {
   Graph graph = make_graph({0, 1, 2}, {1, 0});
-  Context ctx = create_default_context();
-  HEMClustering hem(ctx.coarsening);
+  HEMClustering hem;
   hem.set_max_cluster_weight(2);
 
   const std::vector<NodeID> communities = {0, 1};
@@ -98,8 +96,7 @@ TEST(HEMClustererTest, RespectsCommunities) {
 
 TEST(HEMClustererTest, RespectsDesiredClusterCount) {
   Graph graph = make_matching_graph(2);
-  Context ctx = create_default_context();
-  HEMClustering hem(ctx.coarsening);
+  HEMClustering hem;
   hem.set_max_cluster_weight(2);
   hem.set_desired_cluster_count(graph.n());
 

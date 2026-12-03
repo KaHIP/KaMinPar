@@ -125,7 +125,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
     const Graph &graph,
     const NodeID c_n,
     StaticArray<NodeID> mapping,
-    const ContractionCoarseningContext &con_ctx,
+    const ContractionImplementation implementation,
     MemoryContext &m_ctx
 ) {
   const auto &buckets_index = m_ctx.buckets_index;
@@ -304,7 +304,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
   }};
 
   START_TIMER("Aggregate coarse edges");
-  if (con_ctx.unbuffered_implementation == ContractionImplementation::GROWING_HASH_TABLES) {
+  if (implementation == ContractionImplementation::GROWING_HASH_TABLES) {
     using EdgeCollector = DynamicRememberingFlatMap<NodeID, EdgeWeight, NodeID>;
     tbb::enumerable_thread_specific<EdgeCollector> edge_collector_ets;
 
@@ -327,7 +327,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
         flush_edges(local_buffer);
       }
     });
-  } else if (con_ctx.unbuffered_implementation == ContractionImplementation::SINGLE_PHASE) {
+  } else if (implementation == ContractionImplementation::SINGLE_PHASE) {
     using EdgeCollector = RatingMap<EdgeWeight, NodeID>;
     tbb::enumerable_thread_specific<EdgeCollector> edge_collector_ets{[&] {
       return EdgeCollector(c_n);
@@ -362,7 +362,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
         flush_edges(local_buffer);
       }
     });
-  } else if (con_ctx.unbuffered_implementation == ContractionImplementation::TWO_PHASE) {
+  } else if (implementation == ContractionImplementation::TWO_PHASE) {
     using EdgeCollector = FixedSizeSparseMap<NodeID, EdgeWeight, 65536>;
     tbb::enumerable_thread_specific<EdgeCollector> edge_collector_ets;
 
@@ -597,13 +597,13 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
 std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
     const Graph &graph,
     StaticArray<NodeID> clustering,
-    const ContractionCoarseningContext &con_ctx,
+    const ContractionImplementation implementation,
     MemoryContext &m_ctx
 ) {
   auto [c_n, mapping] = compute_mapping(graph, std::move(clustering), m_ctx);
   fill_cluster_buckets(c_n, graph, mapping, m_ctx.buckets_index, m_ctx.buckets);
   return reified(graph, [&](auto &graph) {
-    return contract_clustering_unbuffered(graph, c_n, std::move(mapping), con_ctx, m_ctx);
+    return contract_clustering_unbuffered(graph, c_n, std::move(mapping), implementation, m_ctx);
   });
 }
 

@@ -10,15 +10,11 @@
 
 #include <memory>
 
+#include "kaminpar-shm/coarsening/components.h"
 #include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/datastructures/static_array.h"
-
-// ... configurable contraction algorithms:
-#include "kaminpar-shm/coarsening/contraction/buffered_cluster_contraction.h"
-#include "kaminpar-shm/coarsening/contraction/naive_unbuffered_cluster_contraction.h"
-#include "kaminpar-shm/coarsening/contraction/unbuffered_cluster_contraction.h"
 
 namespace kaminpar::shm {
 
@@ -37,16 +33,13 @@ std::unique_ptr<CoarseGraph> contract_clustering(
     const ContractionCoarseningContext &con_ctx,
     MemoryContext &m_ctx
 ) {
-  switch (con_ctx.algorithm) {
-  case ContractionAlgorithm::BUFFERED:
-    return contract_clustering_buffered(graph, std::move(clustering), con_ctx, m_ctx);
-  case ContractionAlgorithm::UNBUFFERED:
-    return contract_clustering_unbuffered(graph, std::move(clustering), con_ctx, m_ctx);
-  case ContractionAlgorithm::UNBUFFERED_NAIVE:
-    return contract_clustering_unbuffered_naive(graph, std::move(clustering), con_ctx, m_ctx);
+  const auto &component = component::lookup(contraction_components(), con_ctx.algorithm);
+  if (!component.capabilities.supports_storage(graph.storage())) {
+    throw std::invalid_argument(
+        std::string(component.name) + " contraction does not support this graph representation"
+    );
   }
-
-  __builtin_unreachable();
+  return component.contract(graph, std::move(clustering), con_ctx, m_ctx);
 }
 
 } // namespace kaminpar::shm

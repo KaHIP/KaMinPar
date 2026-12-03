@@ -14,7 +14,12 @@ namespace kaminpar::shm {
 
 class BasicClusterCoarsener : public AbstractClusterCoarsener {
 public:
-  BasicClusterCoarsener(const Context &ctx, const PartitionContext &p_ctx);
+  BasicClusterCoarsener(
+      const CoarseningContext &config,
+      const PartitionContext &p_ctx,
+      int num_threads,
+      std::unique_ptr<Clusterer> clusterer
+  );
 
   BasicClusterCoarsener(const BasicClusterCoarsener &) = delete;
   BasicClusterCoarsener &operator=(const BasicClusterCoarsener) = delete;

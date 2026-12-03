@@ -29,7 +29,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_buffered(
     const Graph &graph,
     const NodeID c_n,
     StaticArray<NodeID> mapping,
-    const ContractionCoarseningContext &con_ctx,
+    const double edge_buffer_fill_fraction,
     MemoryContext &m_ctx
 ) {
   auto &buckets_index = m_ctx.buckets_index;
@@ -59,7 +59,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_buffered(
 
   // If there are too few fine edges then don't split the coarse nodes into chunks, as this
   // provides little memory benefits.
-  const bool split_coarse_nodes = edge_count >= 100000 && con_ctx.edge_buffer_fill_fraction < 1;
+  const bool split_coarse_nodes = edge_count >= 100000 && edge_buffer_fill_fraction < 1;
   if (!split_coarse_nodes) {
     cluster_chunks.emplace_back(0, c_n);
   } else {
@@ -78,7 +78,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_buffered(
       c_nodes[c_u + 1] = fine_degree;
     });
 
-    const EdgeID max_chunk_edge_count = edge_count * con_ctx.edge_buffer_fill_fraction;
+    const EdgeID max_chunk_edge_count = edge_count * edge_buffer_fill_fraction;
 
     NodeID chunk_start = 0;
     NodeID chunk_edge_count = 0;
@@ -277,13 +277,15 @@ std::unique_ptr<CoarseGraph> contract_clustering_buffered(
 std::unique_ptr<CoarseGraph> contract_clustering_buffered(
     const Graph &graph,
     StaticArray<NodeID> clustering,
-    const ContractionCoarseningContext &con_ctx,
+    const double edge_buffer_fill_fraction,
     MemoryContext &m_ctx
 ) {
   auto [c_n, mapping] = compute_mapping(graph, std::move(clustering), m_ctx);
   fill_cluster_buckets(c_n, graph, mapping, m_ctx.buckets_index, m_ctx.buckets);
   return reified(graph, [&](auto &graph) {
-    return contract_clustering_buffered(graph, c_n, std::move(mapping), con_ctx, m_ctx);
+    return contract_clustering_buffered(
+        graph, c_n, std::move(mapping), edge_buffer_fill_fraction, m_ctx
+    );
   });
 }
 

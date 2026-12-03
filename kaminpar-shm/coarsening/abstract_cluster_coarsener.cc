@@ -10,9 +10,9 @@
 
 #include <algorithm>
 
+#include "kaminpar-shm/coarsening/components.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
-#include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"
@@ -28,15 +28,21 @@ SET_DEBUG(false);
 }
 
 AbstractClusterCoarsener::AbstractClusterCoarsener(
-    const Context &ctx, const PartitionContext &p_ctx
+    const CoarseningContext &config,
+    const PartitionContext &p_ctx,
+    int num_threads,
+    std::unique_ptr<Clusterer> clusterer
 )
-    : _ctx(ctx),
-      _c_ctx(ctx.coarsening),
+    : Coarsener(config.algorithm),
+      _num_threads(num_threads),
+      _c_ctx(config),
       _p_ctx(p_ctx),
-      _clustering_algorithm(factory::create_clusterer(ctx)) {}
+      _clustering_algorithm(std::move(clusterer)) {}
 
-void AbstractClusterCoarsener::initialize(const Graph *graph) {
+void AbstractClusterCoarsener::initialize_impl(const Graph *graph) {
   _hierarchy.clear();
+  _communities_hierarchy.clear();
+  _input_communities = {};
   _input_graph = graph;
 }
 
@@ -48,7 +54,7 @@ std::size_t AbstractClusterCoarsener::level() const {
   return _hierarchy.size();
 }
 
-void AbstractClusterCoarsener::use_communities(std::span<const NodeID> communities) {
+void AbstractClusterCoarsener::use_communities_impl(std::span<const NodeID> communities) {
   _input_communities = communities;
   _communities_hierarchy.clear();
 }
@@ -95,7 +101,8 @@ bool AbstractClusterCoarsener::keep_allocated_memory() const {
   return level() >= _c_ctx.clustering.max_mem_free_coarsening_level;
 }
 
-void AbstractClusterCoarsener::compute_clustering_for_current_graph(StaticArray<NodeID> &clustering
+void AbstractClusterCoarsener::compute_clustering_for_current_graph(
+    StaticArray<NodeID> &clustering
 ) {
   const bool free_allocated_memory = !keep_allocated_memory();
   const NodeWeight total_node_weight = current().total_node_weight();
@@ -122,7 +129,7 @@ void AbstractClusterCoarsener::compute_clustering_for_current_graph(StaticArray<
     const double U = _c_ctx.clustering.forced_level_upper_factor;
     const double L = _c_ctx.clustering.forced_level_lower_factor;
     const BlockID k = _p_ctx.k;
-    const int p = _ctx.parallel.num_threads;
+    const int p = _num_threads;
     const NodeID C = _c_ctx.contraction_limit;
 
     if (_c_ctx.clustering.forced_kc_level) {
@@ -171,58 +178,23 @@ void AbstractClusterCoarsener::contract_current_graph_and_push(StaticArray<NodeI
   START_HEAP_PROFILER("Contract graph");
   START_TIMER("Contract graph");
 
-  _hierarchy.push_back([&] {
-    auto c_graph = contract_clustering(
-        current(), std::move(clustering), _c_ctx.contraction, _contraction_m_ctx
-    );
-    c_graph->get().set_level(level() + 1);
-    return c_graph;
-  }());
-
-  auto project_communities = [&](const std::size_t fine_n,
-                                 const NodeID *fine_ptr,
-                                 const std::size_t coarse_n,
-                                 NodeID *coarse_ptr) {
-    if constexpr (std::is_same_v<BlockID, NodeID>) {
-      const BlockID *fine = reinterpret_cast<const BlockID *>(fine_ptr);
-      BlockID *coarse = reinterpret_cast<BlockID *>(coarse_ptr);
-      _hierarchy.back()->project_down({fine, fine_n}, {coarse, coarse_n});
-    } else {
-      StaticArray<BlockID> fine(fine_n);
-      StaticArray<BlockID> coarse(coarse_n);
-
-      tbb::parallel_for<std::size_t>(0, fine_n, [&](const std::size_t i) {
-        fine[i] = static_cast<BlockID>(fine_ptr[i]);
-      });
-      _hierarchy.back()->project_down(fine, coarse);
-      tbb::parallel_for<std::size_t>(0, coarse_n, [&](const std::size_t i) {
-        coarse_ptr[i] = static_cast<NodeID>(coarse[i]);
-      });
-    }
-  };
-
-  if (!_communities_hierarchy.empty()) {
-    _communities_hierarchy.emplace_back(current().n());
-
-    const std::size_t fine_n = _communities_hierarchy[_communities_hierarchy.size() - 2].size();
-    NodeID *fine_ptr = _communities_hierarchy[_communities_hierarchy.size() - 2].data();
-    const std::size_t coarse_n = _communities_hierarchy.back().size();
-    NodeID *coarse_ptr = _communities_hierarchy.back().data();
-
-    project_communities(fine_n, fine_ptr, coarse_n, coarse_ptr);
-  } else if (!_input_communities.empty()) {
-    _communities_hierarchy.emplace_back(current().n());
-
-    const std::size_t fine_n = _input_communities.size();
-    const NodeID *fine_ptr = _input_communities.data();
-    const std::size_t coarse_n = _communities_hierarchy.back().size();
-    NodeID *coarse_ptr = _communities_hierarchy.back().data();
-
-    project_communities(fine_n, fine_ptr, coarse_n, coarse_ptr);
-  }
+  push_level(
+      contract_clustering(current(), std::move(clustering), _c_ctx.contraction, _contraction_m_ctx)
+  );
 
   STOP_TIMER();
   STOP_HEAP_PROFILER();
+}
+
+void AbstractClusterCoarsener::push_level(std::unique_ptr<CoarseGraph> graph) {
+  graph->get().set_level(level() + 1);
+  const auto fine_communities = current_communities();
+  if (!fine_communities.empty()) {
+    StaticArray<NodeID> coarse_communities(graph->get().n());
+    graph->project_down(fine_communities, coarse_communities);
+    _communities_hierarchy.push_back(std::move(coarse_communities));
+  }
+  _hierarchy.push_back(std::move(graph));
 }
 
 [[nodiscard]] bool AbstractClusterCoarsener::has_not_converged(const NodeID prev_n) const {

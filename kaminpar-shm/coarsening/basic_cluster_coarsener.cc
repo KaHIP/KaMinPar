@@ -21,8 +21,13 @@ SET_DEBUG(false);
 
 }
 
-BasicClusterCoarsener::BasicClusterCoarsener(const Context &ctx, const PartitionContext &p_ctx)
-    : AbstractClusterCoarsener(ctx, p_ctx) {}
+BasicClusterCoarsener::BasicClusterCoarsener(
+    const CoarseningContext &config,
+    const PartitionContext &p_ctx,
+    int num_threads,
+    std::unique_ptr<Clusterer> clusterer
+)
+    : AbstractClusterCoarsener(config, p_ctx, num_threads, std::move(clusterer)) {}
 
 bool BasicClusterCoarsener::coarsen() {
   START_HEAP_PROFILER("Allocation");

@@ -28,8 +28,13 @@ SET_DEBUG(false);
 
 }
 
-OverlayClusterCoarsener::OverlayClusterCoarsener(const Context &ctx, const PartitionContext &p_ctx)
-    : AbstractClusterCoarsener(ctx, p_ctx) {}
+OverlayClusterCoarsener::OverlayClusterCoarsener(
+    const CoarseningContext &config,
+    const PartitionContext &p_ctx,
+    int num_threads,
+    std::unique_ptr<Clusterer> clusterer
+)
+    : AbstractClusterCoarsener(config, p_ctx, num_threads, std::move(clusterer)) {}
 
 bool OverlayClusterCoarsener::coarsen() {
   SCOPED_HEAP_PROFILER("Level", std::to_string(_hierarchy.size()));

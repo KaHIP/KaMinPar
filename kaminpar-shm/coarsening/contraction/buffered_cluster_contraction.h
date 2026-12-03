@@ -20,8 +20,7 @@ namespace kaminpar::shm::contraction {
 std::unique_ptr<CoarseGraph> contract_clustering_buffered(
     const Graph &graph,
     StaticArray<NodeID> clustering,
-    const ContractionCoarseningContext &con_ctx,
+    const double edge_buffer_fill_fraction,
     MemoryContext &m_ctx
 );
-
 }

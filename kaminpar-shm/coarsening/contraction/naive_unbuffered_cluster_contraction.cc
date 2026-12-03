@@ -20,11 +20,7 @@ namespace {
 
 template <typename Graph>
 std::unique_ptr<CoarseGraph> contract_clustering_unbuffered_naive(
-    const Graph &graph,
-    const NodeID c_n,
-    StaticArray<NodeID> mapping,
-    [[maybe_unused]] const ContractionCoarseningContext &con_ctx,
-    MemoryContext &m_ctx
+    const Graph &graph, const NodeID c_n, StaticArray<NodeID> mapping, MemoryContext &m_ctx
 ) {
   auto &buckets_index = m_ctx.buckets_index;
   auto &buckets = m_ctx.buckets;
@@ -181,15 +177,12 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered_naive(
 } // namespace
 
 std::unique_ptr<CoarseGraph> contract_clustering_unbuffered_naive(
-    const Graph &graph,
-    StaticArray<NodeID> clustering,
-    const ContractionCoarseningContext &con_ctx,
-    MemoryContext &m_ctx
+    const Graph &graph, StaticArray<NodeID> clustering, MemoryContext &m_ctx
 ) {
   auto [c_n, mapping] = compute_mapping(graph, std::move(clustering), m_ctx);
   fill_cluster_buckets(c_n, graph, mapping, m_ctx.buckets_index, m_ctx.buckets);
   return reified(graph, [&](auto &graph) {
-    return contract_clustering_unbuffered_naive(graph, c_n, std::move(mapping), con_ctx, m_ctx);
+    return contract_clustering_unbuffered_naive(graph, c_n, std::move(mapping), m_ctx);
   });
 }
 

@@ -19,7 +19,7 @@ namespace kaminpar::shm {
  */
 class Coarsener {
 public:
-  Coarsener() = default;
+  explicit Coarsener(const CoarseningAlgorithm algorithm) : _algorithm(algorithm) {}
 
   Coarsener(const Coarsener &) = delete;
   Coarsener &operator=(const Coarsener &) = delete;
@@ -32,7 +32,7 @@ public:
   /**
    * Initializes the coarsener with a new toplevel graph.
    */
-  virtual void initialize(const Graph *graph) = 0;
+  void initialize(const Graph *graph);
 
   /**
    * Computes the next level of the graph hierarchy.
@@ -62,7 +62,7 @@ public:
     return level() == 0;
   }
 
-  virtual void use_communities(std::span<const NodeID>) {}
+  void use_communities(std::span<const NodeID> communities);
 
   [[nodiscard]] virtual std::span<const NodeID> current_communities() const {
     return {};
@@ -85,6 +85,13 @@ public:
    * afterwards.
    */
   virtual void release_allocated_memory() = 0;
+
+protected:
+  virtual void initialize_impl(const Graph *graph) = 0;
+  virtual void use_communities_impl(std::span<const NodeID>) {}
+
+private:
+  CoarseningAlgorithm _algorithm;
 };
 
 } // namespace kaminpar::shm

@@ -17,7 +17,12 @@ namespace kaminpar::shm {
 
 class OverlayClusterCoarsener : public AbstractClusterCoarsener {
 public:
-  OverlayClusterCoarsener(const Context &ctx, const PartitionContext &p_ctx);
+  OverlayClusterCoarsener(
+      const CoarseningContext &config,
+      const PartitionContext &p_ctx,
+      int num_threads,
+      std::unique_ptr<Clusterer> clusterer
+  );
 
   OverlayClusterCoarsener(const OverlayClusterCoarsener &) = delete;
   OverlayClusterCoarsener &operator=(const OverlayClusterCoarsener) = delete;

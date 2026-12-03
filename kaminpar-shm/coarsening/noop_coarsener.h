@@ -16,7 +16,9 @@ namespace kaminpar::shm {
 
 class NoopCoarsener : public Coarsener {
 public:
-  void initialize(const Graph *graph) final {
+  NoopCoarsener() : Coarsener(CoarseningAlgorithm::NOOP) {}
+
+  void initialize_impl(const Graph *graph) final {
     _graph = graph;
   }
 

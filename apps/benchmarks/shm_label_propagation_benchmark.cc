@@ -103,7 +103,7 @@ int main(int argc, char *argv[]) {
     });
   }
 
-  LPClustering lp_clustering(ctx.coarsening);
+  LPClustering lp_clustering(ctx.coarsening.clustering.lp);
   lp_clustering.set_max_cluster_weight(
       compute_max_cluster_weight<NodeWeight>(
           ctx.coarsening, ctx.partition, graph->n(), graph->total_node_weight()

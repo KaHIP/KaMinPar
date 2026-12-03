@@ -28,7 +28,7 @@ public:
 
   virtual void project_up(std::span<const BlockID> coarse, std::span<BlockID> fine) = 0;
 
-  virtual void project_down(std::span<const BlockID> fine, std::span<BlockID> coarse) = 0;
+  virtual void project_down(std::span<const NodeID> fine, std::span<NodeID> coarse) = 0;
 };
 
 namespace contraction {

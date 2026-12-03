@@ -16,17 +16,6 @@
 #include "kaminpar-shm/partitioning/kway/kway_multilevel.h"
 #include "kaminpar-shm/partitioning/rb/rb_multilevel.h"
 
-// Clusterings
-#include "kaminpar-shm/coarsening/clustering/hem_clusterer.h"
-#include "kaminpar-shm/coarsening/clustering/lp_clusterer.h"
-#include "kaminpar-shm/coarsening/clustering/noop_clusterer.h"
-
-// Coarsening
-#include "kaminpar-shm/coarsening/basic_cluster_coarsener.h"
-#include "kaminpar-shm/coarsening/noop_coarsener.h"
-#include "kaminpar-shm/coarsening/overlay_cluster_coarsener.h"
-#include "kaminpar-shm/coarsening/sparsification_cluster_coarsener.h"
-
 // Refinement
 #include "kaminpar-shm/refinement/balancer/overload_balancer.h"
 #include "kaminpar-shm/refinement/balancer/underload_balancer.h"
@@ -55,43 +44,6 @@ std::unique_ptr<Partitioner> create_partitioner(const Graph &graph, const Contex
 
   case PartitioningMode::KWAY:
     return std::make_unique<KWayMultilevelPartitioner>(graph, ctx);
-  }
-
-  __builtin_unreachable();
-}
-
-std::unique_ptr<Clusterer> create_clusterer(const Context &ctx) {
-  switch (ctx.coarsening.clustering.algorithm) {
-  case ClusteringAlgorithm::NOOP:
-    return std::make_unique<NoopClusterer>();
-
-  case ClusteringAlgorithm::LABEL_PROPAGATION:
-    return std::make_unique<LPClustering>(ctx.coarsening);
-
-  case ClusteringAlgorithm::HEAVY_EDGE_MATCHING:
-    return std::make_unique<HEMClustering>(ctx.coarsening);
-  }
-
-  __builtin_unreachable();
-}
-
-std::unique_ptr<Coarsener> create_coarsener(const Context &ctx) {
-  return create_coarsener(ctx, ctx.partition);
-}
-
-std::unique_ptr<Coarsener> create_coarsener(const Context &ctx, const PartitionContext &p_ctx) {
-  switch (ctx.coarsening.algorithm) {
-  case CoarseningAlgorithm::NOOP:
-    return std::make_unique<NoopCoarsener>();
-
-  case CoarseningAlgorithm::BASIC_CLUSTERING:
-    return std::make_unique<BasicClusterCoarsener>(ctx, p_ctx);
-
-  case CoarseningAlgorithm::OVERLAY_CLUSTERING:
-    return std::make_unique<OverlayClusterCoarsener>(ctx, p_ctx);
-
-  case CoarseningAlgorithm::SPARSIFICATION_CLUSTERING:
-    return std::make_unique<SparsificationClusterCoarsener>(ctx, p_ctx);
   }
 
   __builtin_unreachable();

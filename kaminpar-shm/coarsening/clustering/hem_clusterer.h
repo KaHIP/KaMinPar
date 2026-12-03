@@ -14,7 +14,7 @@ namespace kaminpar::shm {
 
 class HEMClustering : public Clusterer {
 public:
-  explicit HEMClustering(const CoarseningContext &c_ctx);
+  HEMClustering() = default;
 
   HEMClustering(const HEMClustering &) = delete;
   HEMClustering &operator=(const HEMClustering &) = delete;

@@ -14,15 +14,18 @@
 namespace kaminpar::shm {
 class SparsificationClusterCoarsener : public AbstractClusterCoarsener {
 public:
-  SparsificationClusterCoarsener(const Context &ctx, const PartitionContext &p_ctx);
+  SparsificationClusterCoarsener(
+      const CoarseningContext &config,
+      const PartitionContext &p_ctx,
+      int num_threads,
+      std::unique_ptr<Clusterer> clusterer
+  );
 
   SparsificationClusterCoarsener(const SparsificationClusterCoarsener &) = delete;
   SparsificationClusterCoarsener &operator=(const SparsificationClusterCoarsener) = delete;
 
   SparsificationClusterCoarsener(SparsificationClusterCoarsener &&) = delete;
   SparsificationClusterCoarsener &operator=(SparsificationClusterCoarsener &&) = delete;
-
-  void use_communities(std::span<const NodeID> communities) final;
 
   bool coarsen() final;
 

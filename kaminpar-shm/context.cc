@@ -6,6 +6,7 @@
  * @date:   13.03.2023
  ******************************************************************************/
 #include "kaminpar-shm/context.h"
+#include "kaminpar-shm/coarsening/components.h"
 
 #include <algorithm>
 #include <cmath>
@@ -157,50 +158,19 @@ std::unordered_map<std::string, EdgeOrdering> get_edge_orderings() {
 }
 
 std::ostream &operator<<(std::ostream &out, const CoarseningAlgorithm algorithm) {
-  switch (algorithm) {
-  case CoarseningAlgorithm::NOOP:
-    return out << "noop";
-  case CoarseningAlgorithm::BASIC_CLUSTERING:
-    return out << "basic-clustering";
-  case CoarseningAlgorithm::OVERLAY_CLUSTERING:
-    return out << "overlay-clustering";
-  case CoarseningAlgorithm::SPARSIFICATION_CLUSTERING:
-    return out << "sparsification-clustering";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(coarsening_components(), algorithm);
 }
 
 std::unordered_map<std::string, CoarseningAlgorithm> get_coarsening_algorithms() {
-  return {
-      {"noop", CoarseningAlgorithm::NOOP},
-      {"clustering", CoarseningAlgorithm::BASIC_CLUSTERING},
-      {"basic-clustering", CoarseningAlgorithm::BASIC_CLUSTERING},
-      {"overlay-clustering", CoarseningAlgorithm::OVERLAY_CLUSTERING},
-      {"sparsification-clustering", CoarseningAlgorithm::SPARSIFICATION_CLUSTERING},
-  };
+  return component::names(coarsening_components());
 }
 
 std::ostream &operator<<(std::ostream &out, const ClusteringAlgorithm algorithm) {
-  switch (algorithm) {
-  case ClusteringAlgorithm::NOOP:
-    return out << "noop";
-  case ClusteringAlgorithm::LABEL_PROPAGATION:
-    return out << "lp";
-  case ClusteringAlgorithm::HEAVY_EDGE_MATCHING:
-    return out << "hem";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(clustering_components(), algorithm);
 }
 
 std::unordered_map<std::string, ClusteringAlgorithm> get_clustering_algorithms() {
-  return {
-      {"noop", ClusteringAlgorithm::NOOP},
-      {"lp", ClusteringAlgorithm::LABEL_PROPAGATION},
-      {"hem", ClusteringAlgorithm::HEAVY_EDGE_MATCHING},
-      {"heavy-edge-matching", ClusteringAlgorithm::HEAVY_EDGE_MATCHING},
-  };
+  return component::names(clustering_components());
 }
 
 std::ostream &operator<<(std::ostream &out, const ClusterWeightLimit limit) {
@@ -291,24 +261,11 @@ std::unordered_map<std::string, TwoHopStrategy> get_two_hop_strategies() {
 }
 
 std::ostream &operator<<(std::ostream &out, const ContractionAlgorithm mode) {
-  switch (mode) {
-  case ContractionAlgorithm::BUFFERED:
-    return out << "buffered";
-  case ContractionAlgorithm::UNBUFFERED:
-    return out << "unbuffered";
-  case ContractionAlgorithm::UNBUFFERED_NAIVE:
-    return out << "unbuffered-naive";
-  }
-
-  return out << "<invalid>";
+  return out << component::name(contraction_components(), mode);
 }
 
 std::unordered_map<std::string, ContractionAlgorithm> get_contraction_algorithms() {
-  return {
-      {"buffered", ContractionAlgorithm::BUFFERED},
-      {"unbuffered", ContractionAlgorithm::UNBUFFERED},
-      {"unbuffered-naive", ContractionAlgorithm::UNBUFFERED_NAIVE},
-  };
+  return component::names(contraction_components());
 }
 
 std::ostream &operator<<(std::ostream &out, const ContractionImplementation mode) {
