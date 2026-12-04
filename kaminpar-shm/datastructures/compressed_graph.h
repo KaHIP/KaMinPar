@@ -162,6 +162,10 @@ public:
   // Graph operations
   //
 
+  template <typename Lambda> void with_adjacency(Lambda &&visit) const {
+    visit(*this);
+  }
+
   template <typename Lambda> inline void adjacent_nodes(const NodeID u, Lambda &&l) const {
     constexpr bool kDontDecodeEdgeWeights = std::is_invocable_v<Lambda, NodeID>;
     constexpr bool kDecodeEdgeWeights = std::is_invocable_v<Lambda, NodeID, EdgeWeight>;

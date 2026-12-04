@@ -118,7 +118,6 @@ private:
 
   void interleaved_handle_node(NodeID c_u, NodeWeight c_u_weight);
 
-  void interleaved_visit_neighbor(NodeID, NodeID c_v, EdgeWeight weight);
 
   const CSRGraph *_current_graph;
   SequentialGraphHierarchy _hierarchy;

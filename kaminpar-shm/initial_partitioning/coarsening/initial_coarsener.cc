@@ -297,21 +297,6 @@ InitialCoarsener::ContractionResult InitialCoarsener::contract_current_clusterin
   }
   _timings.interleaved1_ms += timer.elapsed();
 
-  // Here, we have the following arrays, with n -- number of nodes in current
-  // graph, c_n -- number of nodes in coarse
-  //   graph:
-  //
-  // _cluster_nodes[0..n]: first all nodes in cluster 0, then all nodes in
-  // cluster 1, ...
-  //
-  // node_mapping[0..n]: coarse node id of node 0, node 1, node 2, ...
-  //
-  // _cluster_sizes[0..c_n]: first node in the *following* cluster, i.e.,
-  //   _cluster_nodes[_cluster_sizes[0]] = first node in cluster 1
-  //   Hence, the size of cluster 0 is `_cluster_sizes[0]`, the size of cluster
-  //   1 is
-  //   `_cluster_sizes[1] - _cluster_sizes[0]` and so on
-
   timer.reset();
   {
     // note: c_node_weights is already set
@@ -319,46 +304,52 @@ InitialCoarsener::ContractionResult InitialCoarsener::contract_current_clusterin
     NodeID c_m = 0;
     c_nodes[0] = 0;
 
-    for (std::size_t i = 0; i < n; ++i) { // n might be smaller than _cluster_nodes[]
-      const NodeID u = _cluster_nodes[i];
+    const auto mapping = std::as_const(node_mapping).view();
+    const auto cluster_nodes = std::span<const NodeID>(_cluster_nodes).first(n);
+    const auto coarse_edges = c_edges.view();
+    const auto coarse_weights = c_edge_weights.view();
 
-      // node mapping points to the next coarse graph, hence we've seen all
-      // nodes in the last cluster we now add it to the coarse graph
-      if (node_mapping[u] != c_u) {
-        KASSERT(node_mapping[u] == c_u + 1);
-
-        interleaved_handle_node(c_u, c_node_weights[c_u]);
-        for (const auto c_v : _edge_weight_collector.used_entry_ids()) {
-          const EdgeWeight weight = _edge_weight_collector.get(c_v);
-          c_edges[c_m] = c_v;
-          c_edge_weights[c_m] = weight;
-          ++c_m;
-        }
-        _edge_weight_collector.clear();
-        c_nodes[++c_u] = c_m;
+    const auto flush_cluster = [&] {
+      interleaved_handle_node(c_u, c_node_weights[c_u]);
+      for (const auto c_v : _edge_weight_collector.used_entry_ids()) {
+        const EdgeWeight weight = _edge_weight_collector.get(c_v);
+        _edge_weight_collector[c_v] = 0;
+        coarse_edges[c_m] = c_v;
+        coarse_weights[c_m] = weight;
+        ++c_m;
       }
+      _edge_weight_collector.used_entry_ids().clear();
+      c_nodes[++c_u] = c_m;
+    };
 
-      _current_graph->adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
-        const NodeID c_v = node_mapping[v];
-
-        if (c_u != c_v) {
-          _edge_weight_collector[c_v] += weight;
-          interleaved_visit_neighbor(c_u, c_v, weight);
+    _current_graph->with_adjacency([&](const auto &adjacency) {
+      for (const NodeID u : cluster_nodes) {
+        if (mapping[u] != c_u) {
+          KASSERT(mapping[u] == c_u + 1);
+          flush_cluster();
         }
-      });
-    }
+
+        const auto collect_edges = [&]<bool kUpdateRatings>() {
+          adjacency.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
+            const NodeID c_v = mapping[v];
+            if (c_u != c_v) {
+              _edge_weight_collector[c_v] += weight;
+              if constexpr (kUpdateRatings) {
+                _rating_map[_clustering[c_v].leader] += weight;
+              }
+            }
+          });
+        };
+        if (_interleaved_locked) {
+          collect_edges.template operator()<false>();
+        } else {
+          collect_edges.template operator()<true>();
+        }
+      }
+    });
 
     // Finish last cluster:
-    interleaved_handle_node(c_u, c_node_weights[c_u]);
-    for (const auto c_v : _edge_weight_collector.used_entry_ids()) {
-      const EdgeWeight weight = _edge_weight_collector.get(c_v);
-
-      c_edges[c_m] = c_v;
-      c_edge_weights[c_m] = weight;
-      ++c_m;
-    }
-    c_nodes[++c_u] = c_m;
-    _edge_weight_collector.clear();
+    flush_cluster();
 
     KASSERT(c_u == c_n);
     c_edges.restrict(c_m);
@@ -443,14 +434,6 @@ void InitialCoarsener::interleaved_handle_node(const NodeID c_u, const NodeWeigh
   }
 
   _interleaved_locked = _clustering[c_u + 1].locked;
-}
-
-void InitialCoarsener::interleaved_visit_neighbor(
-    const NodeID, const NodeID c_v, const EdgeWeight weight
-) {
-  if (!_interleaved_locked) {
-    _rating_map[_clustering[c_v].leader] += weight;
-  }
 }
 
 } // namespace kaminpar::shm

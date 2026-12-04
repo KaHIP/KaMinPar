@@ -7,6 +7,9 @@
  ******************************************************************************/
 #pragma once
 
+#include <algorithm>
+#include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -20,6 +23,7 @@
 #include "kaminpar-common/constexpr_utils.h"
 #include "kaminpar-common/datastructures/static_array.h"
 #include "kaminpar-common/degree_buckets.h"
+#include "kaminpar-common/inline.h"
 #include "kaminpar-common/ranges.h"
 
 namespace kaminpar::shm {
@@ -178,92 +182,109 @@ public:
   // Graph operations
   //
 
-  template <typename Lambda> inline void adjacent_nodes(const NodeID u, Lambda &&l) const {
-    KASSERT(u < n());
-
-    constexpr bool kDontDecodeEdgeWeights = std::is_invocable_v<Lambda, NodeID>;
-    constexpr bool kDecodeEdgeWeights = std::is_invocable_v<Lambda, NodeID, EdgeWeight>;
-    static_assert(kDontDecodeEdgeWeights || kDecodeEdgeWeights);
-
-    using LambdaReturnType = std::conditional_t<
-        kDecodeEdgeWeights,
-        std::invoke_result<Lambda, NodeID, EdgeWeight>,
-        std::invoke_result<Lambda, NodeID>>::type;
-    constexpr bool kNonStoppable = std::is_void_v<LambdaReturnType>;
-
-    const auto decode_adjacent_nodes = [&](auto &&decode_edge_weight) {
-      const auto invoke_caller = [&](const EdgeID edge) {
-        if constexpr (kDecodeEdgeWeights) {
-          return l(_edges[edge], decode_edge_weight(edge));
-        } else {
-          return l(_edges[edge]);
-        }
-      };
-
-      const EdgeID from = _nodes[u];
-      const EdgeID to = _nodes[u + 1];
-      for (EdgeID edge = from; edge < to; ++edge) {
-        if constexpr (kNonStoppable) {
-          invoke_caller(edge);
-        } else {
-          const bool stop = invoke_caller(edge);
-          if (stop) {
-            return;
-          }
-        }
+private:
+  template <bool kWeighted, typename Lambda>
+  static KAMINPAR_INLINE void visit_range(
+      const EdgeID first,
+      const EdgeID last,
+      const NodeID *edges,
+      const EdgeWeight *weights,
+      Lambda &visit
+  ) {
+    const auto visit_edge = [&](const EdgeID edge) {
+      if constexpr (std::is_invocable_v<Lambda &, NodeID, EdgeWeight>) {
+        return visit(edges[edge], kWeighted ? weights[edge] : EdgeWeight{1});
+      } else {
+        return visit(edges[edge]);
       }
     };
+    for (EdgeID edge = first; edge < last; ++edge) {
+      if constexpr (std::is_void_v<decltype(visit_edge(edge))>) {
+        visit_edge(edge);
+      } else if (visit_edge(edge)) {
+        break;
+      }
+    }
+  }
 
+  static EdgeID bounded_end(const EdgeID first, const EdgeID last, const NodeID limit) {
+    return first + std::min<std::common_type_t<EdgeID, NodeID>>(last - first, limit);
+  }
+
+  template <bool kWeighted> class AdjacencyView {
+  public:
+    AdjacencyView(
+        std::span<const EdgeID> offsets,
+        std::span<const NodeID> edges,
+        std::span<const EdgeWeight> weights
+    ) : _offsets(offsets), _edges(edges), _weights(weights) {}
+
+    [[nodiscard]] static constexpr bool is_edge_weighted() { return kWeighted; }
+
+    [[nodiscard]] NodeID degree(const NodeID u) const {
+      return static_cast<NodeID>(_offsets[u + 1] - _offsets[u]);
+    }
+
+    template <typename Lambda>
+    KAMINPAR_INLINE void adjacent_nodes(const NodeID u, Lambda &&visit) const {
+      KASSERT(u < _offsets.size() && _offsets.size() - u > 1);
+      visit_edges(_offsets[u], _offsets[u + 1], visit);
+    }
+
+    template <typename Lambda>
+    KAMINPAR_INLINE void adjacent_nodes(
+        const NodeID u, const NodeID max_num_neighbors, Lambda &&visit
+    ) const {
+      KASSERT(u < _offsets.size() && _offsets.size() - u > 1);
+      const EdgeID first = _offsets[u];
+      visit_edges(first, bounded_end(first, _offsets[u + 1], max_num_neighbors), visit);
+    }
+
+  private:
+    template <typename Lambda>
+    KAMINPAR_INLINE void visit_edges(const EdgeID first, const EdgeID last, Lambda &visit) const {
+      visit_range<kWeighted>(first, last, _edges.data(), _weights.data(), visit);
+    }
+
+    std::span<const EdgeID> _offsets;
+    std::span<const NodeID> _edges;
+    std::span<const EdgeWeight> _weights;
+  };
+
+  template <typename Lambda>
+  KAMINPAR_INLINE void visit_edges(const EdgeID first, const EdgeID last, Lambda &visit) const {
+    if constexpr (std::is_invocable_v<Lambda &, NodeID, EdgeWeight>) {
+      if (is_edge_weighted()) {
+        visit_range<true>(first, last, _edges.data(), _edge_weights.data(), visit);
+        return;
+      }
+    }
+    visit_range<false>(first, last, _edges.data(), nullptr, visit);
+  }
+
+public:
+  // Select the weight mode once for a sequence of neighborhood traversals.
+  template <typename Lambda> void with_adjacency(Lambda &&visit) const {
     if (is_edge_weighted()) {
-      decode_adjacent_nodes([&](const EdgeID edge) { return _edge_weights[edge]; });
+      visit(AdjacencyView<true>(_nodes.view(), _edges.view(), _edge_weights.view()));
     } else {
-      decode_adjacent_nodes([](const EdgeID) { return 1; });
+      visit(AdjacencyView<false>(_nodes.view(), _edges.view(), _edge_weights.view()));
     }
   }
 
   template <typename Lambda>
-  inline void adjacent_nodes(const NodeID u, const NodeID max_num_neighbors, Lambda &&l) const {
+  KAMINPAR_INLINE void adjacent_nodes(const NodeID u, Lambda &&visit) const {
     KASSERT(u < n());
+    visit_edges(_nodes[u], _nodes[u + 1], visit);
+  }
 
-    constexpr bool kDontDecodeEdgeWeights = std::is_invocable_v<Lambda, NodeID>;
-    constexpr bool kDecodeEdgeWeights = std::is_invocable_v<Lambda, NodeID, EdgeWeight>;
-    static_assert(kDontDecodeEdgeWeights || kDecodeEdgeWeights);
-
-    using LambdaReturnType = std::conditional_t<
-        kDecodeEdgeWeights,
-        std::invoke_result<Lambda, NodeID, EdgeWeight>,
-        std::invoke_result<Lambda, NodeID>>::type;
-    constexpr bool kNonStoppable = std::is_void_v<LambdaReturnType>;
-
-    const auto decode_adjacent_nodes = [&](auto &&decode_edge_weight) {
-      const auto invoke_caller = [&](const EdgeID edge) {
-        if constexpr (kDecodeEdgeWeights) {
-          return l(_edges[edge], decode_edge_weight(edge));
-        } else {
-          return l(_edges[edge]);
-        }
-      };
-
-      const EdgeID from = _nodes[u];
-      const NodeID degree = static_cast<NodeID>(_nodes[u + 1] - from);
-      const EdgeID to = from + std::min(degree, max_num_neighbors);
-      for (EdgeID edge = from; edge < to; ++edge) {
-        if constexpr (kNonStoppable) {
-          invoke_caller(edge);
-        } else {
-          const bool stop = invoke_caller(edge);
-          if (stop) {
-            return;
-          }
-        }
-      }
-    };
-
-    if (is_edge_weighted()) {
-      decode_adjacent_nodes([&](const EdgeID edge) { return _edge_weights[edge]; });
-    } else {
-      decode_adjacent_nodes([](const EdgeID) { return 1; });
-    }
+  template <typename Lambda>
+  KAMINPAR_INLINE void adjacent_nodes(
+      const NodeID u, const NodeID max_num_neighbors, Lambda &&visit
+  ) const {
+    KASSERT(u < n());
+    const EdgeID first = _nodes[u];
+    visit_edges(first, bounded_end(first, _nodes[u + 1], max_num_neighbors), visit);
   }
 
   template <typename Lambda> inline void neighbors(const NodeID u, Lambda &&l) const {

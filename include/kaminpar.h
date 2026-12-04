@@ -210,7 +210,7 @@ enum class RefinementAlgorithm {
 struct LabelPropagationRefinementContext {
   std::size_t num_iterations = 5;
 
-  LabelPropagationIterationOrder iteration_order = LabelPropagationIterationOrder::CHUNK_SHUFFLED;
+  LabelPropagationIterationOrder iteration_order = LabelPropagationIterationOrder::IN_ORDER;
 
   double unconstrained_min_improvement_factor = 0.001;
 };
