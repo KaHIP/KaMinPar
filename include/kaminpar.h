@@ -275,9 +275,12 @@ struct KwayFMRefinementContext {
   }
 
   [[nodiscard]] NodeID num_seed_nodes_for_ufm(const NodeID n, const EdgeID m) const {
-    // Preserve Eco's original search budget without replacing explicit caller settings.
-    const NodeID automatic = std::uint64_t{m} < 6 * std::uint64_t{n} ? 25 : 75;
-    return num_seed_nodes == 0 ? automatic : num_seed_nodes;
+    if (num_seed_nodes != 0) {
+      return num_seed_nodes;
+    }
+    const NodeID minimum = std::uint64_t{m} < 6 * std::uint64_t{n} ? 25 : 75;
+    // Combine more seeds on large levels to amortize unsuccessful localized searches.
+    return std::clamp<NodeID>(n / 256, minimum, minimum == 25 ? 100 : 240);
   }
 };
 
