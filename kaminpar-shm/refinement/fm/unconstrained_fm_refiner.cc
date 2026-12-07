@@ -25,6 +25,7 @@
 #include "kaminpar-shm/refinement/catalog.h"
 #include "kaminpar-shm/refinement/fm/border_nodes.h"
 #include "kaminpar-shm/refinement/fm/node_tracker.h"
+#include "kaminpar-shm/refinement/fm/small_boundary.h"
 #include "kaminpar-shm/refinement/fm/stopping_policies.h"
 #include "kaminpar-shm/refinement/jet/jet_refiner.h"
 
@@ -1841,6 +1842,9 @@ bool UnconstrainedFMRefiner::refine(PartitionedGraph &p_graph, const PartitionCo
     core->initialize(partition.graph());
     return core->refine(partition, p_ctx);
   };
+  auto search = [&](PartitionedGraph &partition) {
+    return search_with(partition, _ctx);
+  };
   const auto &fm = _ctx.config;
   const auto &graph = p_graph.graph();
   const bool fine_level = graph.n() == _ctx.input_partition.n;
@@ -1883,7 +1887,20 @@ bool UnconstrainedFMRefiner::refine(PartitionedGraph &p_graph, const PartitionCo
     polish.initialize(graph);
     return polish.refine(p_graph, p_ctx) || improved_on_restart || improved;
   }
-  return search_with(p_graph, _ctx);
+  if (fm.num_iterations > 0 && fm.num_seed_nodes == 0 &&
+      fm.gain_cache_strategy == GainCacheStrategy::AUTO && metrics::is_balanced(p_graph, p_ctx) &&
+      metrics::is_min_balanced(p_graph, p_ctx)) {
+    const auto outcome = reified(p_graph, [&](const auto &graph) -> std::optional<bool> {
+      if (const auto reduced = ufm::refine_small_boundary(graph, p_graph, search)) {
+        return reduced;
+      }
+      return std::nullopt;
+    });
+    if (outcome) {
+      return *outcome;
+    }
+  }
+  return search(p_graph);
 }
 
 constinit const RefinerComponent ufm_refiner_component{
