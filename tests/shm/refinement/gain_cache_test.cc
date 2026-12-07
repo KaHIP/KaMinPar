@@ -79,6 +79,28 @@ TYPED_TEST(GainCacheTest, ScalarAndPairQueriesSupportAliasedBlocks) {
   check();
 }
 
+TEST(DeltaGainCacheTest, NewlyAdjacentBlockReportsItsConnectionWeight) {
+  const Graph graph = make_star_graph(3);
+  for (const BlockID k : {4u, 32u}) {
+    auto p_graph = make_p_graph(graph, k, {0, 0, 1, 1});
+    Context ctx = create_default_context();
+    LargeKCompactHashingGainCache<CSRGraph> cache(ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), k);
+    cache.initialize(graph.csr_graph(), p_graph);
+    DeltaPartitionedGraph delta(&p_graph);
+    decltype(cache)::DeltaGainCache delta_cache(cache, delta);
+    delta.set_block(2, 3);
+    delta_cache.move(2, 1, 3);
+    std::vector<EdgeWeight> reported;
+    delta_cache.gains(0, 0, [&](const BlockID to, auto &&conn) {
+      if (to == 3) {
+        reported.push_back(conn());
+      }
+    });
+    EXPECT_THAT(reported, ::testing::ElementsAre(1));
+    EXPECT_EQ(delta_cache.gain(0, 0, 3), 0);
+  }
+}
+
 TEST(OnTheFlyGainCacheTest, ReinitializationCanGrowTheBlockRange) {
   const Graph graph = make_complete_graph(6);
   Context ctx = create_default_context();

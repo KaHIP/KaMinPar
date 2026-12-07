@@ -135,7 +135,11 @@ public:
       for (const BlockID to : it->second) {
         if (to != from) {
           lambda(to, [&] {
-            return _gain_cache.gain(node, from, to) + conn_delta(node, to) - conn_from_delta;
+            if constexpr (kIteratesExactGains) {
+              return _gain_cache.gain(node, from, to) + conn_delta(node, to) - conn_from_delta;
+            } else {
+              return conn(node, to);
+            }
           });
         }
       }
