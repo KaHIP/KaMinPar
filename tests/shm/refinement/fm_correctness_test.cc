@@ -92,6 +92,13 @@ TEST(FMBorderNodesTest, ReinitializationDiscardsOldNodesAndResetsOwnership) {
   );
   EXPECT_EQ(visits, (std::array<unsigned, 2>{1, 1}));
 
+  border.init_precomputed(small_partition, std::array<NodeID, 2>{0, 1});
+  ASSERT_EQ(border.poll(1, 1, [&](NodeID u) { tracker.set(u, fm::NodeTracker::UNLOCKED); }), 1u);
+  EXPECT_EQ(
+      border.poll(std::numeric_limits<NodeID>::max(), 1, [](NodeID u) { EXPECT_EQ(u, 1u); }), 1u
+  );
+  EXPECT_FALSE(border.has_more());
+
   border.init_precomputed(small_partition, std::array<NodeID, 1>{1});
   EXPECT_EQ(border.poll(2, 1, [](const NodeID u) { EXPECT_EQ(u, 1u); }), 1u);
   border.init(small_partition);
