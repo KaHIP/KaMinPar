@@ -68,10 +68,6 @@ bool SparsificationClusterCoarsener::coarsen() {
   SCOPED_HEAP_PROFILER("Level", std::to_string(_hierarchy.size()));
   SCOPED_TIMER("Level", std::to_string(_hierarchy.size()));
 
-  KASSERT(
-      current().is_csr(), "This coarsener only supports uncompressed input graphs.", assert::always
-  );
-
   START_HEAP_PROFILER("Allocation");
   StaticArray<NodeID> clustering(current().n(), static_array::noinit);
   STOP_HEAP_PROFILER();
