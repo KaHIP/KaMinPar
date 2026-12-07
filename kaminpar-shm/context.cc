@@ -169,6 +169,25 @@ std::unordered_map<std::string, CoarseningAlgorithm> get_coarsening_algorithms()
   return component::names(coarsening_components());
 }
 
+std::ostream &operator<<(std::ostream &out, const SparsificationAlgorithm algorithm) {
+  switch (algorithm) {
+  case SparsificationAlgorithm::WEIGHT_THRESHOLD:
+    return out << "weight-threshold";
+  case SparsificationAlgorithm::WEIGHTED_UNIFORM_RANDOM_SAMPLING:
+    return out << "weighted-uniform-random";
+  }
+
+  return out << "<invalid>";
+}
+
+std::unordered_map<std::string, SparsificationAlgorithm> get_sparsification_algorithms() {
+  return {
+      {"weight-threshold", SparsificationAlgorithm::WEIGHT_THRESHOLD},
+      {"weighted-uniform-random", SparsificationAlgorithm::WEIGHTED_UNIFORM_RANDOM_SAMPLING},
+      {"wur", SparsificationAlgorithm::WEIGHTED_UNIFORM_RANDOM_SAMPLING},
+  };
+}
+
 std::ostream &operator<<(std::ostream &out, const ClusteringAlgorithm algorithm) {
   return out << component::name(clustering_components(), algorithm);
 }
@@ -550,6 +569,9 @@ std::ostream &operator<<(std::ostream &out, const CoarseningContext &c_ctx) {
   if (c_ctx.algorithm == CoarseningAlgorithm::OVERLAY_CLUSTERING) {
     out << "  Overlays:" << "\n";
     out << "    Number of overlays:       " << (2 << c_ctx.overlay_clustering.num_levels) << "\n";
+  }
+  if (c_ctx.algorithm == CoarseningAlgorithm::SPARSIFICATION_CLUSTERING) {
+    out << "  Sparsification algorithm:   " << c_ctx.sparsification_clustering.algorithm << "\n";
   }
 
   out << "Contraction algorithm:        " << c_ctx.contraction.algorithm << "\n";

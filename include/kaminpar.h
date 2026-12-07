@@ -172,10 +172,16 @@ struct OverlayClusterCoarseningContext {
   int max_level = std::numeric_limits<int>::max();
 };
 
+enum class SparsificationAlgorithm {
+  WEIGHT_THRESHOLD,
+  WEIGHTED_UNIFORM_RANDOM_SAMPLING,
+};
+
 struct SparsificationClusterCoarseningContext {
   double density_target_factor = 0.5;
   double edge_target_factor = 0.5;
   double laziness_factor = 4.0;
+  SparsificationAlgorithm algorithm = SparsificationAlgorithm::WEIGHT_THRESHOLD;
 };
 
 struct CoarseningContext {

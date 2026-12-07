@@ -7,6 +7,12 @@
  ******************************************************************************/
 #include "kaminpar-shm/coarsening/sparsification_cluster_coarsener.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <optional>
+
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction_preprocessing.h"
 #include "kaminpar-shm/coarsening/contraction/sparsification_cluster_contraction.h"
@@ -25,6 +31,18 @@ namespace kaminpar::shm {
 namespace {
 
 SET_DEBUG(false);
+
+double edge_sample(const NodeID u, const NodeID v, const std::uint64_t seed) {
+  std::uint64_t hash = ((static_cast<std::uint64_t>(std::max(u, v)) << 32) | std::min(u, v)) + seed;
+  hash ^= hash >> 33;
+  hash *= 0xff51afd7ed558ccdULL;
+  hash ^= hash >> 33;
+  hash *= 0xc4ceb9fe1a85ec53ULL;
+  hash ^= hash >> 33;
+
+  constexpr auto max_sample = std::numeric_limits<std::uint32_t>::max();
+  return static_cast<double>(hash & max_sample) / max_sample;
+}
 
 } // namespace
 
@@ -88,54 +106,46 @@ bool SparsificationClusterCoarsener::coarsen() {
   if (unsparsified_m > _s_ctx.laziness_factor * target_sparsified_m) {
     using namespace contraction;
 
-    auto *coarsened_downcast = dynamic_cast<CoarseGraphImpl *>(coarsened.get());
-    StaticArray<NodeID> mapping = std::move(coarsened_downcast->get_mapping());
-    Graph graph = std::move(coarsened_downcast->get());
-    CSRGraph &csr = as_concrete_graph<CSRGraph>(graph);
-
+    auto &csr = as_concrete_graph<CSRGraph>(coarsened->get());
     const NodeID c_n = csr.n();
-    const EdgeID c_m = csr.m();
+    const EdgeWeight total_edge_weight = csr.total_edge_weight();
+    const bool use_weighted_uniform =
+        _s_ctx.algorithm == SparsificationAlgorithm::WEIGHTED_UNIFORM_RANDOM_SAMPLING;
+    StaticArray<EdgeWeight> c_edge_weights;
+    if (!use_weighted_uniform) {
+      c_edge_weights = csr.take_raw_edge_weights();
+    }
 
-    CSRGraph sparsified = [&] {
-      // Free the contracted, unsparsified graph before we determine the threshold edge weight
-      // This reduces overall peak memory.
-      // !! This invalidates the `csr` reference !!
-      StaticArray<EdgeWeight> c_edge_weights = csr.take_raw_edge_weights();
-      {
-        ((void)std::move(graph));
-      }
+    auto *coarsened_impl = dynamic_cast<CoarseGraphImpl *>(coarsened.get());
+    StaticArray<NodeID> mapping = std::move(coarsened_impl->get_mapping());
+    // Keep only the data that the sampler needs from the unsparsified graph.
+    coarsened.reset();
 
-      // Sorted cluster buckets might have changed due to the node remapping --> re-do
-      // preprocessing for cluster contraction
-      fill_cluster_buckets(
-          c_n, current(), mapping, _contraction_m_ctx.buckets_index, _contraction_m_ctx.buckets
-      );
+    // The first contraction may have remapped clusters.
+    fill_cluster_buckets(
+        c_n, current(), mapping, _contraction_m_ctx.buckets_index, _contraction_m_ctx.buckets
+    );
 
-      auto recontracted = [&]() {
-        SCOPED_TIMER("Sparsification");
-        return recontract_with_threshold_sparsification(
-            c_n, c_m, std::move(c_edge_weights), std::move(mapping), target_sparsified_m
+    auto sparsified = [&] {
+      SCOPED_TIMER("Sparsification");
+      if (use_weighted_uniform) {
+        return recontract_with_weighted_uniform_sampling(
+            c_n, total_edge_weight, std::move(mapping), target_sparsified_m
         );
-      }();
-
-      // Contraction code is racy: mapping might have changed
-      auto *recontracted_impl = dynamic_cast<CoarseGraphImpl *>(recontracted.get());
-      mapping = std::move(recontracted_impl->get_mapping());
-      return std::move(as_concrete_graph<CSRGraph>(recontracted->get()));
+      }
+      return recontract_with_threshold_sparsification(
+          c_n, unsparsified_m, std::move(c_edge_weights), std::move(mapping), target_sparsified_m
+      );
     }();
 
     _prev_sparsification_target_m = target_sparsified_m;
-    _prev_sparsified_m = sparsified.m();
+    _prev_sparsified_m = sparsified->get().m();
     _prev_unsparsified_m = unsparsified_m;
 
-    DBG << "Sparsified from " << unsparsified_m << " to " << sparsified.m()
+    DBG << "Sparsified from " << unsparsified_m << " to " << _prev_sparsified_m
         << " edges (target: " << target_sparsified_m << ")";
 
-    _hierarchy.push_back(
-        std::make_unique<contraction::CoarseGraphImpl>(
-            Graph(std::make_unique<CSRGraph>(std::move(sparsified))), std::move(mapping)
-        )
-    );
+    _hierarchy.push_back(std::move(sparsified));
   } else {
     DBG << "Coarse graph does not require sparsification";
     _hierarchy.push_back(std::move(coarsened));
@@ -167,7 +177,7 @@ SparsificationClusterCoarsener::recontract_with_threshold_sparsification(
         as_concrete_graph<CSRGraph>(current()),
         std::move(mapping),
         c_n,
-        [](const NodeID, const EdgeWeight, const NodeID) { return false; },
+        [](NodeID, EdgeWeight, NodeID) -> std::optional<EdgeWeight> { return std::nullopt; },
         _c_ctx.contraction,
         _contraction_m_ctx
     );
@@ -197,23 +207,52 @@ SparsificationClusterCoarsener::recontract_with_threshold_sparsification(
   const std::size_t seed =
       Random::instance().random_index(0, std::numeric_limits<std::size_t>::max());
 
-  auto throw_dice = [&](const NodeID u, const NodeID v) {
-    std::size_t hash = ((static_cast<std::size_t>(std::max(u, v)) << 32) |
-                        static_cast<std::size_t>(std::min(u, v))) +
-                       seed;
-
-    hash ^= hash >> 33;
-    hash *= 0xff51afd7ed558ccdL;
-    hash ^= hash >> 33;
-    hash *= 0xc4ceb9fe1a85ec53L;
-    hash ^= hash >> 33;
-
-    hash &= (1ul << 32) - 1;
-    return 1.0 * hash / ((1ul << 32) - 1) < threshold_probability;
+  auto sample_edge =
+      [&](const NodeID u, const EdgeWeight w, const NodeID v) -> std::optional<EdgeWeight> {
+    if (w > threshold_weight ||
+        (w == threshold_weight && edge_sample(u, v, seed) < threshold_probability)) {
+      return w;
+    }
+    return std::nullopt;
   };
 
-  auto sample_edge = [&](const NodeID u, const EdgeWeight w, const NodeID v) {
-    return w > threshold_weight || (w == threshold_weight && throw_dice(u, v));
+  return contract_and_sparsify_clustering(
+      as_concrete_graph<CSRGraph>(current()),
+      std::move(mapping),
+      c_n,
+      sample_edge,
+      _c_ctx.contraction,
+      _contraction_m_ctx
+  );
+}
+
+std::unique_ptr<CoarseGraph>
+SparsificationClusterCoarsener::recontract_with_weighted_uniform_sampling(
+    const NodeID c_n,
+    const EdgeWeight total_edge_weight,
+    StaticArray<NodeID> mapping,
+    const EdgeID target_m
+) {
+  // Both the target and total weight count both orientations of each undirected edge.
+  const double probability_factor =
+      total_edge_weight > 0 ? static_cast<double>(target_m) / total_edge_weight : 0.0;
+  const std::size_t seed =
+      Random::instance().random_index(0, std::numeric_limits<std::size_t>::max());
+
+  auto sample_edge =
+      [&](const NodeID u, const EdgeWeight w, const NodeID v) -> std::optional<EdgeWeight> {
+    const double expected_weight = probability_factor * w;
+    if (expected_weight >= 1.0) {
+      const double rounded_weight = std::round(expected_weight);
+      constexpr EdgeWeight max_weight = std::numeric_limits<EdgeWeight>::max();
+      return rounded_weight < static_cast<double>(max_weight)
+                 ? static_cast<EdgeWeight>(rounded_weight)
+                 : max_weight;
+    }
+    if (edge_sample(u, v, seed) < expected_weight) {
+      return 1;
+    }
+    return std::nullopt;
   };
 
   return contract_and_sparsify_clustering(

@@ -40,6 +40,10 @@ private:
       EdgeID target_m
   );
 
+  std::unique_ptr<CoarseGraph> recontract_with_weighted_uniform_sampling(
+      NodeID c_n, EdgeWeight total_edge_weight, StaticArray<NodeID> mapping, EdgeID target_m
+  );
+
   EdgeID sparsification_target(EdgeID old_m, NodeID old_n, EdgeID new_m) const;
 
   const SparsificationClusterCoarseningContext &_s_ctx;
