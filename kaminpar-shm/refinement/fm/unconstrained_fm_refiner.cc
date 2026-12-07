@@ -1365,13 +1365,50 @@ private:
 
     // Each phase locks a vertex after moving it. Interleaving merges its FM and
     // rebalancing moves (or cancels a round trip), leaving distinct moved vertices.
-    tbb::parallel_for<std::size_t>(0, num_moves, [&](const std::size_t i) {
-      const GlobalMove move = _shared->round_moves[i];
-      if (move.valid && p_graph.block(move.node) == move.to) {
-        p_graph.set_block(move.node, move.from);
-      }
-    });
-    KASSERT(round_start_cut == metrics::edge_cut(p_graph), "incorrect initial labels", assert::heavy);
+    const bool parallel_scoring = num_moves >= 256;
+    std::vector<EdgeWeight> gains;
+    auto &move_index = _shared->shared_pq_handles;
+    constexpr auto invalid = SharedBinaryMaxHeap<EdgeWeight>::kInvalidID;
+    if (parallel_scoring) {
+      // The worker heaps have been cleared. Their invalid handles can temporarily
+      // index the moves without allocating or clearing a graph-sized array.
+      gains.resize(num_moves);
+      tbb::parallel_for<std::size_t>(0, num_moves, [&](const std::size_t i) {
+        GlobalMove &move = _shared->round_moves[i];
+        if (move.valid && p_graph.block(move.node) == move.to) {
+          KASSERT(move_index[move.node] == invalid);
+          move_index[move.node] = i;
+        } else {
+          move.valid = false;
+        }
+      });
+      tbb::parallel_for<std::size_t>(0, num_moves, [&](const std::size_t i) {
+        const GlobalMove move = _shared->round_moves[i];
+        if (!move.valid) {
+          return;
+        }
+        // Labels still represent the final partition. Later moves have not
+        // happened yet at prefix i, so use their source on the shared edge.
+        EdgeWeight gain = 0;
+        graph.adjacent_nodes(move.node, [&](const NodeID v, const EdgeWeight w) {
+          const std::size_t j = move_index[v];
+          const BlockID block =
+              (j != invalid && j >= i) ? _shared->round_moves[j].from : p_graph.block(v);
+          gain += (block == move.to) ? w : (block == move.from) ? -w : 0;
+        });
+        gains[i] = gain;
+      });
+    } else {
+      tbb::parallel_for<std::size_t>(0, num_moves, [&](const std::size_t i) {
+        const GlobalMove move = _shared->round_moves[i];
+        if (move.valid && p_graph.block(move.node) == move.to) {
+          p_graph.set_block(move.node, move.from);
+        }
+      });
+      KASSERT(
+          round_start_cut == metrics::edge_cut(p_graph), "incorrect initial labels", assert::heavy
+      );
+    }
 
     std::vector<BlockWeight> block_weights = round_start_block_weights;
     std::size_t infeasible_blocks = 0;
@@ -1403,16 +1440,20 @@ private:
       if (!move.valid) {
         continue;
       }
-      if (p_graph.block(move.node) != move.from) {
+      if (!parallel_scoring && p_graph.block(move.node) != move.from) {
         continue;
       }
 
-      current_cut -= compute_move_gain(graph, p_graph, move.node, move.from, move.to);
+      current_cut -= parallel_scoring
+                         ? gains[i]
+                         : compute_move_gain(graph, p_graph, move.node, move.from, move.to);
 
       const NodeWeight weight = graph.node_weight(move.node);
       update_block_weight(move.from, block_weights[move.from] - weight);
       update_block_weight(move.to, block_weights[move.to] + weight);
-      p_graph.set_block(move.node, move.to);
+      if (!parallel_scoring) {
+        p_graph.set_block(move.node, move.to);
+      }
       applied_moves[i] = 1;
 
       if (infeasible_blocks == 0 && current_cut <= best_cut) {
@@ -1427,17 +1468,19 @@ private:
       }
     }
 
-    for (std::size_t i = num_moves; i-- > best_prefix;) {
+    tbb::parallel_for<std::size_t>(0, num_moves, [&](const std::size_t i) {
       if (!applied_moves[i]) {
-        continue;
+        return;
       }
-
       const GlobalMove move = _shared->round_moves[i];
-      if (p_graph.block(move.node) == move.to) {
+      if (parallel_scoring) {
+        move_index[move.node] = invalid;
+      }
+      if (i >= best_prefix && p_graph.block(move.node) == move.to) {
         _shared->gain_cache.move(move.node, move.to, move.from);
         p_graph.set_block(move.node, move.from);
       }
-    }
+    });
 
     _shared->round_moves.clear();
     return best_cut;
