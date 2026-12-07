@@ -269,6 +269,13 @@ Also see --c-cluster-weight-multiplier.)"
           "Only use cluster ensembles on the first <arg> coarsening levels."
       )
       ->capture_default_str();
+  coarsening->add_option("--c-sparsification", ctx.coarsening.sparsification_clustering.algorithm)
+      ->transform(CLI::CheckedTransformer(get_sparsification_algorithms()).description(""))
+      ->description(
+          "Edge sampling for sparsification-clustering. Choose weight-threshold or "
+          "weighted-uniform-random (wur)."
+      )
+      ->capture_default_str();
   coarsening
       ->add_option(
           "--c-sparsification-density-factor",

@@ -28,12 +28,13 @@
 
 namespace kaminpar::shm::contraction {
 
-template <typename Predicate>
+// The sampler must return the same result for both orientations and on repeated calls.
+template <typename Sampler>
 std::unique_ptr<CoarseGraph> contract_and_sparsify_clustering(
     const CSRGraph &graph,
     StaticArray<NodeID> mapping,
     const NodeID c_n,
-    Predicate &&predicate,
+    Sampler &&sample_edge,
     const ContractionCoarseningContext &con_ctx,
     MemoryContext &m_ctx
 ) {
@@ -93,9 +94,9 @@ std::unique_ptr<CoarseGraph> contract_and_sparsify_clustering(
     c_node_weights[new_c_u] = c_u_weight;
 
     for (const auto [c_v, weight] : map.entries()) {
-      if (predicate(c_u, weight, c_v)) {
+      if (const auto sampled_weight = sample_edge(c_u, weight, c_v)) {
         c_edges[edge] = c_v;
-        c_edge_weights[edge] = weight;
+        c_edge_weights[edge] = *sampled_weight;
         edge += 1;
       }
     }
@@ -147,7 +148,7 @@ std::unique_ptr<CoarseGraph> contract_and_sparsify_clustering(
 
     std::size_t degree = 0;
     for (const auto [c_v, weight] : edge_collector.entries()) {
-      degree += predicate(c_u, weight, c_v);
+      degree += sample_edge(c_u, weight, c_v).has_value();
     }
 
     if (NeighborhoodsBuffer::exceeds_capacity(degree)) {
@@ -172,8 +173,8 @@ std::unique_ptr<CoarseGraph> contract_and_sparsify_clustering(
 
     neighborhood_buffer.add(c_u, degree, c_u_weight, [&](auto &&l) {
       for (const auto [c_v, weight] : edge_collector.entries()) {
-        if (predicate(c_u, weight, c_v)) {
-          l(c_v, weight);
+        if (const auto sampled_weight = sample_edge(c_u, weight, c_v)) {
+          l(c_v, *sampled_weight);
         }
       }
     });
@@ -368,15 +369,15 @@ std::unique_ptr<CoarseGraph> contract_and_sparsify_clustering(
       edge_collector.iterate_and_reset([&](const auto, const auto &local_neighbors) {
         std::size_t degree = 0;
         for (const auto [c_v, w] : local_neighbors) {
-          degree += predicate(c_u, w, c_v);
+          degree += sample_edge(c_u, w, c_v).has_value();
         }
 
         EdgeID local_cur_edge = __atomic_fetch_add(&cur_edge, degree, __ATOMIC_RELAXED);
 
         for (const auto [c_v, w] : local_neighbors) {
-          if (predicate(c_u, w, c_v)) {
+          if (const auto sampled_weight = sample_edge(c_u, w, c_v)) {
             c_edges[local_cur_edge] = c_v;
-            c_edge_weights[local_cur_edge] = w;
+            c_edge_weights[local_cur_edge] = *sampled_weight;
             local_cur_edge += 1;
           }
         }
