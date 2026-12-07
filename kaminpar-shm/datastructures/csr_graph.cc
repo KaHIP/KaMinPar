@@ -133,6 +133,11 @@ CSRGraph::CSRGraph(
     _max_edge_weight = *std::max_element(_edge_weights.begin(), _edge_weights.end());
   }
 
+  _max_degree = 0;
+  for (const NodeID u : this->nodes()) {
+    _max_degree = std::max(_max_degree, degree(u));
+  }
+
   // TODO: Use a sequential routine to initialize degree buckets since work isolation can otherwise
   // be violated. However, this does not currently pose a problem as it is not called in parallel.
   init_degree_buckets();
