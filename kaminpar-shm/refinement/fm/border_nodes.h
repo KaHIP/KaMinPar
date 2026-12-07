@@ -7,6 +7,7 @@
 
 #include <vector>
 
+#include <tbb/blocked_range.h>
 #include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_for.h>
 
@@ -26,13 +27,25 @@ public:
         _node_tracker(node_tracker) {}
 
   void init(const PartitionedGraph &p_graph) {
-    tbb::enumerable_thread_specific<std::vector<NodeID>> local_border_nodes;
+    init(p_graph, [&] {
+      return [&](const NodeID u) {
+        return _gain_cache.is_border_node(u, p_graph.block(u));
+      };
+    });
+  }
 
-    tbb::parallel_for<NodeID>(0, p_graph.graph().n(), [&](const NodeID u) {
-      if (_gain_cache.is_border_node(u, p_graph.block(u))) {
-        local_border_nodes.local().push_back(u);
+  template <typename MakePredicate>
+  void init(const PartitionedGraph &p_graph, MakePredicate &&make_predicate) {
+    tbb::enumerable_thread_specific<std::vector<NodeID>> local_border_nodes;
+    tbb::parallel_for(tbb::blocked_range<NodeID>(0, p_graph.n()), [&](const auto &range) {
+      auto &nodes = local_border_nodes.local();
+      auto is_border = make_predicate();
+      for (NodeID u = range.begin(); u != range.end(); ++u) {
+        if (is_border(u)) {
+          nodes.push_back(u);
+        }
+        _node_tracker.set(u, NodeTracker::UNLOCKED);
       }
-      _node_tracker.set(u, 0);
     });
 
     assign_from_thread_locals(local_border_nodes);

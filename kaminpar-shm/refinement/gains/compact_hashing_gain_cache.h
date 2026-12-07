@@ -299,6 +299,18 @@ public:
     });
   }
 
+  [[nodiscard]] KAMINPAR_INLINE EdgeWeight weighted_degree(const NodeID node) const {
+    KASSERT(node < _weighted_degrees.size());
+    if (_has_unit_edge_weights) {
+      return static_cast<EdgeWeight>(
+          static_cast<UnsignedEdgeWeight>(immutable_degree(node)) & kWeightedDegreeMask
+      );
+    }
+    return static_cast<EdgeWeight>(
+        __atomic_load_n(&_weighted_degrees[node], __ATOMIC_RELAXED) & kWeightedDegreeMask
+    );
+  }
+
   [[nodiscard]] KAMINPAR_INLINE bool
   is_border_node(const NodeID node, const BlockID block_of_node) const {
     return weighted_degree(node) != conn(node, block_of_node);
@@ -339,14 +351,17 @@ private:
   }
 
   void recompute_weighted_degrees() {
-    _graph->pfor_nodes([&](const NodeID u) {
-      _weighted_degrees[u] = 0;
-
-      // @todo avoid v lookup
-      _graph->adjacent_nodes(u, [&](NodeID, const EdgeWeight weight) {
-        _weighted_degrees[u] += static_cast<UnsignedEdgeWeight>(weight);
+    if (_has_unit_edge_weights) {
+      _graph->pfor_nodes([&](const NodeID u) {
+        _weighted_degrees[u] = static_cast<UnsignedEdgeWeight>(immutable_degree(u));
       });
-    });
+    } else {
+      _graph->pfor_nodes([&](const NodeID u) {
+        UnsignedEdgeWeight degree = 0;
+        _graph->adjacent_nodes(u, [&](NodeID, const EdgeWeight weight) { degree += weight; });
+        _weighted_degrees[u] = degree;
+      });
+    }
   }
 
   // Computes the number of bytes (0, 1, 2, 4, 8) required to store the entries for the given node
@@ -573,17 +588,6 @@ private:
     }
   }
 
-  [[nodiscard]] KAMINPAR_INLINE EdgeWeight weighted_degree(const NodeID node) const {
-    KASSERT(node < _weighted_degrees.size());
-    if (_has_unit_edge_weights) {
-      return static_cast<EdgeWeight>(
-          static_cast<UnsignedEdgeWeight>(immutable_degree(node)) & kWeightedDegreeMask
-      );
-    }
-    return static_cast<EdgeWeight>(
-        __atomic_load_n(&_weighted_degrees[node], __ATOMIC_RELAXED) & kWeightedDegreeMask
-    );
-  }
 
   const Graph *_graph = nullptr;
   const PartitionedGraph *_p_graph = nullptr;
