@@ -51,15 +51,15 @@
 
       kagen = stdenv.mkDerivation (finalAttrs: {
         pname = "kagen";
-        version = "1.1.0";
+        version = "1.3.0";
 
         src = pkgs.fetchFromGitHub {
           owner = "KarlsruheGraphGeneration";
           repo = "KaGen";
-          rev = "5442f30b37f1e3ffd006d510c96e86de43d8d196";
+          rev = "4443548b96b3bea903ce66438034906814bf1622";
 
           fetchSubmodules = true;
-          hash = "sha256-bO0tLz9gZ10BidcxUEE2sRj6wWaBqhQb/87bopifTo4=";
+          hash = "sha256-5GQcFXCi/t5BNy8qtjuzt1ntZXSCbCYAZp8tOH+mK2A=";
         };
 
         nativeBuildInputs = builtins.attrValues {
@@ -71,13 +71,14 @@
         };
 
         propagatedBuildInputs = builtins.attrValues {
-          inherit (pkgs) boost cgal gmp mpfr mpi sparsehash;
+          inherit (pkgs) boost cgal gmp mpfr mpi;
         };
 
         cmakeFlags = [
           (lib.cmakeBool "KAGEN_BUILD_EXAMPLES" false)
           (lib.cmakeBool "KAGEN_BUILD_TESTS" finalAttrs.finalPackage.doCheck)
           (lib.cmakeBool "KAGEN_USE_BUNDLED_GTEST" false)
+          (lib.cmakeBool "KAGEN_USE_SPARSEHASH" false)
         ];
 
         doCheck = false;
