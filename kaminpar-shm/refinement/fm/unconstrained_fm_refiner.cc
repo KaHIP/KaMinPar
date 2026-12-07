@@ -26,6 +26,7 @@
 #include "kaminpar-shm/refinement/fm/border_nodes.h"
 #include "kaminpar-shm/refinement/fm/node_tracker.h"
 #include "kaminpar-shm/refinement/fm/stopping_policies.h"
+#include "kaminpar-shm/refinement/jet/jet_refiner.h"
 
 #include "kaminpar-common/asserting_cast.h"
 #include "kaminpar-common/datastructures/fast_reset_array.h"
@@ -405,6 +406,10 @@ public:
 
   [[nodiscard]] bool is_rebalancing_node(const NodeID u) const {
     return _initialized && _rebalancing_nodes[u];
+  }
+
+  void restart_penalty_estimate() {
+    _virtual_weight_delta.assign(_current_k, 0);
   }
 
   void add_virtual_weight_delta(const BlockID block, const BlockWeight delta) {
@@ -1284,13 +1289,21 @@ public:
       const double unconstrained_penalty_factor =
           use_unconstrained_iteration ? interpolate_unconstrained_penalty(iteration) : 0.0;
 
-      _shared->round_moves.clear();
       _shared->rebalancing_moves.clear();
       for (const BlockID block : p_graph.blocks()) {
         round_start_block_weights[block] = p_graph.block_weight(block);
       }
 
-      if (use_unconstrained_iteration) {
+      const bool restart = iteration > 0 && iteration % 4 != 0 && graph.n() >= 4096 &&
+                           fm_ctx.num_seed_nodes == 0;
+      if (restart) {
+        TIMED_SCOPE("Restart around accepted moves") {
+          _shared->border_nodes.init_around_moves(graph, p_graph, _shared->round_moves, iteration);
+          if (use_unconstrained_iteration) {
+            _shared->unconstrained.restart_penalty_estimate();
+          }
+        };
+      } else if (use_unconstrained_iteration) {
         const EdgeWeight round_cut =
             TIMED_SCOPE("Initialize unconstrained FM data and border nodes") {
           return _shared->unconstrained.initialize(
@@ -1310,9 +1323,13 @@ public:
         }
       }
 
+      _shared->round_moves.clear();
       tbb::enumerable_thread_specific<EdgeWeight> expected_gain_ets;
       START_TIMER("Shuffle border nodes");
       _shared->border_nodes.shuffle(_ctx.num_threads >= 8);
+      if (restart) {
+        _shared->border_nodes.restrict_to(_shared->border_nodes.restart_budget());
+      }
       _shared->abort = 0;
       STOP_TIMER();
 
@@ -1327,12 +1344,19 @@ public:
       }
 
       std::atomic<int> num_finished_workers = 0;
-      const NodeID num_seed_nodes = use_unconstrained_iteration
-                                        ? fm_ctx.num_seed_nodes_for_ufm(graph.n(), graph.m())
-                                        : kConstrainedSeedNodeMultiplier *
-                                              fm_ctx.num_seed_nodes_for_ufm(graph.n(), graph.m());
+      NodeID num_seed_nodes = use_unconstrained_iteration
+                                  ? fm_ctx.num_seed_nodes_for_ufm(graph.n(), graph.m())
+                                  : kConstrainedSeedNodeMultiplier *
+                                        fm_ctx.num_seed_nodes_for_ufm(graph.n(), graph.m());
 
-      tbb::parallel_for<int>(0, _ctx.num_threads, [&](int) {
+      int num_workers = _ctx.num_threads;
+      if (restart) {
+        const auto budget = static_cast<NodeID>(_shared->border_nodes.remaining());
+        num_seed_nodes = std::min(num_seed_nodes, std::max<NodeID>(4, budget / (4 * num_workers)));
+        const auto batches = budget / num_seed_nodes + (budget % num_seed_nodes != 0);
+        num_workers = std::min<NodeID>(num_workers, batches);
+      }
+      tbb::parallel_for<int>(0, num_workers, [&](int) {
         auto &expected_gain = expected_gain_ets.local();
         auto &localized_refiner = *localized_fm_refiner_ets.local();
         localized_refiner.configure_round(
@@ -1351,11 +1375,10 @@ public:
             LLOG << " " << _shared->border_nodes.remaining();
           }
 
-          const auto expected_batch_gain = localized_refiner.run_batch();
-          expected_gain += expected_batch_gain;
+          expected_gain += localized_refiner.run_batch();
         }
 
-        if (++num_finished_workers >= fm_ctx.minimal_parallelism) {
+        if (!restart && ++num_finished_workers >= fm_ctx.minimal_parallelism) {
           _shared->abort = 1;
         }
       });
@@ -1702,7 +1725,6 @@ private:
       }
     });
 
-    _shared->round_moves.clear();
     return best_cut;
   }
 
@@ -1812,11 +1834,56 @@ void UnconstrainedFMRefiner::initialize(const Graph &) {}
 
 bool UnconstrainedFMRefiner::refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
   SCOPED_TIMER("FM");
-  auto core = reified(p_graph, [&]<typename G>(const G &graph) -> std::unique_ptr<Refiner> {
-    return create_unconstrained_fm_core<const G>(_ctx, graph, p_graph);
-  });
-  core->initialize(p_graph.graph());
-  return core->refine(p_graph, p_ctx);
+  auto search_with = [&](PartitionedGraph &partition, FMParameters ctx) {
+    auto core = reified(partition, [&]<typename G>(const G &graph) -> std::unique_ptr<Refiner> {
+      return create_unconstrained_fm_core<const G>(ctx, graph, partition);
+    });
+    core->initialize(partition.graph());
+    return core->refine(partition, p_ctx);
+  };
+  const auto &fm = _ctx.config;
+  const auto &graph = p_graph.graph();
+  const bool fine_level = graph.n() == _ctx.input_partition.n;
+  const bool sparse_level = static_cast<std::uint64_t>(graph.m()) < 6ull * graph.n();
+  // A small number of expensive edges can dominate the cut on weighted inputs.
+  // Local samples cannot reliably rule out profitable coordinated transfers there.
+  const bool weighted_input =
+      _ctx.input_partition.total_edge_weight != static_cast<EdgeWeight>(_ctx.input_partition.m);
+  // On bounded-degree meshes, distant parts of the interface can still improve
+  // after searches around the last accepted moves have stalled.
+  const bool bounded_degree_fine_level = fine_level && graph.n() >= 4096 && !sparse_level &&
+                                         graph.underlying_graph()->max_degree() <= 64;
+  if ((weighted_input || bounded_degree_fine_level) && fm.num_seed_nodes == 0 &&
+      fm.gain_cache_strategy == GainCacheStrategy::AUTO) {
+    auto config = fm;
+    config.num_seed_nodes = sparse_level ? 25 : 75;
+    const FMParameters full_search{config, _ctx.input_partition, _ctx.num_threads};
+    const bool improved = search_with(p_graph, full_search);
+    if (!weighted_input || !fine_level || p_graph.k() != _ctx.input_partition.k ||
+        fm.num_iterations <= 0 || !metrics::is_balanced(p_graph, p_ctx) ||
+        !metrics::is_min_balanced(p_graph, p_ctx)) {
+      return improved;
+    }
+
+    // At a high weighted cut, try another frontier from the feasible incumbent.
+    // The graph counts each edge twice, so this tests a quarter of its weight.
+    const EdgeWeight high_cut = graph.total_edge_weight() / 8;
+    if (metrics::edge_cut(p_graph) <= high_cut) {
+      return improved;
+    }
+    const bool improved_on_restart = search_with(p_graph, full_search);
+    if (metrics::edge_cut(p_graph) <= high_cut) {
+      return improved || improved_on_restart;
+    }
+
+    // Jet can make coordinated moves when a second localized search stalls.
+    JetRefinementContext jet;
+    jet.num_iterations = 2 * std::min(fm.num_iterations, 6);
+    JetRefiner polish(jet, fm.gain_cache_parameters());
+    polish.initialize(graph);
+    return polish.refine(p_graph, p_ctx) || improved_on_restart || improved;
+  }
+  return search_with(p_graph, _ctx);
 }
 
 constinit const RefinerComponent ufm_refiner_component{
