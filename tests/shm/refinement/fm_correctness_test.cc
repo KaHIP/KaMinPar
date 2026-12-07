@@ -106,6 +106,43 @@ TEST(FMBorderNodesTest, ReinitializationDiscardsOldNodesAndResetsOwnership) {
   EXPECT_EQ(border.poll(3, 1, [](NodeID) {}), 2u);
 }
 
+TEST(FMCorrectnessTest, ParallelRollbackScoresEdgesBetweenMovedVertices) {
+  constexpr NodeID leaves = 640;
+  constexpr NodeWeight anchor_weight = 10000;
+  GraphBuilder builder;
+  std::vector<BlockID> labels(leaves + 2);
+  for (NodeID u = 0; u < leaves; ++u) {
+    const BlockID home = (u / 2) % 2;
+    labels[u] = 1 - home;
+    builder.new_node();
+    builder.new_edge(leaves + home, 10);
+    builder.new_edge(u ^ 1);
+  }
+  for (BlockID home = 0; home < 2; ++home) {
+    labels[leaves + home] = home;
+    builder.new_node(anchor_weight);
+    for (NodeID u = 0; u < leaves; ++u) {
+      if ((u / 2) % 2 == home) {
+        builder.new_edge(u, 10);
+      }
+    }
+  }
+  const Graph graph = builder.build();
+  auto p_graph = make_p_graph(graph, 2, labels);
+  Context ctx = create_eco_context();
+  ctx.parallel.num_threads = 4;
+  ctx.partition.setup(graph, {anchor_weight + leaves, anchor_weight + leaves});
+  ctx.refinement.kway_fm.num_iterations = 1;
+  ctx.refinement.kway_fm.unconstrained_num_iterations = 0;
+  ctx.refinement.kway_fm.num_seed_nodes = 16;
+  ctx.refinement.kway_fm.minimal_parallelism = std::numeric_limits<int>::max();
+  UnconstrainedFMRefiner refiner({ctx.refinement.kway_fm, ctx.partition, ctx.parallel.num_threads});
+  refiner.initialize(p_graph.graph());
+  ASSERT_TRUE(refiner.refine(p_graph, ctx.partition));
+  EXPECT_EQ(metrics::edge_cut(p_graph), 0);
+  check_weights(p_graph, ctx.partition);
+}
+
 TEST(FMCorrectnessTest, ConcurrentFMAndBalancerProduceFeasiblePartitions) {
   tbb::global_control threads(tbb::global_control::max_allowed_parallelism, 8);
   tbb::task_arena arena(8);
