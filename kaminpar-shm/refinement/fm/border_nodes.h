@@ -54,6 +54,7 @@ public:
 
     assign_from_thread_locals(local_border_nodes);
     _next_border_node = 0;
+    _limit = static_cast<NodeID>(_border_nodes.size());
     _permutation_mask = 0;
   }
 
@@ -64,13 +65,63 @@ public:
       _node_tracker.set(u, 0);
     });
     _next_border_node = 0;
+    _limit = static_cast<NodeID>(_border_nodes.size());
     _permutation_mask = 0;
+  }
+
+  template <typename G, typename Moves>
+  void init_around_moves(
+      const G &graph, const PartitionedGraph &p_graph, const Moves &moves, const unsigned iteration
+  ) {
+    // The full first-round seed list also supplies a small fresh sample on each restart.
+    if (iteration == 1) {
+      _first_frontier = std::move(_border_nodes);
+    }
+    _node_tracker.reset();
+    tbb::enumerable_thread_specific<std::vector<NodeID>> candidates;
+    auto collect = [&](const NodeID u, auto &local) {
+      if (_node_tracker.lock(u, 1) && _gain_cache.is_border_node(u, p_graph.block(u))) {
+        local.push_back(u);
+      }
+    };
+    tbb::parallel_for(
+        tbb::blocked_range<std::size_t>(0, moves.size(), 128), [&](const auto &range) {
+          auto &local = candidates.local();
+          for (std::size_t i = range.begin(); i != range.end(); ++i) {
+            const auto move = moves[i];
+            if (move.valid && p_graph.block(move.node) == move.to) {
+              collect(move.node, local);
+              graph.adjacent_nodes(move.node, 256, [&](const NodeID v) { collect(v, local); });
+            }
+          }
+        }
+    );
+    const auto offset = Random::instance().random_index(0, 32);
+    const auto probes = (_first_frontier.size() + 31) / 32;
+    tbb::parallel_for(tbb::blocked_range<std::size_t>(0, probes, 128), [&](const auto &range) {
+      auto &local = candidates.local();
+      for (std::size_t i = range.begin(); i != range.end(); ++i) {
+        const auto j = i * 32 + offset;
+        if (j < _first_frontier.size()) {
+          collect(_first_frontier[j], local);
+        }
+      }
+    });
+    assign_from_thread_locals(candidates);
+    _node_tracker.reset();
+    _next_border_node = 0;
+    _permutation_mask = 0;
+    _limit = static_cast<NodeID>(_border_nodes.size());
+  }
+
+  [[nodiscard]] NodeID restart_budget() const {
+    return std::max<NodeID>(256, static_cast<NodeID>(_first_frontier.size() / 8));
   }
 
   template <typename Lambda> NodeID poll(const NodeID count, int id, Lambda &&lambda) {
     NodeID polled = 0;
 
-    const NodeID size = static_cast<NodeID>(_border_nodes.size());
+    const NodeID size = _limit;
     NodeID from = _next_border_node.load(std::memory_order_relaxed);
     while (polled < count && from < size) {
       const NodeID to = from + std::min(count - polled, size - from);
@@ -93,19 +144,24 @@ public:
 
   [[nodiscard]] NodeID get() const {
     const NodeID position = _next_border_node.load(std::memory_order_relaxed);
-    return position < _border_nodes.size() ? _border_nodes[shuffled_index(position)] : kInvalidNodeID;
+    return position < _limit ? _border_nodes[shuffled_index(position)] : kInvalidNodeID;
   }
 
   [[nodiscard]] bool has_more() const {
-    return _next_border_node < _border_nodes.size();
+    return _next_border_node < _limit;
   }
 
   [[nodiscard]] std::size_t remaining() const {
-    return _border_nodes.size() - std::min<std::size_t>(_border_nodes.size(), _next_border_node);
+    return _limit - _next_border_node.load(std::memory_order_relaxed);
   }
 
   [[nodiscard]] std::size_t size() const {
     return _border_nodes.size();
+  }
+
+  // The implicit permutation still covers the full frontier. Its prefix is a sample.
+  void restrict_to(const NodeID count) {
+    _limit = std::min<NodeID>(count, static_cast<NodeID>(_border_nodes.size()));
   }
 
   void shuffle(const bool permute_on_demand = false) {
@@ -167,6 +223,8 @@ private:
 
   parallel::Atomic<NodeID> _next_border_node;
   std::vector<NodeID> _border_nodes;
+  std::vector<NodeID> _first_frontier;
+  NodeID _limit = 0;
   std::size_t _permutation_mask = 0;
   std::size_t _factor = 1;
   std::size_t _offset = 0;
