@@ -424,12 +424,9 @@ public:
         _shared(shared),
         _d_graph(&_p_graph),
         _d_gain_cache(_shared.gain_cache, _d_graph),
-        _block_pq(_p_graph.k()),
+        _node_pq(_graph.n(), _shared.shared_pq_handles.data()),
         _stopping_policy(_fm_ctx.alpha) {
     _stopping_policy.init(_graph.n());
-    for ([[maybe_unused]] const BlockID b : _p_graph.blocks()) {
-      _node_pqs.emplace_back(_graph.n(), _shared.shared_pq_handles.data());
-    }
   }
 
   void configure_round(
@@ -466,30 +463,22 @@ public:
 
     int steps = 0;
 
-    while (update_block_pq() && !_stopping_policy.should_stop() &&
+    while (!_stopping_policy.should_stop() &&
            ((++steps %= 64) || !_shared.abort.load(std::memory_order_relaxed))) {
-      const BlockID block_from = _block_pq.peek_id();
-      KASSERT(block_from < _p_graph.k());
-
-      const NodeID node = _node_pqs[block_from].peek_id();
-      KASSERT(node < _graph.n());
-
-      const EdgeWeight expected_gain = _node_pqs[block_from].peek_key();
+      if (_node_pq.empty()) {
+        break;
+      }
+      const NodeID node = _node_pq.peek_id();
+      const BlockID block_from = _p_graph.block(node);
+      const EdgeWeight expected_gain = _node_pq.peek_key();
       const auto [block_to, actual_gain] = find_best_gain(node);
-
-      // If the gain got worse, reject the move and try again
       if (actual_gain < expected_gain) {
-        _node_pqs[block_from].change_priority(node, actual_gain);
+        _node_pq.change_priority(node, actual_gain);
         _shared.target_blocks[node] = block_to;
-        if (_node_pqs[block_from].peek_key() != _block_pq.key(block_from)) {
-          _block_pq.change_priority(block_from, _node_pqs[block_from].peek_key());
-        }
-
         continue;
       }
+      _node_pq.pop();
 
-      // Otherwise, we can remove the node from the PQ
-      _node_pqs[block_from].pop();
       _shared.node_tracker.set(node, NodeTracker::MOVED_LOCALLY);
 
       // Skip the move if there is no viable target block
@@ -548,8 +537,7 @@ public:
         _graph.adjacent_nodes(node, [&](const NodeID v) {
           const int owner = _shared.node_tracker.owner(v);
           if (owner == _id) {
-            KASSERT(_node_pqs[_p_graph.block(v)].contains(v), "owned node not in PQ");
-
+            KASSERT(_node_pq.contains(v), "owned node not in PQ");
             update_after_move(v, node, block_from, block_to);
           } else if (owner == NodeTracker::UNLOCKED && _shared.node_tracker.lock(v, _id)) {
 
@@ -560,10 +548,7 @@ public:
       }
     }
 
-    // Flush local state for the nex tround
-    for (auto &node_pq : _node_pqs) {
-      node_pq.clear();
-    }
+    _node_pq.clear();
 
     auto unlock_touched_node = [&](const NodeID node) {
       const int owner = _shared.node_tracker.owner(node);
@@ -594,7 +579,6 @@ public:
       unlock_touched_node(touched_node);
     }
 
-    _block_pq.clear();
     _d_graph.clear();
     _d_gain_cache.clear();
     _local_moves.clear();
@@ -618,7 +602,7 @@ private:
   }
 
   CandidateGain
-  find_best_gain_of_candidates(const NodeID node, const std::array<BlockID, 3> candidates) {
+  find_best_gain_of_candidates(const NodeID node, const std::array<BlockID, 3> &candidates) {
     return _d_graph.size() == 0
                ? find_best_gain_of_candidates(_p_graph, _shared.gain_cache, node, candidates)
                : find_best_gain_of_candidates(_d_graph, _d_gain_cache, node, candidates);
@@ -647,14 +631,12 @@ private:
   // PartitionedGraph, gain_cache will be of type GainCache; if it is a DeltaPartitionedGraph,
   // gain_cache will also be a DeltaGainCache.
   void insert_into_node_pq(const auto &p_graph, const auto &gain_cache, const NodeID u) {
-    const BlockID block_u = p_graph.block(u);
     const auto [block_to, gain] = find_best_gain(p_graph, gain_cache, u);
 
-    KASSERT(block_u < _node_pqs.size(), "block_u out of bounds");
-    KASSERT(!_node_pqs[block_u].contains(u), "node already contained in PQ");
+    KASSERT(!_node_pq.contains(u), "node already contained in PQ");
 
     _shared.target_blocks[u] = block_to;
-    _node_pqs[block_u].push(u, gain);
+    _node_pq.push(u, gain);
   }
 
   void update_after_move(
@@ -673,7 +655,7 @@ private:
         std::tie(new_target_block, new_gain) = find_best_gain(node);
       } else {
         const CandidateGain result =
-            find_best_gain_of_candidates(node, {old_target_block, moved_from, moved_to});
+            find_best_gain_of_candidates(node, std::array{old_target_block, moved_from, moved_to});
         if (result.recompute_all) {
           std::tie(new_target_block, new_gain) = find_best_gain(node);
         } else {
@@ -682,7 +664,7 @@ private:
         }
       }
       _shared.target_blocks[node] = new_target_block;
-      _node_pqs[old_block].change_priority(node, new_gain);
+      _node_pq.change_priority(node, new_gain);
       return;
     }
 
@@ -691,23 +673,23 @@ private:
       // We only need to consider other blocks if old_target_block is full now
       if (_d_graph.block_weight(old_target_block) + _d_graph.node_weight(node) <=
           _p_ctx.max_block_weight(old_target_block)) {
-        _node_pqs[old_block].change_priority(node, current_gain(node, old_block, old_target_block));
+        _node_pq.change_priority(node, current_gain(node, old_block, old_target_block));
       } else {
         const auto [new_target_block, new_gain] = find_best_gain(node);
         _shared.target_blocks[node] = new_target_block;
-        _node_pqs[old_block].change_priority(node, new_gain);
+        _node_pq.change_priority(node, new_gain);
       }
     } else if (moved_from == old_target_block) {
       // old_target_block go worse, thus have to re-consider all other blocks
       const auto [new_target_block, new_gain] = find_best_gain(node);
       _shared.target_blocks[node] = new_target_block;
-      _node_pqs[old_block].change_priority(node, new_gain);
+      _node_pq.change_priority(node, new_gain);
     } else if (moved_to == old_block) {
       KASSERT(moved_from != old_target_block);
 
       // Since we did not move from old_target_block, this block is still the
       // best and we can still move to that block
-      _node_pqs[old_block].change_priority(node, current_gain(node, old_block, old_target_block));
+      _node_pq.change_priority(node, current_gain(node, old_block, old_target_block));
     } else {
       // old_target_block OR moved_to is best
       const auto [gain_old_target_block, gain_moved_to] =
@@ -718,9 +700,9 @@ private:
           _p_ctx.max_block_weight(moved_to);
       if (gain_moved_to > gain_old_target_block && moved_to_is_feasible) {
         _shared.target_blocks[node] = moved_to;
-        _node_pqs[old_block].change_priority(node, gain_moved_to);
+        _node_pq.change_priority(node, gain_moved_to);
       } else {
-        _node_pqs[old_block].change_priority(node, gain_old_target_block);
+        _node_pq.change_priority(node, gain_old_target_block);
       }
     }
   }
@@ -817,12 +799,12 @@ private:
       const auto &p_graph,
       const auto &gain_cache,
       const NodeID u,
-      const std::array<BlockID, 3> candidates
+      const std::array<BlockID, 3> &candidates
   ) {
     const BlockID from = p_graph.block(u);
     const NodeWeight weight = _graph.node_weight(u);
-    const BlockID designated_target = _shared.target_blocks[u];
 
+    const BlockID designated_target = candidates.front();
     CandidateGain result{.target = from};
     if (p_graph.block_weight(from) - weight < _p_ctx.min_block_weight(from)) {
       return result;
@@ -956,20 +938,6 @@ private:
     return _shared.unconstrained.estimate_penalty(to, initial_imbalance, weight);
   }
 
-  bool update_block_pq() {
-    bool have_more_nodes = false;
-    for (const BlockID block : _p_graph.blocks()) {
-      if (!_node_pqs[block].empty()) {
-        const EdgeWeight gain = _node_pqs[block].peek_key();
-        _block_pq.push_or_change_priority(block, gain);
-        have_more_nodes = true;
-      } else if (_block_pq.contains(block)) {
-        _block_pq.remove(block);
-      }
-    }
-    return have_more_nodes;
-  }
-
   // Unique worker ID
   int _id;
 
@@ -985,8 +953,7 @@ private:
   DeltaPartitionedGraph _d_graph;
   DeltaGainCache _d_gain_cache;
 
-  BinaryMaxHeap<EdgeWeight> _block_pq;
-  std::vector<SharedBinaryMaxHeap<EdgeWeight>> _node_pqs;
+  SharedBinaryMaxHeap<EdgeWeight> _node_pq;
   AdaptiveStoppingPolicy _stopping_policy;
   std::vector<NodeID> _touched_nodes;
   std::vector<NodeID> _seed_nodes;
