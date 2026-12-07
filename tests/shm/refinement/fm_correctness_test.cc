@@ -2,6 +2,7 @@
  * @file tests/shm/refinement/fm_correctness_test.cc
  * @brief Regression tests for concurrent FM commits and per-round configuration.
  */
+#include <algorithm>
 #include <array>
 #include <numeric>
 #include <random>
@@ -104,6 +105,42 @@ TEST(FMBorderNodesTest, ReinitializationDiscardsOldNodesAndResetsOwnership) {
   border.init(small_partition);
   EXPECT_EQ(border.size(), 2u);
   EXPECT_EQ(border.poll(3, 1, [](NodeID) {}), 2u);
+}
+
+TEST(FMBorderNodesTest, OnDemandShuffleVisitsEachSeedOnceAcrossConcurrentClaims) {
+  constexpr NodeID n = 4102;
+  GraphBuilder builder;
+  for (NodeID u = 0; u < n; ++u) {
+    builder.new_node();
+    builder.new_edge((u + n - 1) % n);
+    builder.new_edge((u + 1) % n);
+  }
+  const Graph graph = builder.build();
+  auto p_graph = make_p_graph(graph, 2, std::vector<BlockID>(n, 0));
+  Context ctx = create_default_context();
+  fm::NodeTracker tracker(n);
+  LargeKCompactHashingGainCache<CSRGraph> cache(ctx.refinement.kway_fm.gain_cache_parameters(), n, 2);
+  fm::BorderNodes border(cache, tracker);
+  std::vector<NodeID> seeds(n);
+  std::iota(seeds.begin(), seeds.end(), 0);
+
+  for (const bool on_demand : {true, false, true}) {
+    border.init_precomputed(p_graph, seeds);
+    border.shuffle(on_demand);
+    std::array<std::vector<NodeID>, 4> polled;
+    tbb::parallel_for(0, 4, [&](const int i) {
+      while (border.has_more()) {
+        border.poll(31, i + 1, [&](const NodeID u) { polled[i].push_back(u); });
+      }
+    });
+    std::vector<NodeID> merged;
+    for (const auto &part : polled) {
+      merged.insert(merged.end(), part.begin(), part.end());
+    }
+    std::sort(merged.begin(), merged.end());
+    EXPECT_EQ(merged, seeds);
+    EXPECT_EQ(border.get(), kInvalidNodeID);
+  }
 }
 
 TEST(FMCorrectnessTest, ParallelRollbackScoresEdgesBetweenMovedVertices) {

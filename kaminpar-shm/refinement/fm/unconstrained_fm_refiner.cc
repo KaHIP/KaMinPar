@@ -1312,7 +1312,7 @@ public:
 
       tbb::enumerable_thread_specific<EdgeWeight> expected_gain_ets;
       START_TIMER("Shuffle border nodes");
-      _shared->border_nodes.shuffle();
+      _shared->border_nodes.shuffle(_ctx.num_threads >= 8);
       _shared->abort = 0;
       STOP_TIMER();
 
