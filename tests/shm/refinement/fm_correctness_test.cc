@@ -18,6 +18,7 @@
 #include "kaminpar-shm/refinement/balancer/overload_balancer.h"
 #include "kaminpar-shm/refinement/fm/border_nodes.h"
 #include "kaminpar-shm/refinement/fm/fm_refiner.h"
+#include "kaminpar-shm/refinement/fm/small_boundary.h"
 #include "kaminpar-shm/refinement/fm/unconstrained_fm_refiner.h"
 #include "kaminpar-shm/refinement/gains/compact_hashing_gain_cache.h"
 
@@ -141,6 +142,55 @@ TEST(FMBorderNodesTest, OnDemandShuffleVisitsEachSeedOnceAcrossConcurrentClaims)
     EXPECT_EQ(merged, seeds);
     EXPECT_EQ(border.get(), kInvalidNodeID);
   }
+}
+
+TEST(FMCorrectnessTest, MovingBoundaryAnchorsProjectsAllOmittedVertices) {
+  constexpr NodeID n = 32768;
+  GraphBuilder builder;
+  std::vector<BlockID> labels(n);
+  for (NodeID u = 0; u < n; ++u) {
+    labels[u] = u < n / 2 ? 0 : 1;
+    builder.new_node();
+    builder.new_edge((u + 1) % n);
+    builder.new_edge((u + n - 1) % n);
+  }
+  const Graph graph = builder.build();
+  auto p_graph = make_p_graph(graph, 2, labels);
+  const auto result =
+      ufm::refine_small_boundary(graph.csr_graph(), p_graph, [&](PartitionedGraph &sub) {
+        EXPECT_LT(sub.n(), 16u);
+        EXPECT_EQ(sub.graph().csr_graph().max_degree(), 2u);
+        EXPECT_EQ(metrics::edge_cut(sub), 2);
+        for (NodeID i = 0; i < sub.n(); ++i) {
+          sub.set_block(i, 1 - sub.block(i));
+        }
+        return true;
+      });
+  ASSERT_EQ(result, true);
+  for (NodeID u = 0; u < n; ++u) {
+    ASSERT_EQ(p_graph.block(u), 1 - labels[u]);
+  }
+  EXPECT_EQ(metrics::edge_cut(p_graph), 2);
+  EXPECT_EQ(p_graph.block_weight(0), static_cast<BlockWeight>(n / 2));
+}
+
+TEST(FMCorrectnessTest, CanRepairAnOverloadedPartitionWithNoCutEdges) {
+  constexpr NodeID n = 32768;
+  GraphBuilder builder;
+  for (NodeID u = 0; u < n; ++u) {
+    builder.new_node();
+  }
+  const Graph graph = builder.build();
+  auto p_graph = make_p_graph(graph, 2, std::vector<BlockID>(n, 0));
+  Context ctx = create_eco_context();
+  ctx.parallel.num_threads = 4;
+  ctx.partition.setup(graph, 2, 0.03);
+  ctx.partition.setup_min_block_weights({1, 1});
+  UnconstrainedFMRefiner refiner({ctx.refinement.kway_fm, ctx.partition, ctx.parallel.num_threads});
+  refiner.initialize(p_graph.graph());
+  refiner.refine(p_graph, ctx.partition);
+  EXPECT_EQ(metrics::edge_cut(p_graph), 0);
+  check_weights(p_graph, ctx.partition);
 }
 
 TEST(FMCorrectnessTest, ParallelRollbackScoresEdgesBetweenMovedVertices) {
