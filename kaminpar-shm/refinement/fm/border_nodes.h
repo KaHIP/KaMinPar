@@ -51,10 +51,13 @@ public:
   template <typename Lambda> NodeID poll(const NodeID count, int id, Lambda &&lambda) {
     NodeID polled = 0;
 
-    while (polled < count && _next_border_node < _border_nodes.size()) {
-      const NodeID remaining = count - polled;
-      const NodeID from = _next_border_node.fetch_add(remaining);
-      const NodeID to = std::min<NodeID>(from + remaining, _border_nodes.size());
+    const NodeID size = static_cast<NodeID>(_border_nodes.size());
+    NodeID from = _next_border_node.load(std::memory_order_relaxed);
+    while (polled < count && from < size) {
+      const NodeID to = from + std::min(count - polled, size - from);
+      if (!_next_border_node.compare_exchange_weak(from, to, std::memory_order_relaxed)) {
+        continue;
+      }
 
       for (NodeID current = from; current < to; ++current) {
         const NodeID node = _border_nodes[current];
@@ -63,13 +66,15 @@ public:
           ++polled;
         }
       }
+      from = _next_border_node.load(std::memory_order_relaxed);
     }
 
     return polled;
   }
 
   [[nodiscard]] NodeID get() const {
-    return has_more() ? _border_nodes[_next_border_node] : kInvalidNodeID;
+    const NodeID position = _next_border_node.load(std::memory_order_relaxed);
+    return position < _border_nodes.size() ? _border_nodes[position] : kInvalidNodeID;
   }
 
   [[nodiscard]] bool has_more() const {
