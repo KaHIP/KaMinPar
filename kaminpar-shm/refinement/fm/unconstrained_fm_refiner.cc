@@ -28,6 +28,8 @@
 #include "kaminpar-shm/refinement/fm/stopping_policies.h"
 
 #include "kaminpar-common/asserting_cast.h"
+#include "kaminpar-common/datastructures/fast_reset_array.h"
+#include "kaminpar-common/datastructures/flat_hash_map.h"
 #include "kaminpar-common/datastructures/shared_binary_heap.h"
 #include "kaminpar-common/logger.h"
 #include "kaminpar-common/timer.h"
@@ -59,6 +61,220 @@ struct GlobalMove {
   BlockID to;
   bool valid = true;
 };
+
+// Two adjacent proposals can select different receivers even when their shared
+// edge makes the second receiver unattractive after the first transfer.
+template <typename Graph>
+void rescore_adjacent_transfers(
+    const Graph &graph,
+    const PartitionedGraph &p_graph,
+    const PartitionContext &p_ctx,
+    std::vector<GlobalMove> &selected
+) {
+  if (selected.size() < 2) {
+    return;
+  }
+  FlatHashMap<NodeID, std::size_t> index(selected.size());
+  for (std::size_t i = 0; i < selected.size(); ++i) {
+    index[selected[i].node] = i;
+  }
+
+  std::vector<std::uint8_t> affected(selected.size());
+  tbb::parallel_for<std::size_t>(0, selected.size(), [&](const std::size_t i) {
+    graph.adjacent_nodes(selected[i].node, [&](const NodeID v, const EdgeWeight weight) {
+      const auto it = index.find(v);
+      if (weight > 0 && it != index.end() && it->second < i) {
+        affected[i] = 1;
+        return true;
+      }
+      return false;
+    });
+  });
+  if (std::find(affected.begin(), affected.end(), 1) == affected.end()) {
+    return;
+  }
+
+  std::vector<BlockWeight> available(p_graph.k());
+  for (const BlockID b : p_graph.blocks()) {
+    available[b] = p_ctx.max_block_weight(b) - p_graph.block_weight(b);
+  }
+  FastResetArray<EdgeWeight, BlockID> connectivity(p_graph.k());
+  for (std::size_t i = 0; i < selected.size(); ++i) {
+    auto &move = selected[i];
+    const NodeWeight weight = graph.node_weight(move.node);
+    if (available[move.from] >= 0 || weight > p_ctx.max_block_weight(move.from) -
+                                                  p_ctx.min_block_weight(move.from) -
+                                                  available[move.from]) {
+      move.valid = false;
+      continue;
+    }
+
+    if (affected[i] || available[move.to] < weight) {
+      if (available[move.to] < weight) {
+        move.to = static_cast<BlockID>(
+            std::max_element(available.begin(), available.end()) - available.begin()
+        );
+        if (available[move.to] < weight) {
+          move.valid = false;
+          continue;
+        }
+      }
+      graph.adjacent_nodes(move.node, [&](const NodeID v, const EdgeWeight w) {
+        if (w == 0) {
+          return;
+        }
+        const auto it = index.find(v);
+        const BlockID block = it != index.end() && it->second < i && selected[it->second].valid
+                                  ? selected[it->second].to
+                                  : p_graph.block(v);
+        connectivity[block] += w;
+      });
+      for (const auto [to, conn] : connectivity.entries()) {
+        if (available[to] >= weight &&
+            (conn > connectivity.get(move.to) ||
+             (conn == connectivity.get(move.to) && available[to] > available[move.to]))) {
+          move.to = to;
+        }
+      }
+      connectivity.clear();
+    }
+    available[move.to] -= weight;
+    available[move.from] += weight;
+  }
+  std::erase_if(selected, [](const GlobalMove &move) { return !move.valid; });
+}
+
+// Two bins per octave, including gains per unit weight smaller than one.
+constexpr int kOverloadGainDigits =
+    std::max(std::numeric_limits<NodeWeight>::digits, std::numeric_limits<EdgeWeight>::digits);
+constexpr int kZeroOverloadGainBucket = 4 * (kOverloadGainDigits + 1);
+
+constexpr int kOverloadGainBuckets = 2 * kZeroOverloadGainBucket + 1;
+
+int overload_gain_bucket(const EdgeWeight gain, const NodeWeight weight) {
+  if (gain == 0) {
+    return kZeroOverloadGainBucket;
+  }
+  const double magnitude = std::abs(static_cast<double>(gain)) / std::max<NodeWeight>(weight, 1);
+  int exponent;
+  const double mantissa = std::frexp(magnitude, &exponent);
+  constexpr double kInverseSqrtTwo = 0.70710678118654752440;
+  const int rank = 1 + 2 * (exponent + kOverloadGainDigits - 1) + (mantissa >= kInverseSqrtTwo);
+  return gain > 0 ? kZeroOverloadGainBucket + rank : kZeroOverloadGainBucket - rank;
+}
+
+// Rank proposals against the same partition. Only initially overloaded blocks donate and
+// the selected transfers respect the scratch block bounds before their parallel application.
+template <typename Graph, typename GainCache>
+void rebalance_batch(
+    const Graph &graph,
+    PartitionedGraph &p_graph,
+    const PartitionContext &p_ctx,
+    GainCache &cache,
+    tbb::concurrent_vector<GlobalMove> &moves
+) {
+  struct Proposal {
+    NodeID node;
+    BlockID to;
+    bool internal;
+  };
+  using Bands = std::array<std::vector<Proposal>, kOverloadGainBuckets>;
+  std::vector<BlockWeight> available(p_graph.k());
+  BlockID most_space = 0;
+  BlockID overloaded = 0;
+  for (const BlockID b : p_graph.blocks()) {
+    available[b] = p_ctx.max_block_weight(b) - p_graph.block_weight(b);
+    overloaded += available[b] < 0;
+    if (available[b] > available[most_space]) {
+      most_space = b;
+    }
+  }
+  if (available[most_space] <= 0 || overloaded == 0) {
+    return;
+  }
+
+  tbb::enumerable_thread_specific<Bands> locals;
+  graph.pfor_nodes([&](const NodeID u) {
+    const BlockID from = p_graph.block(u);
+    if (available[from] >= 0) {
+      return;
+    }
+    const NodeWeight w = graph.node_weight(u);
+    if (w == 0 || w > available[most_space] ||
+        p_graph.block_weight(from) - w < p_ctx.min_block_weight(from)) {
+      return;
+    }
+
+    const EdgeWeight home = cache.conn(u, from);
+    EdgeWeight best_gain = -home;
+    BlockID best_to = most_space;
+    bool interior = false;
+    if constexpr (requires { cache.weighted_degree(u); }) {
+      interior = home == cache.weighted_degree(u);
+    }
+    if (!interior) {
+      cache.gains(u, from, [&](const BlockID to, auto &&get_gain) {
+        if (to == from || available[to] < w) {
+          return;
+        }
+        const EdgeWeight gain = get_gain() - (GainCache::kIteratesExactGains ? 0 : home);
+        if (gain > best_gain || (gain == best_gain && available[to] > available[best_to])) {
+          best_gain = gain;
+          best_to = to;
+        }
+      });
+    }
+    locals.local()[overload_gain_bucket(best_gain, w)].push_back({u, best_to, interior});
+  });
+
+  // Select in gain order using scratch block weights. A disconnected target is equivalent
+  // for an interior vertex, even if its first choice filled up earlier in this batch.
+  std::vector<GlobalMove> selected;
+  for (int band = kOverloadGainBuckets - 1; band >= 0 && overloaded > 0; --band) {
+    for (const auto &bands : locals) {
+      for (const Proposal proposal : bands[band]) {
+        const NodeID u = proposal.node;
+        const BlockID from = p_graph.block(u);
+        if (available[from] >= 0) {
+          continue;
+        }
+        const NodeWeight w = graph.node_weight(u);
+        if (w > p_ctx.max_block_weight(from) - p_ctx.min_block_weight(from) - available[from]) {
+          continue;
+        }
+        BlockID to = proposal.to;
+        if (available[to] < w && proposal.internal) {
+          if (available[most_space] < w) {
+            most_space = static_cast<BlockID>(
+                std::max_element(available.begin(), available.end()) - available.begin()
+            );
+          }
+          to = most_space;
+        }
+        if (available[to] < w) {
+          continue;
+        }
+        available[to] -= w;
+        available[from] += w;
+        selected.push_back({u, from, to});
+        if (available[from] >= 0 && --overloaded == 0) {
+          break;
+        }
+      }
+      if (overloaded == 0) {
+        break;
+      }
+    }
+  }
+
+  rescore_adjacent_transfers(graph, p_graph, p_ctx, selected);
+  moves.grow_by(selected.begin(), selected.end());
+  tbb::parallel_for<std::size_t>(0, selected.size(), [&](const std::size_t i) {
+    const auto [u, from, to, valid] = selected[i];
+    p_graph.set_block(u, to);
+    cache.move(u, from, to);
+  });
+}
 
 class UnconstrainedFMData {
   static constexpr std::uint32_t kNumBuckets = 16;
@@ -1152,7 +1368,12 @@ public:
       current_overload = metrics::total_overload(p_graph, p_ctx);
       if (use_unconstrained_iteration && current_overload > 0) {
         TIMED_SCOPE("Rebalance") {
-          balancer.refine_with_gain_cache(p_graph, p_ctx, graph, _shared->gain_cache);
+          ufm::rebalance_batch(
+              graph, p_graph, p_ctx, _shared->gain_cache, _shared->rebalancing_moves
+          );
+          if (metrics::total_overload(p_graph, p_ctx) > 0) {
+            balancer.refine_with_gain_cache(p_graph, p_ctx, graph, _shared->gain_cache);
+          }
         };
         current_overload = metrics::total_overload(p_graph, p_ctx);
       }
