@@ -17,9 +17,6 @@ class UnconstrainedFMRefiner : public Refiner {
 public:
   UnconstrainedFMRefiner(FMParameters ctx);
 
-  // Note: requires dtor definition in the *.cc file due to the std::unique_ptr<> member.
-  ~UnconstrainedFMRefiner() override;
-
   UnconstrainedFMRefiner(const UnconstrainedFMRefiner &) = delete;
   UnconstrainedFMRefiner &operator=(const UnconstrainedFMRefiner &) = delete;
 
@@ -34,8 +31,6 @@ public:
 
 private:
   FMParameters _ctx;
-
-  std::unique_ptr<Refiner> _core;
 };
 
 } // namespace kaminpar::shm

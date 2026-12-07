@@ -37,10 +37,10 @@
 #ifdef KAMINPAR_EXPERIMENTAL
 #include "kaminpar-shm/refinement/gains/dense_gain_cache.h"
 #include "kaminpar-shm/refinement/gains/hashing_gain_cache.h"
-#include "kaminpar-shm/refinement/gains/on_the_fly_gain_cache.h"
 #endif
 
 #include "kaminpar-shm/refinement/gains/compact_hashing_gain_cache.h"
+#include "kaminpar-shm/refinement/gains/on_the_fly_gain_cache.h"
 #include "kaminpar-shm/refinement/gains/sparse_gain_cache.h"
 
 namespace kaminpar::shm {
@@ -1014,7 +1014,6 @@ public:
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final {
     SCOPED_HEAP_PROFILER("FM");
-    SCOPED_TIMER("FM");
 
     const Graph &graph = as_concrete_graph<Graph>(p_graph.graph());
     const KwayFMRefinementContext &fm_ctx = _fm_ctx;
@@ -1493,7 +1492,50 @@ private:
   std::unique_ptr<ufm::SharedData<GainCache>> _shared;
 };
 
-template <typename Graph> std::unique_ptr<Refiner> create_unconstrained_fm_core(FMParameters ctx) {
+template <typename Graph>
+bool use_on_the_fly_gains(const Graph &graph, const PartitionedGraph &p_graph) {
+  constexpr NodeID kSamples = 256;
+  // Large sparse levels spend most of their refinement time materializing
+  // connectivity for rows the localized search will never access.
+  if (graph.n() >= 32768 && p_graph.k() <= 64 && static_cast<double>(graph.m()) < 6.0 * graph.n() &&
+      graph.max_degree() <= 2048) {
+    return true;
+  }
+  if (graph.n() < 4096 || graph.is_edge_weighted() || p_graph.k() > 32 || graph.max_degree() > 64 ||
+      static_cast<double>(graph.m()) > 8.0 * graph.n()) {
+    return false;
+  }
+
+  // Localized searches on a thin boundary touch few short neighborhoods. Sample the starting
+  // partition before paying for the hash cache and its initialization on every vertex.
+  const NodeID stride = graph.n() / kSamples;
+  NodeID border_samples = 0;
+  for (NodeID i = 0; i < kSamples; ++i) {
+    const NodeID u = i * stride + stride / 2;
+    const BlockID from = p_graph.block(u);
+    graph.adjacent_nodes(u, [&](const NodeID v) {
+      if (p_graph.block(v) == from) {
+        return false;
+      }
+      ++border_samples;
+      return true;
+    });
+    if (border_samples > 4) {
+      return false;
+    }
+  }
+  return true;
+}
+
+template <typename Graph>
+std::unique_ptr<Refiner> create_unconstrained_fm_core(
+    FMParameters ctx, const Graph &graph, const PartitionedGraph &p_graph
+) {
+  if (ctx.config.gain_cache_strategy == GainCacheStrategy::AUTO &&
+      use_on_the_fly_gains(graph, p_graph)) {
+    return std::make_unique<UnconstrainedFMRefinerCore<Graph, AdjacentOnTheFlyGainCache>>(ctx);
+  }
+
   if (ctx.config.gain_cache_strategy == GainCacheStrategy::COMPACT_HASHING ||
       ctx.config.gain_cache_strategy == GainCacheStrategy::AUTO) {
     return std::make_unique<UnconstrainedFMRefinerCore<Graph, LargeKCompactHashingGainCache>>(ctx);
@@ -1540,21 +1582,20 @@ template <typename Graph> std::unique_ptr<Refiner> create_unconstrained_fm_core(
 }
 
 UnconstrainedFMRefiner::UnconstrainedFMRefiner(FMParameters input_ctx) : _ctx(input_ctx) {}
-UnconstrainedFMRefiner::~UnconstrainedFMRefiner() = default;
 
 std::string UnconstrainedFMRefiner::name() const {
   return "Unconstrained FM";
 }
 
-void UnconstrainedFMRefiner::initialize(const Graph &graph) {
-  _core = reified(graph, [&]<typename Graph>(const Graph &) -> std::unique_ptr<Refiner> {
-    return create_unconstrained_fm_core<const Graph>(_ctx);
-  });
-  _core->initialize(graph);
-}
+void UnconstrainedFMRefiner::initialize(const Graph &) {}
 
 bool UnconstrainedFMRefiner::refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
-  return _core->refine(p_graph, p_ctx);
+  SCOPED_TIMER("FM");
+  auto core = reified(p_graph, [&]<typename G>(const G &graph) -> std::unique_ptr<Refiner> {
+    return create_unconstrained_fm_core<const G>(_ctx, graph, p_graph);
+  });
+  core->initialize(p_graph.graph());
+  return core->refine(p_graph, p_ctx);
 }
 
 constinit const RefinerComponent ufm_refiner_component{

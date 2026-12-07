@@ -220,7 +220,10 @@ void MultiQueueOverloadBalancer::rebalance_worker(
     }
 
     if (move_node_if_possible(move.node, move.from, move.to)) {
-      if constexpr (!IsOnTheFlyGainCache<std::remove_cvref_t<GainCacheT>>::value) {
+      if constexpr (
+          !IsOnTheFlyGainCache<std::remove_cvref_t<GainCacheT>>::value ||
+          !std::remove_cvref_t<GainCacheT>::kIteratesNonadjacentBlocks
+      ) {
         update_neighbors(graph, gain_cache, move);
       }
       if (_p_graph->block_weight(move.from) <= _p_ctx->max_block_weight(move.from)) {
@@ -664,10 +667,12 @@ using CompressedLargeKCompactHashingGainCache =
 INSTANTIATE_CACHED_REBALANCER(CSRGraph, CSRNormalSparseGainCache);
 INSTANTIATE_CACHED_REBALANCER(CSRGraph, CSRNormalCompactHashingGainCache);
 INSTANTIATE_CACHED_REBALANCER(CSRGraph, CSRLargeKCompactHashingGainCache);
+INSTANTIATE_CACHED_REBALANCER(CSRGraph, AdjacentOnTheFlyGainCache<const CSRGraph>);
 
 INSTANTIATE_CACHED_REBALANCER(CompressedGraph, CompressedNormalSparseGainCache);
 INSTANTIATE_CACHED_REBALANCER(CompressedGraph, CompressedNormalCompactHashingGainCache);
 INSTANTIATE_CACHED_REBALANCER(CompressedGraph, CompressedLargeKCompactHashingGainCache);
+INSTANTIATE_CACHED_REBALANCER(CompressedGraph, AdjacentOnTheFlyGainCache<const CompressedGraph>);
 
 #ifdef KAMINPAR_EXPERIMENTAL
 using CSRLargeKSparseGainCache = LargeKSparseGainCache<const CSRGraph>;
