@@ -27,6 +27,7 @@
 #include "kaminpar-shm/refinement/fm/node_tracker.h"
 #include "kaminpar-shm/refinement/fm/stopping_policies.h"
 
+#include "kaminpar-common/asserting_cast.h"
 #include "kaminpar-common/datastructures/shared_binary_heap.h"
 #include "kaminpar-common/logger.h"
 #include "kaminpar-common/timer.h"
@@ -71,11 +72,12 @@ public:
         _rebalancing_nodes(preallocate_n) {}
 
   template <typename Graph, typename GainCache>
-  void initialize(
+  EdgeWeight initialize(
       const KwayFMRefinementContext &fm_ctx,
       const Graph &graph,
       const PartitionedGraph &p_graph,
-      const GainCache &gain_cache
+      const GainCache &gain_cache,
+      fm::BorderNodes<GainCache> &border_nodes
   ) {
     if (_current_k != p_graph.k()) {
       _current_k = p_graph.k();
@@ -86,43 +88,71 @@ public:
       _rebalancing_nodes.resize(graph.n());
     }
 
-    reset(graph.n());
-
-    tbb::enumerable_thread_specific<std::vector<BlockWeight>> local_bucket_weights([&] {
-      return std::vector<BlockWeight>(_current_k * kNumBuckets);
-    });
-    tbb::enumerable_thread_specific<BlockWeight> local_considered_weight(0);
-    tbb::enumerable_thread_specific<BlockWeight> local_inserted_weight(0);
-
-    graph.pfor_nodes([&](const NodeID u) {
-      const NodeWeight node_weight = graph.node_weight(u);
-      if (node_weight == 0) {
-        return;
-      }
-
-      const EdgeWeight total_incident_weight = incident_weight(graph, u);
-
-      const BlockID block = p_graph.block(u);
-      const EdgeWeight internal_weight = gain_cache.conn(u, block);
-      if (static_cast<double>(internal_weight) <
-          fm_ctx.unconstrained_rebalancing_node_inclusion_threshold * total_incident_weight) {
-        return;
-      }
-
-      const std::uint32_t bucket =
-          bucket_for_gain_per_weight(static_cast<double>(internal_weight) / node_weight);
-      local_considered_weight.local() += node_weight;
-      if (bucket < kNumBuckets) {
-        _rebalancing_nodes[u] = 1;
-        local_bucket_weights.local()[index(block, bucket)] += node_weight;
-        local_inserted_weight.local() += node_weight;
-      }
+    _virtual_weight_delta.assign(_current_k, 0);
+    struct LocalData {
+      std::vector<BlockWeight> weights;
+      BlockWeight considered = 0;
+      BlockWeight inserted = 0;
+      std::uint64_t directed_cut = 0;
+    };
+    tbb::enumerable_thread_specific<LocalData> locals([&] {
+      return LocalData{std::vector<BlockWeight>(_bucket_weights.size(), 0)};
     });
 
+    // A vertex's incident and internal weights determine its eligibility for rebalancing,
+    // its contribution to the cut, and whether it is a seed for the localized searches.
+    border_nodes.init(p_graph, [&] {
+      auto &local = locals.local();
+      return [&](const NodeID u) {
+        const NodeWeight weight = graph.node_weight(u);
+        const BlockID block = p_graph.block(u);
+        EdgeWeight incident = 0, internal = 0;
+        bool adjacent_other = false;
+        if constexpr (requires { gain_cache.weighted_degree(u); }) {
+          incident = gain_cache.weighted_degree(u);
+          internal = gain_cache.conn(u, block);
+        } else {
+          graph.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight w) {
+            incident += w;
+            if (p_graph.block(v) == block) {
+              internal += w;
+            } else {
+              adjacent_other = true;
+            }
+          });
+        }
+        const EdgeWeight external = incident - internal;
+        local.directed_cut += external;
+
+        _rebalancing_nodes[u] = 0;
+        if (weight > 0 &&
+            static_cast<double>(internal) >=
+                fm_ctx.unconstrained_rebalancing_node_inclusion_threshold * incident) {
+          const auto bucket = bucket_for_gain_per_weight(static_cast<double>(internal) / weight);
+          local.considered += weight;
+          if (bucket < kNumBuckets) {
+            _rebalancing_nodes[u] = 1;
+            local.weights[index(block, bucket)] += weight;
+            local.inserted += weight;
+          }
+        }
+        if constexpr (!requires { gain_cache.weighted_degree(u); }) {
+          return adjacent_other;
+        }
+        return external != 0;
+      };
+    });
+
+    BlockWeight considered_weight = 0;
+    BlockWeight inserted_weight = 0;
+    std::uint64_t directed_cut = 0;
     _bucket_weights.assign(_bucket_weights.size(), 0);
-    for (const std::vector<BlockWeight> &local_weights : local_bucket_weights) {
-      for (std::size_t i = 0; i < local_weights.size(); ++i) {
-        _bucket_weights[i] += local_weights[i];
+    for (const auto &local : locals) {
+      considered_weight += local.considered;
+      inserted_weight += local.inserted;
+      directed_cut += local.directed_cut;
+      for (std::size_t i = 0; i < local.weights.size(); ++i) {
+        _bucket_weights[i] += local.weights[i];
       }
     }
 
@@ -134,14 +164,14 @@ public:
 
     _fallback_bucket_weights.assign(_current_k, {});
 
-    const BlockWeight considered_weight = local_considered_weight.combine(std::plus{});
-    const BlockWeight inserted_weight = local_inserted_weight.combine(std::plus{});
     if (considered_weight > 0 &&
         static_cast<double>(inserted_weight) / considered_weight < kFallbackThreshold) {
       init_fallback_buckets(fm_ctx, graph, p_graph, gain_cache);
     }
 
     _initialized = true;
+    KASSERT(directed_cut % 2 == 0, "inconsistent edge cut", assert::always);
+    return asserting_cast<assert::always, EdgeWeight>(directed_cut / 2);
   }
 
   [[nodiscard]] bool initialized() const {
@@ -196,14 +226,6 @@ public:
   }
 
 private:
-  void reset(const NodeID n) {
-    _bucket_weights.assign(_bucket_weights.size(), 0);
-    _virtual_weight_delta.assign(_virtual_weight_delta.size(), 0);
-    _fallback_bucket_weights.assign(_current_k, {});
-    tbb::parallel_for<NodeID>(0, n, [&](const NodeID u) { _rebalancing_nodes[u] = 0; });
-    _initialized = false;
-  }
-
   [[nodiscard]] std::size_t index(const BlockID block, const std::uint32_t bucket) const {
     return static_cast<std::size_t>(block) * kNumBuckets + bucket;
   }
@@ -233,7 +255,7 @@ private:
         return;
       }
 
-      const EdgeWeight total_incident_weight = incident_weight(graph, u);
+      const EdgeWeight total_incident_weight = incident_weight(graph, gain_cache, u);
 
       const BlockID block = p_graph.block(u);
       const EdgeWeight internal_weight = gain_cache.conn(u, block);
@@ -317,8 +339,12 @@ private:
     });
   }
 
-  template <typename Graph>
-  [[nodiscard]] static EdgeWeight incident_weight(const Graph &graph, const NodeID u) {
+  template <typename Graph, typename GainCache>
+  [[nodiscard]] static EdgeWeight
+  incident_weight(const Graph &graph, const GainCache &gain_cache, const NodeID u) {
+    if constexpr (requires { gain_cache.weighted_degree(u); }) {
+      return gain_cache.weighted_degree(u);
+    }
     if (!graph.is_edge_weighted()) {
       return static_cast<EdgeWeight>(graph.degree(u));
     }
@@ -997,9 +1023,9 @@ public:
       _shared->gain_cache.initialize(graph, p_graph);
     };
 
-    const EdgeWeight initial_cut = metrics::edge_cut(p_graph);
-    EdgeWeight best_cut = initial_cut;
-    EdgeWeight cut_before_current_iteration = initial_cut;
+    EdgeWeight initial_cut = 0;
+    EdgeWeight best_cut = 0;
+    EdgeWeight cut_before_current_iteration = 0;
     EdgeWeight total_expected_gain = 0;
 
     const bool use_snapshot_rollback =
@@ -1060,17 +1086,27 @@ public:
       }
 
       if (use_unconstrained_iteration) {
-        TIMED_SCOPE("Initialize unconstrained FM data") {
-          _shared->unconstrained.initialize(fm_ctx, graph, p_graph, _shared->gain_cache);
+        const EdgeWeight round_cut =
+            TIMED_SCOPE("Initialize unconstrained FM data and border nodes") {
+          return _shared->unconstrained.initialize(
+              fm_ctx, graph, p_graph, _shared->gain_cache, _shared->border_nodes
+          );
         };
+        if (iteration == 0) {
+          initial_cut = cut_before_current_iteration = round_cut;
+        }
+        KASSERT(round_cut == cut_before_current_iteration, "incorrect rollback cut", assert::heavy);
+      } else {
+        TIMED_SCOPE("Initialize border nodes") {
+          _shared->border_nodes.init(p_graph);
+        };
+        if (iteration == 0) {
+          initial_cut = cut_before_current_iteration = metrics::edge_cut(p_graph);
+        }
       }
 
-      // Gains of the current iterations
       tbb::enumerable_thread_specific<EdgeWeight> expected_gain_ets;
-
-      // Find current border nodes
-      START_TIMER("Initialize border nodes");
-      _shared->border_nodes.init(p_graph); // also resets the NodeTracker
+      START_TIMER("Shuffle border nodes");
       _shared->border_nodes.shuffle();
       _shared->abort = 0;
       STOP_TIMER();
