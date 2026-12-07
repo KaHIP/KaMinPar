@@ -205,9 +205,7 @@ template <typename GainCacheType> class OnTheFlyDeltaGainCache {
 public:
   using GainCache = GainCacheType;
 
-  // Delta gain caches can only be used with GainCaches that iterate over all blocks, since there
-  // might be new connections to non-adjacent blocks in the delta graph.
-  static_assert(GainCache::kIteratesNonadjacentBlocks);
+  // gains_impl() reads the delta partition directly, including newly adjacent blocks.
   constexpr static bool kIteratesExactGains = GainCache::kIteratesExactGains;
 
   OnTheFlyDeltaGainCache(const GainCache &gain_cache, const DeltaPartitionedGraph &d_graph)
@@ -247,5 +245,7 @@ private:
 };
 
 template <typename GraphType> using NormalOnTheFlyGainCache = OnTheFlyGainCache<GraphType>;
+template <typename GraphType>
+using AdjacentOnTheFlyGainCache = OnTheFlyGainCache<GraphType, false, false>;
 
 } // namespace kaminpar::shm

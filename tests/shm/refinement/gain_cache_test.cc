@@ -79,6 +79,26 @@ TYPED_TEST(GainCacheTest, ScalarAndPairQueriesSupportAliasedBlocks) {
   check();
 }
 
+TEST(OnTheFlyGainCacheTest, AdjacentDestinationsFollowTheDeltaPartition) {
+  const Graph graph = make_star_graph(3);
+  auto p_graph = make_p_graph(graph, 4, {0, 0, 1, 1});
+  Context ctx = create_default_context();
+  AdjacentOnTheFlyGainCache<CSRGraph> cache(ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), p_graph.k());
+  cache.initialize(graph.csr_graph(), p_graph);
+  DeltaPartitionedGraph delta(&p_graph);
+  decltype(cache)::DeltaGainCache delta_cache(cache, delta);
+
+  delta.set_block(2, 3);
+  delta.set_block(3, 3);
+  std::vector<std::pair<BlockID, EdgeWeight>> destinations;
+  delta_cache.gains(0, 0, [&](const BlockID to, auto &&conn) {
+    destinations.emplace_back(to, conn());
+  });
+  EXPECT_THAT(destinations, ::testing::ElementsAre(::testing::Pair(3, 2)));
+  EXPECT_EQ(delta_cache.gain(0, 0, 3), 1);
+  EXPECT_EQ(cache.gain(0, 0, 3), -1);
+}
+
 TEST(DeltaGainCacheTest, NewlyAdjacentBlockReportsItsConnectionWeight) {
   const Graph graph = make_star_graph(3);
   for (const BlockID k : {4u, 32u}) {
