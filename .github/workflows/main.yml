@@ -103,7 +103,9 @@ jobs:
         build-mode: [Debug]
     steps:
       - name: Install dependencies
-        run: sudo apt-get install -y libtbb-dev libhwloc-dev mpi libopenmpi-dev ccache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libtbb-dev libhwloc-dev mpi libopenmpi-dev ccache
       - name: Checkout HEAD
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
         with:
@@ -151,7 +153,9 @@ jobs:
         build-mode: [Release]
     steps:
       - name: Install dependencies
-        run: sudo apt-get install -y libtbb-dev libhwloc-dev mpi libopenmpi-dev libgtest-dev libgmock-dev ccache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libtbb-dev libhwloc-dev mpi libopenmpi-dev libgtest-dev libgmock-dev ccache
       - name: Checkout HEAD
         uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
         with:
