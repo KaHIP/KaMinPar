@@ -13,10 +13,12 @@
 #include <limits>
 #include <optional>
 
+#include "kaminpar-shm/coarsening/components.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction_preprocessing.h"
 #include "kaminpar-shm/coarsening/contraction/sparsification_cluster_contraction.h"
 #include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"
@@ -267,5 +269,18 @@ std::string SparsificationClusterCoarsener::explain() {
      << " edges (target: " << _prev_sparsification_target_m << ")";
   return ss.str();
 }
+
+constinit const CoarseningComponent sparsification_cluster_coarsener_component{
+    .id = CoarseningAlgorithm::SPARSIFICATION_CLUSTERING,
+    .name = "sparsification-clustering",
+    .aliases = {},
+    .capabilities =
+        {
+            .storage = component::Storage::CSR,
+            .minimum_weights = component::MinimumWeights::SUPPORTED,
+            .restricted_communities = false,
+        },
+    .make = factory::make_cluster_coarsener<SparsificationClusterCoarsener>,
+};
 
 } // namespace kaminpar::shm

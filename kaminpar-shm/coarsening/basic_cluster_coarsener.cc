@@ -7,7 +7,9 @@
  ******************************************************************************/
 #include "kaminpar-shm/coarsening/basic_cluster_coarsener.h"
 
+#include "kaminpar-shm/coarsening/components.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
+#include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/datastructures/static_array.h"
@@ -48,5 +50,18 @@ bool BasicClusterCoarsener::coarsen() {
 
   return has_not_converged(prev_n);
 }
+
+constinit const CoarseningComponent basic_cluster_coarsener_component{
+    .id = CoarseningAlgorithm::BASIC_CLUSTERING,
+    .name = "basic-clustering",
+    .aliases = {"clustering"},
+    .capabilities =
+        {
+            .storage = component::Storage::ANY,
+            .minimum_weights = component::MinimumWeights::SUPPORTED,
+            .restricted_communities = true,
+        },
+    .make = factory::make_cluster_coarsener<BasicClusterCoarsener>,
+};
 
 } // namespace kaminpar::shm
