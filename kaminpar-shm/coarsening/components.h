@@ -48,6 +48,10 @@ struct ContractionComponent {
   );
 };
 
+extern const CoarseningComponent basic_cluster_coarsener_component;
+extern const CoarseningComponent overlay_cluster_coarsener_component;
+extern const CoarseningComponent sparsification_cluster_coarsener_component;
+
 std::span<const CoarseningComponent> coarsening_components();
 std::span<const ClusteringComponent> clustering_components();
 std::span<const ContractionComponent> contraction_components();

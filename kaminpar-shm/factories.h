@@ -21,6 +21,15 @@ create_partitioner(const Graph &graph, const Context &ctx, PartitioningMode mode
 
 std::unique_ptr<Clusterer> create_clusterer(const ClusterCoarseningContext &ctx);
 
+template <typename CoarsenerType>
+std::unique_ptr<Coarsener> make_cluster_coarsener(
+    const CoarseningContext &config, const PartitionContext &partition, const int threads
+) {
+  return std::make_unique<CoarsenerType>(
+      config, partition, threads, create_clusterer(config.clustering)
+  );
+}
+
 std::unique_ptr<Coarsener> create_coarsener(const Context &ctx, const PartitionContext &p_ctx);
 
 std::unique_ptr<Coarsener> create_coarsener(const Context &ctx);

@@ -11,8 +11,10 @@
 #include <algorithm>
 
 #include "kaminpar-shm/coarsening/abstract_cluster_coarsener.h"
+#include "kaminpar-shm/coarsening/components.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction_preprocessing.h"
+#include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"
@@ -154,5 +156,18 @@ OverlayClusterCoarsener::overlay(StaticArray<NodeID> a, const StaticArray<NodeID
 
   return mapping;
 }
+
+constinit const CoarseningComponent overlay_cluster_coarsener_component{
+    .id = CoarseningAlgorithm::OVERLAY_CLUSTERING,
+    .name = "overlay-clustering",
+    .aliases = {},
+    .capabilities =
+        {
+            .storage = component::Storage::ANY,
+            .minimum_weights = component::MinimumWeights::SUPPORTED,
+            .restricted_communities = true,
+        },
+    .make = factory::make_cluster_coarsener<OverlayClusterCoarsener>,
+};
 
 } // namespace kaminpar::shm

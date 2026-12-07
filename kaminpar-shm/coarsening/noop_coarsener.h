@@ -8,6 +8,7 @@
 #pragma once
 
 #include "kaminpar-shm/coarsening/coarsener.h"
+#include "kaminpar-shm/coarsening/components.h"
 #include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/datastructures/partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"
@@ -42,6 +43,21 @@ public:
 
 private:
   const Graph *_graph = nullptr;
+};
+
+inline constexpr CoarseningComponent noop_coarsener_component{
+    .id = CoarseningAlgorithm::NOOP,
+    .name = "noop",
+    .aliases = {},
+    .capabilities =
+        {
+            .storage = component::Storage::ANY,
+            .minimum_weights = component::MinimumWeights::SUPPORTED,
+            .restricted_communities = false,
+        },
+    .make = [](const CoarseningContext &,
+               const PartitionContext &,
+               int) -> std::unique_ptr<Coarsener> { return std::make_unique<NoopCoarsener>(); },
 };
 
 } // namespace kaminpar::shm
