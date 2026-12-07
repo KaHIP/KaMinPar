@@ -25,6 +25,7 @@
 #include "kaminpar-shm/refinement/catalog.h"
 #include "kaminpar-shm/refinement/fm/border_nodes.h"
 #include "kaminpar-shm/refinement/fm/node_tracker.h"
+#include "kaminpar-shm/refinement/fm/probe_moves.h"
 #include "kaminpar-shm/refinement/fm/small_boundary.h"
 #include "kaminpar-shm/refinement/fm/stopping_policies.h"
 #include "kaminpar-shm/refinement/jet/jet_refiner.h"
@@ -1893,6 +1894,9 @@ bool UnconstrainedFMRefiner::refine(PartitionedGraph &p_graph, const PartitionCo
     const auto outcome = reified(p_graph, [&](const auto &graph) -> std::optional<bool> {
       if (const auto reduced = ufm::refine_small_boundary(graph, p_graph, search)) {
         return reduced;
+      }
+      if (const auto probe = ufm::try_interface_probe(graph, p_graph, p_ctx)) {
+        return probe->run_search ? (search(p_graph) || probe->gain > 0) : probe->gain > 0;
       }
       return std::nullopt;
     });

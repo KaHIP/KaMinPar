@@ -18,6 +18,7 @@
 #include "kaminpar-shm/refinement/balancer/overload_balancer.h"
 #include "kaminpar-shm/refinement/fm/border_nodes.h"
 #include "kaminpar-shm/refinement/fm/fm_refiner.h"
+#include "kaminpar-shm/refinement/fm/probe_moves.h"
 #include "kaminpar-shm/refinement/fm/small_boundary.h"
 #include "kaminpar-shm/refinement/fm/unconstrained_fm_refiner.h"
 #include "kaminpar-shm/refinement/gains/compact_hashing_gain_cache.h"
@@ -141,6 +142,63 @@ TEST(FMBorderNodesTest, OnDemandShuffleVisitsEachSeedOnceAcrossConcurrentClaims)
     std::sort(merged.begin(), merged.end());
     EXPECT_EQ(merged, seeds);
     EXPECT_EQ(border.get(), kInvalidNodeID);
+  }
+}
+
+TEST(FMCorrectnessTest, IndependentProbeReportsTheExactGainWithSharedBlockBounds) {
+  constexpr NodeID n = 8192;
+  tbb::global_control threads(tbb::global_control::max_allowed_parallelism, 8);
+  GraphBuilder builder;
+  std::vector<BlockID> labels(n);
+  for (NodeID u = 0; u < n; ++u) {
+    labels[u] = u % 2;
+    builder.new_node();
+    for (const NodeID step : {1u, 3u, 5u, 7u}) {
+      builder.new_edge((u + step) % n, step);
+      builder.new_edge((u + n - step) % n, step);
+    }
+  }
+  const Graph graph = builder.build();
+  auto p_graph = make_p_graph(graph, 2, labels);
+  Context ctx = create_eco_context();
+  ctx.partition.setup(graph, 2, .03);
+  ctx.partition.setup_min_block_weights({n / 2 - 16, n / 2 - 16});
+  const auto before = metrics::edge_cut(p_graph);
+  const auto result = ufm::try_interface_probe(graph.csr_graph(), p_graph, ctx.partition);
+  ASSERT_TRUE(result.has_value());
+  EXPECT_GT(result->gain, 0);
+  EXPECT_EQ(result->gain, before - metrics::edge_cut(p_graph));
+  check_weights(p_graph, ctx.partition);
+}
+
+TEST(FMCorrectnessTest, FullyPackedBlocksCanExchangeVertices) {
+  constexpr NodeID n = 8192;
+  tbb::global_control threads(tbb::global_control::max_allowed_parallelism, 1);
+  GraphBuilder builder;
+  std::vector<BlockID> labels(n);
+  for (NodeID u = 0; u < n; ++u) {
+    labels[u] = u % 2;
+    builder.new_node();
+    for (const NodeID step : {1u, 3u, 5u, 7u}) {
+      builder.new_edge((u + step) % n);
+      builder.new_edge((u + n - step) % n);
+    }
+  }
+  const Graph graph = builder.build();
+  auto ctx = create_eco_context();
+  ctx.parallel.num_threads = 1;
+  ctx.partition.setup(graph, 2, 0.0);
+  ctx.refinement.kway_fm.unconstrained_penalty_min = 0.0;
+  ctx.refinement.kway_fm.unconstrained_penalty_max = 0.0;
+  for (const NodeID seeds : {25u, 0u}) {
+    ctx.refinement.kway_fm.num_seed_nodes = seeds;
+    auto p_graph = make_p_graph(graph, 2, labels);
+    const EdgeWeight before = metrics::edge_cut(p_graph);
+    UnconstrainedFMRefiner ufm({ctx.refinement.kway_fm, ctx.partition, ctx.parallel.num_threads});
+    ufm.initialize(p_graph.graph());
+    ufm.refine(p_graph, ctx.partition);
+    EXPECT_LT(metrics::edge_cut(p_graph), before) << "seed count " << seeds;
+    check_weights(p_graph, ctx.partition);
   }
 }
 
