@@ -74,9 +74,11 @@ kaminpar_add_common_test(test_common_compressed_neighborhoods common/graph_compr
 target_compile_definitions(test_common_compressed_neighborhoods PRIVATE KAMINPAR_COMPRESSION_STREAMVBYTE_ENCODING)
 
 # IO
-kaminpar_add_io_test(test_shm_metis_io io/shm_metis_io_test.cc)
-kaminpar_add_io_test(test_shm_parhip_io io/shm_parhip_io_test.cc)
-kaminpar_add_io_test(test_shm_compressed_binary_io io/shm_compressed_binary_io_test.cc)
+if (TARGET KaMinParIO)
+    kaminpar_add_io_test(test_shm_metis_io io/shm_metis_io_test.cc)
+    kaminpar_add_io_test(test_shm_parhip_io io/shm_parhip_io_test.cc)
+    kaminpar_add_io_test(test_shm_compressed_binary_io io/shm_compressed_binary_io_test.cc)
+endif ()
 
 # KaMinPar -> End-to-end
 kaminpar_add_shm_test(test_shm_endtoend endtoend/shm_endtoend_test.cc)
