@@ -83,11 +83,8 @@ protected:
       ~(std::numeric_limits<std::size_t>::max() >> 1); // MSB is set
   static constexpr std::size_t DEFAULT_INITIAL_CAPACITY = 16;
 
-  DynamicMapBase() : DynamicMapBase(DEFAULT_INITIAL_CAPACITY) {}
-
-  explicit DynamicMapBase(const std::size_t initial_capacity) {
-    initialize(initial_capacity);
-  }
+  // Derived constructors call initialize() after their members are initialized.
+  DynamicMapBase() = default;
 
   virtual ~DynamicMapBase() = default;
 
@@ -158,7 +155,7 @@ class DynamicFlatMap final : public DynamicMapBase<Key, Value, DynamicFlatMap<Ke
 
 public:
   DynamicFlatMap() {
-    initialize_impl();
+    this->initialize(Base::DEFAULT_INITIAL_CAPACITY);
   }
 
   DynamicFlatMap(const DynamicFlatMap &) = delete;
@@ -261,12 +258,10 @@ class DynamicRememberingFlatMap final
   }
 
 public:
-  DynamicRememberingFlatMap() {
-    initialize_impl();
-  }
+  DynamicRememberingFlatMap() : DynamicRememberingFlatMap(Base::DEFAULT_INITIAL_CAPACITY) {}
 
-  DynamicRememberingFlatMap(const std::size_t initial_capacity) : Base(initial_capacity) {
-    initialize_impl();
+  DynamicRememberingFlatMap(const std::size_t initial_capacity) {
+    this->initialize(initial_capacity);
   }
 
   DynamicRememberingFlatMap(const DynamicRememberingFlatMap &) = delete;
