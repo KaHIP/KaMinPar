@@ -9,7 +9,9 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -41,10 +43,52 @@ inline std::size_t loss_bucket(const EdgeWeight loss) {
   return 1 + std::bit_width(static_cast<std::make_unsigned_t<EdgeWeight>>(loss));
 }
 
+struct LossBuckets {
+  static constexpr std::size_t kCount = std::numeric_limits<EdgeWeight>::digits + 2;
+  static std::size_t bucket(const EdgeWeight gain, NodeWeight) {
+    return loss_bucket(-gain);
+  }
+};
+
+struct GainDensityBuckets {
+  // Eight base-1.1 bands per binary exponent cover all ratios of gain to positive weight.
+  static constexpr int kMaxBand =
+      8 *
+      std::max(std::numeric_limits<EdgeWeight>::digits, std::numeric_limits<NodeWeight>::digits);
+  static constexpr int kZeroBucket = 2 * kMaxBand + 1;
+  static constexpr std::size_t kCount = 2 * kZeroBucket + 1;
+
+  static std::size_t bucket(const EdgeWeight gain, const NodeWeight weight) {
+    constexpr int radius = 512;
+    if (weight == 1 && gain >= -radius && gain <= radius) {
+      static const auto unit_buckets = [] {
+        std::array<std::size_t, 2 * radius + 1> buckets{};
+        for (int i = -radius; i <= radius; ++i) {
+          buckets[i + radius] = density_bucket(static_cast<float>(i));
+        }
+        return buckets;
+      }();
+      return unit_buckets[gain + radius];
+    }
+    return density_bucket(static_cast<float>(gain) / std::max<NodeWeight>(weight, 1));
+  }
+
+private:
+  static std::size_t density_bucket(const float density) {
+    if (density == 0)
+      return kZeroBucket;
+    static const double inverse_log_base = 1.0 / std::log(1.1);
+    const int band =
+        std::floor(std::log(std::abs(static_cast<double>(density))) * inverse_log_base);
+    const int rank = band + kMaxBand + 1;
+    return density > 0 ? kZeroBucket - rank : kZeroBucket + rank;
+  }
+};
+
 } // namespace jet
 
-template <typename Graph, typename GainCache> class JetBalancer {
-  static constexpr std::size_t kNumBuckets = std::numeric_limits<EdgeWeight>::digits + 2;
+template <typename Graph, typename GainCache, typename Buckets = jet::LossBuckets>
+class JetBalancer {
   static constexpr std::size_t kInvalidBucket = std::numeric_limits<std::size_t>::max();
 
 public:
@@ -148,7 +192,7 @@ private:
     // Only overloaded blocks need buckets; minibuckets reduce contention without O(k*n) storage.
     const std::size_t sections =
         std::min<std::size_t>(8, std::max<std::size_t>(1, graph.n() / (4096 * _overloaded.size())));
-    const std::size_t width = kNumBuckets * sections;
+    const std::size_t width = Buckets::kCount * sections;
     _bucket_offsets.assign(_overloaded.size() * width, 0);
     _evicted_weights.assign(_overloaded.size(), 0);
 
@@ -165,13 +209,24 @@ private:
         return;
       }
 
-      const EdgeWeight conn_from = gain_cache.conn(u, from);
+      constexpr bool reads_source_together = [] {
+        if constexpr (requires { GainCache::kIteratesSourceBlock; }) {
+          return GainCache::kIteratesSourceBlock && !GainCache::kIteratesExactGains;
+        }
+        return false;
+      }();
+      EdgeWeight conn_from = reads_source_together ? 0 : gain_cache.conn(u, from);
       EdgeWeight best_conn = 0;
       BlockID best = kInvalidBlockID;
       UnsignedEdgeWeight total_conn = 0;
       std::size_t num_adjacent_targets = 0;
       gain_cache.gains(u, from, [&](const BlockID to, auto &&value) {
-        if (to == from || _weights[to] >= _limits[to]) {
+        if (to == from) {
+          if constexpr (reads_source_together)
+            conn_from = value();
+          return;
+        }
+        if (_weights[to] >= _limits[to]) {
           return;
         }
         const EdgeWeight conn = value() + (GainCache::kIteratesExactGains ? conn_from : 0);
@@ -194,7 +249,7 @@ private:
                                      ? static_cast<EdgeWeight>(total_conn / num_adjacent_targets)
                                      : best_conn;
       const std::size_t bucket =
-          index * width + jet::loss_bucket(conn_from - conn_to) * sections + u % sections;
+          index * width + Buckets::bucket(conn_to - conn_from, weight) * sections + u % sections;
       _buckets[u] = bucket;
       _ranks[u] = __atomic_fetch_add(&_bucket_offsets[bucket], weight, __ATOMIC_RELAXED);
     });
@@ -303,7 +358,7 @@ private:
       }
       BlockID best = fitting->second;
       EdgeWeight best_conn = 0;
-      const EdgeWeight conn_from = gain_cache.conn(u, from);
+      const EdgeWeight conn_from = GainCache::kIteratesExactGains ? gain_cache.conn(u, from) : 0;
       gain_cache.gains(u, from, [&](const BlockID to, auto &&value) {
         const EdgeWeight conn = value() + (GainCache::kIteratesExactGains ? conn_from : 0);
         if (to != from && p_graph.block_weight(to) + weight <= p_ctx.max_block_weight(to) &&

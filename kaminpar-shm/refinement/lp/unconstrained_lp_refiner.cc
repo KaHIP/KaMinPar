@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -23,6 +24,9 @@
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/multi_queue_overload_balancer.h"
 #include "kaminpar-shm/refinement/catalog.h"
+#include "kaminpar-shm/refinement/gains/on_the_fly_gain_cache.h"
+#include "kaminpar-shm/refinement/gains/tracked_gain_cache.h"
+#include "kaminpar-shm/refinement/jet/jet_balancer.h"
 
 #include "kaminpar-common/console_io.h"
 #include "kaminpar-common/heap_profiler.h"
@@ -66,9 +70,18 @@ public:
     _round_moved_nodes = tbb::enumerable_thread_specific<std::vector<NodeID>>();
 
     _balancer.initialize(p_graph.graph());
-    _balancer.track_moves([&](const NodeID u, const BlockID from, const BlockID) {
+    const auto track_move = [&](const NodeID u, const BlockID from, const BlockID) {
       record_moved_node(u, from);
-    });
+    };
+    _balancer.track_moves(track_move);
+    using Cache = OnTheFlyGainCache<Graph, false, false, true>;
+    std::optional<Cache> cache;
+    if (_lp_ctx.unconstrained_weak_strong_balancing) {
+      cache.emplace(GainCacheParameters{}, _graph->n(), p_graph.k());
+      cache->initialize(*_graph, p_graph);
+    }
+    JetBalancer<Graph, TrackedGainCache<Cache, decltype(track_move)>, jet::GainDensityBuckets>
+        weak_strong;
 
     Gain cut_before = compute_edge_cut(p_graph);
     NodeID active_nodes = initialize_active_nodes(p_graph);
@@ -92,7 +105,13 @@ public:
 
       if (metrics::total_overload(p_graph, p_ctx) > 0) {
         TIMED_SCOPE("Rebalance") {
-          _balancer.refine(p_graph, p_ctx);
+          if (cache) {
+            TrackedGainCache<Cache, decltype(track_move)> tracked(*cache, track_move);
+            weak_strong.refine(p_graph, *_graph, p_ctx, tracked);
+          }
+          if (!cache || metrics::total_overload(p_graph, p_ctx) > 0) {
+            _balancer.refine(p_graph, p_ctx);
+          }
         };
       }
 
