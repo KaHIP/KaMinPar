@@ -8,10 +8,12 @@
  ******************************************************************************/
 #include "kaminpar-dist/coarsening/clustering/lp/local_lp_clusterer.h"
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/distributed_label_propagation.h"
 #include "kaminpar-dist/graphutils/synchronization.h"
 
 namespace kaminpar::dist {
+namespace {
 
 struct LocalLPClusteringConfig : public LabelPropagationConfig {
   using ClusterID = NodeID;
@@ -163,79 +165,48 @@ public:
   const BlockID *_partition = nullptr;
 };
 
-class LocalLPClusteringImplWrapper {
-public:
-  LocalLPClusteringImplWrapper(const LocalLabelPropagationCoarseningContext &config)
-      : _config(config) {}
+} // namespace
 
-  void set_communities(const StaticArray<BlockID> &communities) {
-    _partition = communities.data();
-    _impl.if_present([&](auto &impl) { impl._partition = _partition; });
-  }
-
-  void clear_communities() {
-    _partition = nullptr;
-    _impl.if_present([&](auto &impl) { impl._partition = _partition; });
-  }
-
-  void set_max_cluster_weight(const GlobalNodeWeight weight) {
-    _max_cluster_weight = weight;
-    _impl.if_present([&](auto &impl) { impl.set_max_cluster_weight(_max_cluster_weight); });
-  }
-
-  void compute_clustering(StaticArray<NodeID> &clustering, const DistributedGraph &graph) {
-    const auto compute_clustering = [&](auto &impl, const auto &graph) {
-      impl.setup(_memory_context);
-      impl.compute_clustering(clustering, graph);
-      _memory_context = impl.release();
-    };
-
-    const NodeID num_nodes = graph.total_n();
-    graph.reified([&]<typename Graph>(const Graph &concrete_graph) {
-      LocalLPClusteringImpl<Graph> &impl = ensure_impl<Graph>();
-      impl.preinitialize(num_nodes);
-      compute_clustering(impl, concrete_graph);
-    });
-  }
-
-private:
-  template <typename Graph> LocalLPClusteringImpl<Graph> &ensure_impl() {
-    LocalLPClusteringImpl<Graph> &impl = _impl.ensure<Graph>(_config);
-    impl._partition = _partition;
-    impl.set_max_cluster_weight(_max_cluster_weight);
-    return impl;
-  }
-
-  ReifiedGraphComponent<LocalLPClusteringImpl> _impl;
-  LocalLPClusteringMemoryContext _memory_context;
-  LocalLabelPropagationCoarseningContext _config;
-  const BlockID *_partition = nullptr;
-  GlobalNodeWeight _max_cluster_weight = std::numeric_limits<NodeWeight>::max();
+struct LocalLPClusterer::Workspace {
+  ReifiedGraphComponent<LocalLPClusteringImpl> kernels;
+  LocalLPClusteringMemoryContext memory;
 };
 
-//
-// Interface
-//
-
 LocalLPClusterer::LocalLPClusterer(const LocalLabelPropagationCoarseningContext &config)
-    : _impl(std::make_unique<LocalLPClusteringImplWrapper>(config)) {}
+    : _workspace(std::make_unique<Workspace>()),
+      _config(config) {}
+
+LocalLPClusterer::LocalLPClusterer(LocalLPClusterer &&) = default;
+
+LocalLPClusterer &LocalLPClusterer::operator=(LocalLPClusterer &&) = default;
 
 LocalLPClusterer::~LocalLPClusterer() = default;
 
 void LocalLPClusterer::set_communities(const StaticArray<BlockID> &communities) {
-  _impl->set_communities(communities);
+  _partition = communities.data();
 }
 
 void LocalLPClusterer::clear_communities() {
-  _impl->clear_communities();
+  _partition = nullptr;
 }
 
-void LocalLPClusterer::set_max_cluster_weight(GlobalNodeWeight weight) {
-  _impl->set_max_cluster_weight(weight);
+void LocalLPClusterer::set_max_cluster_weight(const GlobalNodeWeight weight) {
+  _max_cluster_weight = weight;
 }
 
-void LocalLPClusterer::cluster_local(StaticArray<NodeID> &labels, const DistributedGraph &graph) {
-  _impl->compute_clustering(labels, graph);
+void LocalLPClusterer::cluster_local(
+    StaticArray<NodeID> &clustering, const DistributedGraph &graph
+) {
+  const NodeID num_nodes = graph.total_n();
+  graph.reified([&]<typename Graph>(const Graph &concrete_graph) {
+    auto &impl = _workspace->kernels.ensure<Graph>(_config);
+    impl._partition = _partition;
+    impl.set_max_cluster_weight(_max_cluster_weight);
+    impl.preinitialize(num_nodes);
+    impl.setup(_workspace->memory);
+    impl.compute_clustering(clustering, concrete_graph);
+    _workspace->memory = impl.release();
+  });
 }
 
 void LocalLPClusterer::cluster(StaticArray<GlobalNodeID> &labels, const DistributedGraph &graph) {
@@ -246,5 +217,16 @@ void LocalLPClusterer::cluster(StaticArray<GlobalNodeID> &labels, const Distribu
     graph::synchronize_ghost_node_clusters(graph, {labels.data(), labels.size()});
   }
 }
+
+constinit const ClusteringComponent local_lp_clusterer_component{
+    ClusteringAlgorithm::LOCAL_LP,
+    "local-lp",
+    {},
+    "Run label propagation locally on each rank.",
+    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
+    [](const CoarseningContext &config, const ParallelContext &) -> std::unique_ptr<Clusterer> {
+      return std::make_unique<LocalLPClusterer>(config.local_lp);
+    },
+};
 
 } // namespace kaminpar::dist

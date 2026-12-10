@@ -134,7 +134,7 @@ PartitionedGraph VcycleDeepMultilevelPartitioner::partition() {
     KASSERT(
         !ctx.partitioning.restrict_vcycle_refinement || communities.empty() ||
             [&] {
-              reified(p_graph, [&](const auto &graph) {
+              reified(p_graph.graph(), [&](const auto &graph) {
                 for (const NodeID u : graph.nodes()) {
                   graph.adjacent_nodes(u, [&](const NodeID v) {
                     KASSERT(

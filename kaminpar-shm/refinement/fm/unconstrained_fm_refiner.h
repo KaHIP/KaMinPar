@@ -13,9 +13,9 @@
 
 namespace kaminpar::shm {
 
-class UnconstrainedFMRefiner : public Refiner {
+class UnconstrainedFMRefiner final : public Refiner {
 public:
-  UnconstrainedFMRefiner(FMParameters ctx);
+  explicit UnconstrainedFMRefiner(FMParameters ctx);
 
   UnconstrainedFMRefiner(const UnconstrainedFMRefiner &) = delete;
   UnconstrainedFMRefiner &operator=(const UnconstrainedFMRefiner &) = delete;
@@ -24,8 +24,6 @@ public:
   UnconstrainedFMRefiner &operator=(UnconstrainedFMRefiner &&) = delete;
 
   [[nodiscard]] std::string name() const final;
-
-  void initialize(const Graph &graph) final;
 
   bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final;
 

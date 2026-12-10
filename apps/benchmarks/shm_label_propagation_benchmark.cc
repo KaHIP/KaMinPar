@@ -16,9 +16,11 @@
 #include "kaminpar-shm/coarsening/clustering/lp_clusterer.h"
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
 #include "kaminpar-shm/context.h"
+#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/graphutils/permutator.h"
 
 #include "kaminpar-common/console_io.h"
+#include "kaminpar-common/datastructures/static_array.h"
 #include "kaminpar-common/logger.h"
 #include "kaminpar-common/random.h"
 #include "kaminpar-common/timer.h"

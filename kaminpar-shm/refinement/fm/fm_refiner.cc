@@ -510,6 +510,8 @@ private:
 
 } // namespace fm
 
+namespace {
+
 template <typename Graph, template <typename> typename GainCacheTemplate>
 class FMRefinerCore : public Refiner {
   using GainCache = GainCacheTemplate<Graph>;
@@ -705,27 +707,18 @@ std::unique_ptr<Refiner> create_fm_core(FMParameters ctx, const Graph &graph) {
   }
 }
 
-namespace fm {
+} // namespace
 
-std::unique_ptr<Refiner> create_fm_core(FMParameters ctx, const Graph &abstract_graph) {
-  return reified(
-      abstract_graph, [&]<typename Graph>(const Graph &graph) -> std::unique_ptr<Refiner> {
-        return ::kaminpar::shm::create_fm_core<const Graph>(ctx, graph);
-      }
-  );
-}
-
-} // namespace fm
-
-FMRefiner::FMRefiner(FMParameters input_ctx) : _ctx(input_ctx) {}
-FMRefiner::~FMRefiner() = default;
+FMRefiner::FMRefiner(FMParameters ctx) : _ctx(ctx) {}
 
 std::string FMRefiner::name() const {
   return "FM";
 }
 
 void FMRefiner::initialize(const Graph &graph) {
-  _core = fm::create_fm_core(_ctx, graph);
+  _core = reified(graph, [&]<typename ConcreteGraph>(const ConcreteGraph &concrete_graph) {
+    return create_fm_core<const ConcreteGraph>(_ctx, concrete_graph);
+  });
   _core->initialize(graph);
 }
 

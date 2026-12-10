@@ -8,10 +8,13 @@
 #include "kaminpar-dist/coarsening/clustering/hem/hem_lp_clusterer.h"
 
 #include <functional>
+#include <memory>
 
 #include <tbb/enumerable_thread_specific.h>
 
 #include "kaminpar-mpi/wrapper.h"
+
+#include "kaminpar-dist/catalog.h"
 
 namespace kaminpar::dist {
 
@@ -25,30 +28,27 @@ void HEMLPClusterer::set_max_cluster_weight(const GlobalNodeWeight weight) {
 }
 
 void HEMLPClusterer::cluster(StaticArray<GlobalNodeID> &clustering, const DistributedGraph &graph) {
-  _graph = &graph;
-
   if (_fallback) {
     _lp->cluster(clustering, graph);
-  } else {
-    _hem->cluster(clustering, graph);
+    return;
+  }
 
-    // If the matching shrinks the graph by less than 10%, switch to label propagation
-    // @todo make this configurable
-    const GlobalNodeID new_size = compute_size_after_matching_contraction(clustering);
-    if (1.0 * new_size / graph.global_n() > 0.9) {
-      _fallback = true;
-      cluster(clustering, graph);
-    }
+  _hem->cluster(clustering, graph);
+  // Switch to label propagation if matching shrinks the graph by less than 10%.
+  const GlobalNodeID new_size = compute_size_after_matching_contraction(clustering, graph);
+  if (1.0 * new_size / graph.global_n() > 0.9) {
+    _fallback = true;
+    _lp->cluster(clustering, graph);
   }
 }
 
 GlobalNodeID HEMLPClusterer::compute_size_after_matching_contraction(
-    const StaticArray<GlobalNodeID> &clustering
+    const StaticArray<GlobalNodeID> &clustering, const DistributedGraph &graph
 ) {
   tbb::enumerable_thread_specific<NodeID> num_matched_edges_ets;
-  _graph->reified([&](const auto &graph) {
-    graph.pfor_nodes([&](const NodeID u) {
-      if (clustering[u] != graph.local_to_global_node(u)) {
+  graph.reified([&](const auto &concrete_graph) {
+    concrete_graph.pfor_nodes([&](const NodeID u) {
+      if (clustering[u] != concrete_graph.local_to_global_node(u)) {
         ++num_matched_edges_ets.local();
       }
     });
@@ -56,9 +56,23 @@ GlobalNodeID HEMLPClusterer::compute_size_after_matching_contraction(
 
   const NodeID num_matched_edges = num_matched_edges_ets.combine(std::plus{});
   const GlobalNodeID num_matched_edges_globally =
-      mpi::allreduce<GlobalNodeID>(num_matched_edges, MPI_SUM, _graph->communicator());
-
-  return _graph->global_n() - num_matched_edges_globally;
+      mpi::allreduce<GlobalNodeID>(num_matched_edges, MPI_SUM, graph.communicator());
+  return graph.global_n() - num_matched_edges_globally;
 }
+
+constinit const ClusteringComponent global_hem_lp_clusterer_component{
+    ClusteringAlgorithm::GLOBAL_HEM_LP,
+    "global-hem-lp",
+    {"hem-lp"},
+    "Run heavy edge matching followed by label propagation.",
+    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
+    [](const CoarseningContext &config,
+       const ParallelContext &parallel) -> std::unique_ptr<Clusterer> {
+      return std::make_unique<HEMLPClusterer>(
+          global_hem_clusterer_component.make(config, parallel),
+          global_lp_clusterer_component.make(config, parallel)
+      );
+    },
+};
 
 } // namespace kaminpar::dist

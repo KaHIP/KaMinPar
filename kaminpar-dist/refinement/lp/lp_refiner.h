@@ -7,13 +7,16 @@
  ******************************************************************************/
 #pragma once
 
+#include <memory>
+#include <variant>
+
 #include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
 #include "kaminpar-dist/refinement/refiner.h"
 
 namespace kaminpar::dist {
 
-class LPRefinerFactory : public GlobalRefinerFactory {
+class LPRefinerFactory final : public GlobalRefinerFactory {
 public:
   LPRefinerFactory(
       const LabelPropagationRefinementContext &config, const ParallelContext &parallel
@@ -33,7 +36,7 @@ private:
   const ParallelContext &_parallel;
 };
 
-class LPRefiner : public GlobalRefiner {
+class LPRefiner final : public GlobalRefiner {
 public:
   LPRefiner(
       const LabelPropagationRefinementContext &config,
@@ -45,7 +48,7 @@ public:
   LPRefiner(const LPRefiner &) = delete;
   LPRefiner &operator=(const LPRefiner &) = delete;
 
-  LPRefiner(LPRefiner &&) noexcept = default;
+  LPRefiner(LPRefiner &&) noexcept;
   LPRefiner &operator=(LPRefiner &&) = delete;
 
   ~LPRefiner() override;
@@ -54,10 +57,15 @@ public:
   bool refine() final;
 
 private:
-  std::unique_ptr<class LPRefinerImplWrapper> _impl;
+  template <typename Graph> class Kernel;
+  using Kernels = std::variant<
+      std::unique_ptr<Kernel<DistributedCSRGraph>>,
+      std::unique_ptr<Kernel<DistributedCompressedGraph>>>;
 
+  const LabelPropagationRefinementContext &_config;
+  const ParallelContext &_parallel;
   DistributedPartitionedGraph &_p_graph;
-  const PartitionContext &_p_ctx;
+  Kernels _kernel;
 };
 
 } // namespace kaminpar::dist

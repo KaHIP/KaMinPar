@@ -7,6 +7,7 @@
  ******************************************************************************/
 #include "kaminpar-dist/initial_partitioning/kaminpar_initial_partitioner.h"
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/logger.h"
 
 #include "kaminpar-shm/datastructures/graph.h"
@@ -61,5 +62,17 @@ shm::PartitionedGraph KaMinParInitialPartitioner::initial_partition(
   } restore{was_quiet};
   return shm::factory::create_partitioner(graph, shm_ctx)->partition();
 }
+
+constinit const InitialPartitionerComponent kaminpar_initial_partitioner_component{
+    InitialPartitioningAlgorithm::KAMINPAR,
+    "kaminpar",
+    {},
+    {component::Storage::CSR | component::Storage::COMPRESSED,
+     component::MinimumWeights::UNSUPPORTED,
+     false},
+    [](const InitialPartitioningContext &config) -> std::unique_ptr<InitialPartitioner> {
+      return std::make_unique<KaMinParInitialPartitioner>(config.kaminpar);
+    },
+};
 
 } // namespace kaminpar::dist

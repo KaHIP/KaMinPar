@@ -13,6 +13,7 @@
 
 #include "kaminpar-mpi/datatype.h"
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/datastructures/distributed_graph.h"
 #include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
 #include "kaminpar-dist/debug.h"
@@ -433,5 +434,17 @@ const Coarsener *DeepMultilevelPartitioner::get_current_coarsener() const {
   KASSERT(!_coarseners.empty());
   return _coarseners.top().get();
 }
+
+constinit const PartitionerComponent deep_scheme{
+    PartitioningMode::DEEP,
+    "multilevel/deep",
+    {},
+    {component::Storage::CSR | component::Storage::COMPRESSED,
+     component::MinimumWeights::UNSUPPORTED,
+     false},
+    [](const Context &ctx, const DistributedGraph &graph) -> std::unique_ptr<Partitioner> {
+      return std::make_unique<DeepMultilevelPartitioner>(graph, ctx);
+    },
+};
 
 } // namespace kaminpar::dist

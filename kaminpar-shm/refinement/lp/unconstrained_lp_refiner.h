@@ -14,7 +14,7 @@
 
 namespace kaminpar::shm {
 
-class UnconstrainedLabelPropagationRefiner : public Refiner {
+class UnconstrainedLabelPropagationRefiner final : public Refiner {
 public:
   UnconstrainedLabelPropagationRefiner(
       const LabelPropagationRefinementContext &config, int num_threads
@@ -24,9 +24,8 @@ public:
   UnconstrainedLabelPropagationRefiner &
   operator=(const UnconstrainedLabelPropagationRefiner &) = delete;
 
-  UnconstrainedLabelPropagationRefiner(UnconstrainedLabelPropagationRefiner &&) noexcept = default;
-  UnconstrainedLabelPropagationRefiner &
-  operator=(UnconstrainedLabelPropagationRefiner &&) noexcept = default;
+  UnconstrainedLabelPropagationRefiner(UnconstrainedLabelPropagationRefiner &&) noexcept;
+  UnconstrainedLabelPropagationRefiner &operator=(UnconstrainedLabelPropagationRefiner &&) noexcept;
 
   ~UnconstrainedLabelPropagationRefiner() override;
 
@@ -39,7 +38,9 @@ public:
   void set_communities(std::span<const NodeID> communities) override;
 
 private:
-  std::unique_ptr<class UnconstrainedLPRefinerImplWrapper> _impl_wrapper;
+  struct Workspace;
+  std::unique_ptr<Workspace> _workspace;
+  std::span<const NodeID> _communities;
 };
 
 } // namespace kaminpar::shm

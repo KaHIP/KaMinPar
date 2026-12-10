@@ -4,6 +4,7 @@
  */
 #include <memory>
 #include <numeric>
+#include <type_traits>
 #include <vector>
 
 #include <gtest/gtest.h>

@@ -50,6 +50,9 @@ struct PartitionerComponent {
   std::unique_ptr<Partitioner> (*make)(const Context &, const DistributedGraph &);
 };
 
+extern const PartitionerComponent deep_scheme;
+extern const PartitionerComponent kway_scheme;
+
 std::span<const PartitionerComponent> partitioner_components();
 
 struct InitialPartitionerComponent {
@@ -59,6 +62,9 @@ struct InitialPartitionerComponent {
   component::Capabilities capabilities;
   std::unique_ptr<InitialPartitioner> (*make)(const InitialPartitioningContext &);
 };
+
+extern const InitialPartitionerComponent kaminpar_initial_partitioner_component;
+extern const InitialPartitionerComponent random_initial_partitioner_component;
 
 std::span<const InitialPartitionerComponent> initial_partitioner_components();
 
@@ -91,6 +97,11 @@ struct ClusteringComponent {
   component::Capabilities capabilities;
   std::unique_ptr<Clusterer> (*make)(const CoarseningContext &, const ParallelContext &);
 };
+
+extern const ClusteringComponent global_lp_clusterer_component;
+extern const ClusteringComponent global_hem_clusterer_component;
+extern const ClusteringComponent global_hem_lp_clusterer_component;
+extern const ClusteringComponent local_lp_clusterer_component;
 
 std::span<const ClusteringComponent> clustering_components();
 

@@ -13,12 +13,9 @@
 
 namespace kaminpar::shm {
 
-class FMRefiner : public Refiner {
+class FMRefiner final : public Refiner {
 public:
-  FMRefiner(FMParameters ctx);
-
-  // Note: requires dtor definition in the *.cc file due to the std::unique_ptr<> member.
-  ~FMRefiner() override;
+  explicit FMRefiner(FMParameters ctx);
 
   FMRefiner(const FMRefiner &) = delete;
   FMRefiner &operator=(const FMRefiner &) = delete;

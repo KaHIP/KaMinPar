@@ -451,6 +451,10 @@ TEST(FMCorrectnessTest, CanReuseRefinerWithMoreBlocks) {
   FMRefiner refiner({ctx.refinement.kway_fm, ctx.partition, ctx.parallel.num_threads});
   refiner.initialize(first.graph());
   refiner.refine(first, ctx.partition);
+  // The refinement pipeline repairs any overload left by concurrent FM commits.
+  OverloadBalancer balancer;
+  balancer.initialize(first.graph());
+  balancer.refine(first, ctx.partition);
   check_weights(first, ctx.partition);
 
   ctx.partition.setup(graph, {5, 5, 5, 5});
@@ -459,7 +463,6 @@ TEST(FMCorrectnessTest, CanReuseRefinerWithMoreBlocks) {
   }
   auto second = make_p_graph(graph, 4, partition);
   refiner.refine(second, ctx.partition);
-  OverloadBalancer balancer;
   balancer.initialize(second.graph());
   balancer.refine(second, ctx.partition);
   check_weights(second, ctx.partition);

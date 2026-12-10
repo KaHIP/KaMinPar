@@ -19,6 +19,7 @@
 #include <tbb/task_arena.h>
 
 #include "kaminpar-shm/context.h"
+#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/datastructures/partitioned_graph.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/multi_queue_overload_balancer.h"
@@ -1217,8 +1218,10 @@ private:
 
 } // namespace ufm
 
+namespace {
+
 template <typename Graph, template <typename> typename GainCacheTemplate>
-class UnconstrainedFMRefinerCore : public Refiner {
+class UnconstrainedFMRefinerCore {
   using GainCache = GainCacheTemplate<Graph>;
   using GlobalMove = ufm::GlobalMove;
   static constexpr NodeID kConstrainedSeedNodeMultiplier = 1;
@@ -1226,19 +1229,14 @@ class UnconstrainedFMRefinerCore : public Refiner {
 public:
   UnconstrainedFMRefinerCore(FMParameters ctx) : _ctx(ctx), _fm_ctx(ctx.config) {}
 
-  void initialize(const shm::Graph &graph) final {
-    if (_uninitialized) {
-      SCOPED_HEAP_PROFILER("FM Allocation");
-      _shared =
-          std::make_unique<ufm::SharedData<GainCache>>(_ctx, graph.n(), _ctx.input_partition.k);
-      _uninitialized = false;
-    }
+  void initialize(const Graph &graph) {
+    SCOPED_HEAP_PROFILER("FM Allocation");
+    _shared = std::make_unique<ufm::SharedData<GainCache>>(_ctx, graph.n(), _ctx.input_partition.k);
   }
 
-  bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) final {
+  bool refine(const Graph &graph, PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
     SCOPED_HEAP_PROFILER("FM");
 
-    const Graph &graph = as_concrete_graph<Graph>(p_graph.graph());
     const KwayFMRefinementContext &fm_ctx = _fm_ctx;
 
     TIMED_SCOPE("Initialize gain cache") {
@@ -1733,7 +1731,6 @@ private:
   FMParameters _ctx;
   const KwayFMRefinementContext &_fm_ctx;
 
-  bool _uninitialized = true;
   std::unique_ptr<ufm::SharedData<GainCache>> _shared;
 };
 
@@ -1772,45 +1769,54 @@ bool use_on_the_fly_gains(const Graph &graph, const PartitionedGraph &p_graph) {
   return true;
 }
 
+template <typename Graph, template <typename> typename GainCache>
+bool run_fm_search(
+    FMParameters ctx, const Graph &graph, PartitionedGraph &p_graph, const PartitionContext &p_ctx
+) {
+  UnconstrainedFMRefinerCore<Graph, GainCache> core(ctx);
+  core.initialize(graph);
+  return core.refine(graph, p_graph, p_ctx);
+}
+
 template <typename Graph>
-std::unique_ptr<Refiner> create_unconstrained_fm_core(
-    FMParameters ctx, const Graph &graph, const PartitionedGraph &p_graph
+bool search_with_gain_cache(
+    FMParameters ctx, const Graph &graph, PartitionedGraph &p_graph, const PartitionContext &p_ctx
 ) {
   if (ctx.config.gain_cache_strategy == GainCacheStrategy::AUTO &&
       use_on_the_fly_gains(graph, p_graph)) {
-    return std::make_unique<UnconstrainedFMRefinerCore<Graph, AdjacentOnTheFlyGainCache>>(ctx);
+    return run_fm_search<Graph, AdjacentOnTheFlyGainCache>(ctx, graph, p_graph, p_ctx);
   }
 
   if (ctx.config.gain_cache_strategy == GainCacheStrategy::COMPACT_HASHING ||
       ctx.config.gain_cache_strategy == GainCacheStrategy::AUTO) {
-    return std::make_unique<UnconstrainedFMRefinerCore<Graph, LargeKCompactHashingGainCache>>(ctx);
+    return run_fm_search<Graph, LargeKCompactHashingGainCache>(ctx, graph, p_graph, p_ctx);
   }
 
   switch (ctx.config.gain_cache_strategy) {
   case GainCacheStrategy::SPARSE:
-    return std::make_unique<UnconstrainedFMRefinerCore<Graph, NormalSparseGainCache>>(ctx);
+    return run_fm_search<Graph, NormalSparseGainCache>(ctx, graph, p_graph, p_ctx);
 
 #ifdef KAMINPAR_EXPERIMENTAL
   case GainCacheStrategy::COMPACT_HASHING_LARGE_K:
-    return std::make_unique<UnconstrainedFMRefinerCore<Graph, LargeKCompactHashingGainCache>>(ctx);
+    return run_fm_search<Graph, LargeKCompactHashingGainCache>(ctx, graph, p_graph, p_ctx);
 
   case GainCacheStrategy::SPARSE_LARGE_K:
-    return std::make_unique<UnconstrainedFMRefinerCore<Graph, LargeKSparseGainCache>>(ctx);
+    return run_fm_search<Graph, LargeKSparseGainCache>(ctx, graph, p_graph, p_ctx);
 
   case GainCacheStrategy::HASHING:
-    return std::make_unique<UnconstrainedFMRefinerCore<Graph, NormalHashingGainCache>>(ctx);
+    return run_fm_search<Graph, NormalHashingGainCache>(ctx, graph, p_graph, p_ctx);
 
   case GainCacheStrategy::HASHING_LARGE_K:
-    return std::make_unique<UnconstrainedFMRefinerCore<Graph, LargeKHashingGainCache>>(ctx);
+    return run_fm_search<Graph, LargeKHashingGainCache>(ctx, graph, p_graph, p_ctx);
 
   case GainCacheStrategy::DENSE:
-    return std::make_unique<UnconstrainedFMRefinerCore<Graph, NormalDenseGainCache>>(ctx);
+    return run_fm_search<Graph, NormalDenseGainCache>(ctx, graph, p_graph, p_ctx);
 
   case GainCacheStrategy::DENSE_LARGE_K:
-    return std::make_unique<UnconstrainedFMRefinerCore<Graph, LargeKDenseGainCache>>(ctx);
+    return run_fm_search<Graph, LargeKDenseGainCache>(ctx, graph, p_graph, p_ctx);
 
   case GainCacheStrategy::ON_THE_FLY:
-    return std::make_unique<UnconstrainedFMRefinerCore<Graph, NormalOnTheFlyGainCache>>(ctx);
+    return run_fm_search<Graph, NormalOnTheFlyGainCache>(ctx, graph, p_graph, p_ctx);
 #endif // KAMINPAR_EXPERIMENTAL
 
   default:
@@ -1822,26 +1828,24 @@ std::unique_ptr<Refiner> create_unconstrained_fm_core(
     [[fallthrough]];
 
   case GainCacheStrategy::COMPACT_HASHING:
-    return std::make_unique<UnconstrainedFMRefinerCore<Graph, NormalCompactHashingGainCache>>(ctx);
+    return run_fm_search<Graph, NormalCompactHashingGainCache>(ctx, graph, p_graph, p_ctx);
   }
 }
 
-UnconstrainedFMRefiner::UnconstrainedFMRefiner(FMParameters input_ctx) : _ctx(input_ctx) {}
+} // namespace
+
+UnconstrainedFMRefiner::UnconstrainedFMRefiner(FMParameters ctx) : _ctx(ctx) {}
 
 std::string UnconstrainedFMRefiner::name() const {
   return "Unconstrained FM";
 }
 
-void UnconstrainedFMRefiner::initialize(const Graph &) {}
-
 bool UnconstrainedFMRefiner::refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
   SCOPED_TIMER("FM");
   auto search_with = [&](PartitionedGraph &partition, FMParameters ctx) {
-    auto core = reified(partition, [&]<typename G>(const G &graph) -> std::unique_ptr<Refiner> {
-      return create_unconstrained_fm_core<const G>(ctx, graph, partition);
+    return reified(partition.graph(), [&]<typename G>(const G &graph) {
+      return search_with_gain_cache<const G>(ctx, graph, partition, p_ctx);
     });
-    core->initialize(partition.graph());
-    return core->refine(partition, p_ctx);
   };
   auto search = [&](PartitionedGraph &partition) {
     return search_with(partition, _ctx);
@@ -1891,7 +1895,7 @@ bool UnconstrainedFMRefiner::refine(PartitionedGraph &p_graph, const PartitionCo
   if (fm.num_iterations > 0 && fm.num_seed_nodes == 0 &&
       fm.gain_cache_strategy == GainCacheStrategy::AUTO && metrics::is_balanced(p_graph, p_ctx) &&
       metrics::is_min_balanced(p_graph, p_ctx)) {
-    const auto outcome = reified(p_graph, [&](const auto &graph) -> std::optional<bool> {
+    const auto outcome = reified(p_graph.graph(), [&](const auto &graph) -> std::optional<bool> {
       if (const auto reduced = ufm::refine_small_boundary(graph, p_graph, search)) {
         return reduced;
       }

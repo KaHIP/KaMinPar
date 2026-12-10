@@ -23,6 +23,7 @@
 #include <tbb/parallel_reduce.h>
 
 #include "kaminpar-shm/context.h"
+#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/datastructures/partitioned_graph.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/overload_balancer.h"
@@ -463,6 +464,8 @@ JetRefiner::JetRefiner(const JetRefinementContext &config, GainCacheParameters c
       _cache_parameters(cache_parameters),
       _impl(std::make_unique<ReifiedGraphComponent<JetRefinerImpl>>()) {}
 
+JetRefiner::JetRefiner(JetRefiner &&) noexcept = default;
+
 JetRefiner::~JetRefiner() = default;
 
 std::string JetRefiner::name() const {
@@ -476,7 +479,7 @@ void JetRefiner::initialize(const Graph &graph) {
 }
 
 bool JetRefiner::refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
-  return _impl->with(p_graph, [&](auto &impl, const auto &graph) {
+  return _impl->with(p_graph.graph(), [&](auto &impl, const auto &graph) {
     return impl.refine(p_graph, graph, p_ctx);
   });
 }

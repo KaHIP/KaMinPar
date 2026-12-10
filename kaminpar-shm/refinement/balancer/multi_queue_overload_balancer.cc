@@ -17,6 +17,7 @@
 #include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_for.h>
 
+#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/relative_gain.h"
 #include "kaminpar-shm/refinement/gains/compact_hashing_gain_cache.h"
@@ -95,7 +96,7 @@ bool MultiQueueOverloadBalancer::refine(PartitionedGraph &p_graph, const Partiti
     return false;
   }
 
-  reified(*_p_graph, [&]<typename Graph>(const Graph &graph) {
+  reified(_p_graph->graph(), [&]<typename Graph>(const Graph &graph) {
     auto &gain_cache = _gain_cache.emplace<Graph>(GainCacheParameters{}, p_graph.k(), p_graph.k());
     gain_cache.initialize(graph, p_graph);
     run_refinement(graph, gain_cache);

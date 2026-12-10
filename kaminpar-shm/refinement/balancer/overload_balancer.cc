@@ -12,6 +12,7 @@
 #include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_for.h>
 
+#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/relative_gain.h"
@@ -59,7 +60,7 @@ bool BlockParallelOverloadBalancer::refine(
   _pq.init(_p_graph->k());
   _pq_weight.resize(_p_graph->k());
 
-  reified(*_p_graph, [&]<typename Graph>(const Graph &graph) {
+  reified(_p_graph->graph(), [&]<typename Graph>(const Graph &graph) {
     _gain_cache.emplace<Graph>(GainCacheParameters{}, p_graph.k(), p_graph.k())
         .initialize(graph, p_graph);
 

@@ -14,15 +14,15 @@
 
 namespace kaminpar::shm {
 
-class LPClustering : public Clusterer {
+class LPClustering final : public Clusterer {
 public:
-  LPClustering(const LabelPropagationCoarseningContext &config);
+  explicit LPClustering(const LabelPropagationCoarseningContext &config);
 
   LPClustering(const LPClustering &) = delete;
   LPClustering &operator=(const LPClustering &) = delete;
 
-  LPClustering(LPClustering &&) noexcept = default;
-  LPClustering &operator=(LPClustering &&) noexcept = default;
+  LPClustering(LPClustering &&) noexcept;
+  LPClustering &operator=(LPClustering &&) noexcept;
 
   ~LPClustering() override;
 
@@ -36,7 +36,10 @@ public:
   ) final;
 
 private:
-  std::unique_ptr<class LPClusteringImplWrapper> _impl_wrapper;
+  std::unique_ptr<class LPClusteringWorkspace> _workspace;
+  NodeWeight _max_cluster_weight = kInvalidBlockWeight;
+  NodeID _desired_cluster_count = 0;
+  std::span<const NodeID> _communities;
 };
 
 } // namespace kaminpar::shm

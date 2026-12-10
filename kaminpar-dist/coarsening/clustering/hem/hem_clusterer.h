@@ -7,19 +7,21 @@
  ******************************************************************************/
 #pragma once
 
+#include <memory>
+
 #include "kaminpar-dist/coarsening/clusterer.h"
 #include "kaminpar-dist/dkaminpar.h"
 
 namespace kaminpar::dist {
 
-class HEMClusterer : public Clusterer {
+class HEMClusterer final : public Clusterer {
 public:
   HEMClusterer(const HEMCoarseningContext &config, const ParallelContext &parallel);
 
   HEMClusterer(const HEMClusterer &) = delete;
   HEMClusterer &operator=(const HEMClusterer &) = delete;
 
-  HEMClusterer(HEMClusterer &&) noexcept = default;
+  HEMClusterer(HEMClusterer &&) noexcept;
   HEMClusterer &operator=(HEMClusterer &&) = delete;
 
   ~HEMClusterer() override;
@@ -29,7 +31,9 @@ public:
   void cluster(StaticArray<GlobalNodeID> &matching, const DistributedGraph &graph) final;
 
 private:
-  std::unique_ptr<class HEMClustererImplWrapper> _impl_wrapper;
+  struct Workspace;
+  std::unique_ptr<Workspace> _workspace;
+  GlobalNodeWeight _max_cluster_weight = 0;
 };
 
 } // namespace kaminpar::dist

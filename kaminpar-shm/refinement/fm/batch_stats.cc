@@ -12,6 +12,7 @@
 #include <queue>
 #include <set>
 
+#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/metrics.h"
 
 #include "kaminpar-common/logger.h"
@@ -168,7 +169,7 @@ auto BatchStatsComputator::compute_single_batch_stats_in_sequence(
     // Compute the gain of the move
     EdgeWeight int_degree = 0;
     EdgeWeight ext_degree = 0;
-    reified(p_graph, [&](const auto &graph) {
+    reified(p_graph.graph(), [&](const auto &graph) {
       graph.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
         if (p_graph.block(v) == p_graph.block(u)) {
           int_degree += weight;
