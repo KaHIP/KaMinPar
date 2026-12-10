@@ -341,7 +341,10 @@ constinit const RefinerComponent overload_refiner_component{
     .id = RefinementAlgorithm::OVERLOAD_BALANCER,
     .name = "overload-balancer",
     .aliases = {"greedy-balancer"},
-    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = false},
     .make = [](RefinerInputs) -> std::unique_ptr<Refiner> {
       return std::make_unique<BlockParallelOverloadBalancer>();
     },

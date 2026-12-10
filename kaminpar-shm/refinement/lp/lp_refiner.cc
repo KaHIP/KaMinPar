@@ -186,7 +186,10 @@ constinit const RefinerComponent lp_refiner_component{
     .id = RefinementAlgorithm::LABEL_PROPAGATION,
     .name = "lp",
     .aliases = {},
-    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = true},
     .make = [](RefinerInputs inputs) -> std::unique_ptr<Refiner> {
       return std::make_unique<LabelPropagationRefiner>(inputs.config.lp);
     },

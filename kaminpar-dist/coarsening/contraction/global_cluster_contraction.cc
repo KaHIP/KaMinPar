@@ -1595,11 +1595,16 @@ std::unique_ptr<CoarseGraph> contract_clustering(
 }
 
 constinit const ContractionComponent global_contraction_component{
-    "global-cluster-contraction",
-    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
-    [](const DistributedGraph &graph,
-       StaticArray<GlobalNodeID> &labels,
-       const CoarseningContext &ctx) { return contract_clustering(graph, labels, ctx); },
+    .name = "global-cluster-contraction",
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .contract = [](const DistributedGraph &graph,
+                   StaticArray<GlobalNodeID> &labels,
+                   const CoarseningContext &ctx) {
+      return contract_clustering(graph, labels, ctx);
+    },
 };
 
 } // namespace kaminpar::dist

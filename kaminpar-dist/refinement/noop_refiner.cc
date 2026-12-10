@@ -26,13 +26,16 @@ bool NoopRefiner::refine() {
 }
 
 constinit const RefinerComponent noop_component{
-    RefinementAlgorithm::NOOP,
-    "noop",
-    {},
-    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
-    "Disable refinement",
-    false,
-    [](const Context &) -> std::unique_ptr<GlobalRefinerFactory> {
+    .id = RefinementAlgorithm::NOOP,
+    .name = "noop",
+    .aliases = {},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .description = "Disable refinement",
+    .accepts_external_gain_cache = false,
+    .make = [](const Context &) -> std::unique_ptr<GlobalRefinerFactory> {
       return std::make_unique<NoopRefinerFactory>();
     }
 };

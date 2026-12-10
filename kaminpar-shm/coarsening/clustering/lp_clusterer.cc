@@ -228,7 +228,10 @@ constinit const ClusteringComponent lp_clusterer_component{
     .id = ClusteringAlgorithm::LABEL_PROPAGATION,
     .name = "lp",
     .aliases = {},
-    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = true},
     .make = [](const ClusterCoarseningContext &config) -> std::unique_ptr<Clusterer> {
       return std::make_unique<LPClustering>(config.lp);
     },

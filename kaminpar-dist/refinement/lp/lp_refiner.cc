@@ -520,16 +520,19 @@ void print_config(
 } // namespace
 
 constinit const RefinerComponent batched_lp_component{
-    RefinementAlgorithm::BATCHED_LP_REFINER,
-    "batched-lp",
-    {"lp", "blp"},
-    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
-    "Label propagation with synchronization after each batch",
-    false,
-    [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
+    .id = RefinementAlgorithm::BATCHED_LP_REFINER,
+    .name = "batched-lp",
+    .aliases = {"lp", "blp"},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .description = "Label propagation with synchronization after each batch",
+    .accepts_external_gain_cache = false,
+    .make = [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
       return std::make_unique<LPRefinerFactory>(ctx.refinement.lp, ctx.parallel);
     },
-    print_config
+    .print_config = print_config
 };
 
 } // namespace kaminpar::dist

@@ -111,11 +111,14 @@ GlobalNodeWeight GlobalClusterCoarsener::max_cluster_weight() const {
 }
 
 constinit const CoarsenerComponent global_coarsener_component{
-    "global-clustering",
-    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
-    [](const CoarseningContext &config,
-       const PartitionContext &partition,
-       std::unique_ptr<Clusterer> clusterer) -> std::unique_ptr<Coarsener> {
+    .name = "global-clustering",
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .make = [](const CoarseningContext &config,
+               const PartitionContext &partition,
+               std::unique_ptr<Clusterer> clusterer) -> std::unique_ptr<Coarsener> {
       return std::make_unique<GlobalClusterCoarsener>(config, partition, std::move(clusterer));
     },
 };

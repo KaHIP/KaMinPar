@@ -168,11 +168,14 @@ PartitionedGraph VcycleDeepMultilevelPartitioner::partition() {
 }
 
 constinit const PartitionerComponent vcycle_scheme{
-    PartitioningMode::VCYCLE,
-    "vcycle",
-    {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
-    false,
-    [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
+    .id = PartitioningMode::VCYCLE,
+    .name = "vcycle",
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = true},
+    .power_of_two_blocks_only = false,
+    .create = [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
       return std::make_unique<VcycleDeepMultilevelPartitioner>(graph, ctx);
     },
 };

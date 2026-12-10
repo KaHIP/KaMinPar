@@ -219,12 +219,16 @@ void LocalLPClusterer::cluster(StaticArray<GlobalNodeID> &labels, const Distribu
 }
 
 constinit const ClusteringComponent local_lp_clusterer_component{
-    ClusteringAlgorithm::LOCAL_LP,
-    "local-lp",
-    {},
-    "Run label propagation locally on each rank.",
-    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
-    [](const CoarseningContext &config, const ParallelContext &) -> std::unique_ptr<Clusterer> {
+    .id = ClusteringAlgorithm::LOCAL_LP,
+    .name = "local-lp",
+    .aliases = {},
+    .description = "Run label propagation locally on each rank.",
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .make = [](const CoarseningContext &config,
+               const ParallelContext &) -> std::unique_ptr<Clusterer> {
       return std::make_unique<LocalLPClusterer>(config.local_lp);
     },
 };

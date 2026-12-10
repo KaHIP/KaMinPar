@@ -482,13 +482,16 @@ void HEMClusterer::cluster(StaticArray<GlobalNodeID> &matching, const Distribute
 }
 
 constinit const ClusteringComponent global_hem_clusterer_component{
-    ClusteringAlgorithm::GLOBAL_HEM,
-    "global-hem",
-    {"hem"},
-    "Run distributed heavy edge matching.",
-    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
-    [](const CoarseningContext &config,
-       const ParallelContext &parallel) -> std::unique_ptr<Clusterer> {
+    .id = ClusteringAlgorithm::GLOBAL_HEM,
+    .name = "global-hem",
+    .aliases = {"hem"},
+    .description = "Run distributed heavy edge matching.",
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .make = [](const CoarseningContext &config,
+               const ParallelContext &parallel) -> std::unique_ptr<Clusterer> {
       return std::make_unique<HEMClusterer>(config.hem, parallel);
     },
 };

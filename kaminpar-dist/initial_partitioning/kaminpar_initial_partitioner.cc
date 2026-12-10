@@ -64,13 +64,14 @@ shm::PartitionedGraph KaMinParInitialPartitioner::initial_partition(
 }
 
 constinit const InitialPartitionerComponent kaminpar_initial_partitioner_component{
-    InitialPartitioningAlgorithm::KAMINPAR,
-    "kaminpar",
-    {},
-    {component::Storage::CSR | component::Storage::COMPRESSED,
-     component::MinimumWeights::UNSUPPORTED,
-     false},
-    [](const InitialPartitioningContext &config) -> std::unique_ptr<InitialPartitioner> {
+    .id = InitialPartitioningAlgorithm::KAMINPAR,
+    .name = "kaminpar",
+    .aliases = {},
+    .capabilities =
+        {.storage = component::Storage::CSR | component::Storage::COMPRESSED,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .make = [](const InitialPartitioningContext &config) -> std::unique_ptr<InitialPartitioner> {
       return std::make_unique<KaMinParInitialPartitioner>(config.kaminpar);
     },
 };
