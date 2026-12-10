@@ -243,6 +243,10 @@ bool MultiQueueOverloadBalancer::find_next_move(
   static constexpr int kNumPopAttempts = 32;
 
   for (int attempt = 0; attempt < kNumPopAttempts; ++attempt) {
+    if (_num_overloaded_blocks.load(std::memory_order_relaxed) == 0) {
+      return false;
+    }
+
     const auto [first, second] = token.pick_two_random_pqs();
     const std::size_t pq = pq_top_key(first) < pq_top_key(second) ? second : first;
 
@@ -262,6 +266,10 @@ bool MultiQueueOverloadBalancer::find_next_move(
   }
 
   while (true) {
+    if (_num_overloaded_blocks.load(std::memory_order_relaxed) == 0) {
+      return false;
+    }
+
     float best_key = std::numeric_limits<float>::lowest();
     std::size_t best_pq = std::numeric_limits<std::size_t>::max();
 
