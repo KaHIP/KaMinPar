@@ -762,7 +762,10 @@ constinit const RefinerComponent fm_refiner_component{
     .id = RefinementAlgorithm::KWAY_FM,
     .name = "fm",
     .aliases = {},
-    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = false},
     .make = [](RefinerInputs inputs) -> std::unique_ptr<Refiner> {
       return std::make_unique<FMRefiner>(
           FMParameters{inputs.config.kway_fm, inputs.partition, inputs.parallel.num_threads}

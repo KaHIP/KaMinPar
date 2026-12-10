@@ -194,13 +194,14 @@ DistributedPartitionedGraph KWayMultilevelPartitioner::partition() {
 }
 
 constinit const PartitionerComponent kway_scheme{
-    PartitioningMode::KWAY,
-    "multilevel/kway",
-    {},
-    {component::Storage::CSR | component::Storage::COMPRESSED,
-     component::MinimumWeights::UNSUPPORTED,
-     false},
-    [](const Context &ctx, const DistributedGraph &graph) -> std::unique_ptr<Partitioner> {
+    .id = PartitioningMode::KWAY,
+    .name = "multilevel/kway",
+    .aliases = {},
+    .capabilities =
+        {.storage = component::Storage::CSR | component::Storage::COMPRESSED,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .make = [](const Context &ctx, const DistributedGraph &graph) -> std::unique_ptr<Partitioner> {
       return std::make_unique<KWayMultilevelPartitioner>(graph, ctx);
     },
 };

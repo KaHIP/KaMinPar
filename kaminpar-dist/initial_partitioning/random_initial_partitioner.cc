@@ -38,11 +38,14 @@ shm::PartitionedGraph RandomInitialPartitioner::initial_partition(
 }
 
 constinit const InitialPartitionerComponent random_initial_partitioner_component{
-    InitialPartitioningAlgorithm::RANDOM,
-    "random",
-    {},
-    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
-    [](const InitialPartitioningContext &) -> std::unique_ptr<InitialPartitioner> {
+    .id = InitialPartitioningAlgorithm::RANDOM,
+    .name = "random",
+    .aliases = {},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .make = [](const InitialPartitioningContext &) -> std::unique_ptr<InitialPartitioner> {
       return std::make_unique<RandomInitialPartitioner>();
     },
 };

@@ -1916,9 +1916,9 @@ constinit const RefinerComponent ufm_refiner_component{
     .name = "unconstrained-fm",
     .aliases = {"ufm"},
     .capabilities =
-        {component::Storage::CSR | component::Storage::COMPRESSED,
-         component::MinimumWeights::SUPPORTED,
-         false},
+        {.storage = component::Storage::CSR | component::Storage::COMPRESSED,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = false},
     .make = [](RefinerInputs inputs) -> std::unique_ptr<Refiner> {
       return std::make_unique<UnconstrainedFMRefiner>(
           FMParameters{inputs.config.kway_fm, inputs.partition, inputs.parallel.num_threads}

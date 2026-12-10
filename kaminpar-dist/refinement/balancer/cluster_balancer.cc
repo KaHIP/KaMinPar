@@ -1093,18 +1093,21 @@ void print_config(const RefinementContext &ctx, const ParallelContext &, std::os
 } // namespace
 
 constinit const RefinerComponent cluster_balancer_component{
-    RefinementAlgorithm::HYBRID_CLUSTER_BALANCER,
-    "hybrid-cluster-balancer",
-    {"cb"},
-    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
-    "Hybrid cluster balancer",
-    false,
-    [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
+    .id = RefinementAlgorithm::HYBRID_CLUSTER_BALANCER,
+    .name = "hybrid-cluster-balancer",
+    .aliases = {"cb"},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .description = "Hybrid cluster balancer",
+    .accepts_external_gain_cache = false,
+    .make = [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
       return std::make_unique<ClusterBalancerFactory>(
           ctx.refinement.cluster_balancer, ctx.coarsening.local_lp
       );
     },
-    print_config
+    .print_config = print_config
 };
 
 } // namespace kaminpar::dist

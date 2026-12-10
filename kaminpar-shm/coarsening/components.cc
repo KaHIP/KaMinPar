@@ -28,11 +28,11 @@ constexpr component::Capabilities community_capabilities{
 
 std::span<const ClusteringComponent> clustering_components() {
   static const ClusteringComponent components[] = {
-      {ClusteringAlgorithm::NOOP,
-       "noop",
-       {},
-       community_capabilities,
-       [](const ClusterCoarseningContext &) -> std::unique_ptr<Clusterer> {
+      {.id = ClusteringAlgorithm::NOOP,
+       .name = "noop",
+       .aliases = {},
+       .capabilities = community_capabilities,
+       .make = [](const ClusterCoarseningContext &) -> std::unique_ptr<Clusterer> {
          return std::make_unique<NoopClusterer>();
        }},
       lp_clusterer_component,
@@ -54,38 +54,40 @@ std::span<const CoarseningComponent> coarsening_components() {
 std::span<const ContractionComponent> contraction_components() {
   using namespace contraction;
   static constexpr ContractionComponent components[] = {
-      {ContractionAlgorithm::BUFFERED,
-       "buffered",
-       "Partially fill an edge buffer during contraction.",
-       community_capabilities,
-       [](const Graph &graph,
-          StaticArray<NodeID> clustering,
-          const ContractionCoarseningContext &config,
-          MemoryContext &workspace) {
-         return contract_clustering_buffered(
-             graph, std::move(clustering), config.edge_buffer_fill_fraction, workspace
-         );
-       }},
-      {ContractionAlgorithm::UNBUFFERED,
-       "unbuffered",
-       "Remap coarse nodes to contract without an edge buffer.",
-       community_capabilities,
-       [](const Graph &graph,
-          StaticArray<NodeID> clustering,
-          const ContractionCoarseningContext &config,
-          MemoryContext &workspace) {
-         return contract_clustering_unbuffered(
-             graph, std::move(clustering), config.unbuffered_implementation, workspace
-         );
-       }},
-      {ContractionAlgorithm::UNBUFFERED_NAIVE,
-       "unbuffered-naive",
-       "Use the basic unbuffered contraction.",
-       community_capabilities,
-       [](const Graph &graph,
-          StaticArray<NodeID> clustering,
-          const ContractionCoarseningContext &,
-          MemoryContext &workspace) {
+      {.id = ContractionAlgorithm::BUFFERED,
+       .name = "buffered",
+       .description = "Partially fill an edge buffer during contraction.",
+       .capabilities = community_capabilities,
+       .contract =
+           [](const Graph &graph,
+              StaticArray<NodeID> clustering,
+              const ContractionCoarseningContext &config,
+              MemoryContext &workspace) {
+             return contract_clustering_buffered(
+                 graph, std::move(clustering), config.edge_buffer_fill_fraction, workspace
+             );
+           }},
+      {.id = ContractionAlgorithm::UNBUFFERED,
+       .name = "unbuffered",
+       .description = "Remap coarse nodes to contract without an edge buffer.",
+       .capabilities = community_capabilities,
+       .contract =
+           [](const Graph &graph,
+              StaticArray<NodeID> clustering,
+              const ContractionCoarseningContext &config,
+              MemoryContext &workspace) {
+             return contract_clustering_unbuffered(
+                 graph, std::move(clustering), config.unbuffered_implementation, workspace
+             );
+           }},
+      {.id = ContractionAlgorithm::UNBUFFERED_NAIVE,
+       .name = "unbuffered-naive",
+       .description = "Use the basic unbuffered contraction.",
+       .capabilities = community_capabilities,
+       .contract = [](const Graph &graph,
+                      StaticArray<NodeID> clustering,
+                      const ContractionCoarseningContext &,
+                      MemoryContext &workspace) {
          return contract_clustering_unbuffered_naive(graph, std::move(clustering), workspace);
        }},
   };

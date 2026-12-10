@@ -444,34 +444,49 @@ std::span<const DeepInitialStrategy> deep_initial_strategies() {
   using Mode = DeepInitialPartitioningMode;
   using Scheme = DeepMultilevelPartitioner;
   static constexpr DeepInitialStrategy strategies[] = {
-      {Mode::SEQUENTIAL,
-       "sequential",
-       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
-       &Scheme::sequential_initial_partition},
-      {Mode::ASYNCHRONOUS_PARALLEL,
-       "async-parallel",
-       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
-       &Scheme::replicated_initial_partition<AsyncInitialPartitioner>},
-      {Mode::SYNCHRONOUS_PARALLEL,
-       "sync-parallel",
-       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
-       &Scheme::replicated_initial_partition<SyncInitialPartitioner>},
-      {Mode::COMMUNITIES,
-       "communities",
-       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
-       &Scheme::initial_partition_by_communities,
-       false,
-       true},
+      {.id = Mode::SEQUENTIAL,
+       .name = "sequential",
+       .capabilities =
+           {.storage = component::Storage::ANY,
+            .minimum_weights = component::MinimumWeights::SUPPORTED,
+            .restricted_communities = false},
+       .partition = &Scheme::sequential_initial_partition},
+      {.id = Mode::ASYNCHRONOUS_PARALLEL,
+       .name = "async-parallel",
+       .capabilities =
+           {.storage = component::Storage::ANY,
+            .minimum_weights = component::MinimumWeights::SUPPORTED,
+            .restricted_communities = false},
+       .partition = &Scheme::replicated_initial_partition<AsyncInitialPartitioner>},
+      {.id = Mode::SYNCHRONOUS_PARALLEL,
+       .name = "sync-parallel",
+       .capabilities =
+           {.storage = component::Storage::ANY,
+            .minimum_weights = component::MinimumWeights::SUPPORTED,
+            .restricted_communities = false},
+       .partition = &Scheme::replicated_initial_partition<SyncInitialPartitioner>},
+      {.id = Mode::COMMUNITIES,
+       .name = "communities",
+       .capabilities =
+           {.storage = component::Storage::ANY,
+            .minimum_weights = component::MinimumWeights::SUPPORTED,
+            .restricted_communities = true},
+       .partition = &Scheme::initial_partition_by_communities,
+       .power_of_two_blocks_only = false,
+       .requires_previous_partition = true},
   };
   return strategies;
 }
 
 constinit const PartitionerComponent deep_scheme{
-    PartitioningMode::DEEP,
-    "deep",
-    {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
-    false,
-    [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
+    .id = PartitioningMode::DEEP,
+    .name = "deep",
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = true},
+    .power_of_two_blocks_only = false,
+    .create = [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
       const auto &strategy = component::lookup(
           deep_initial_strategies(), ctx.partitioning.deep_initial_partitioning_mode
       );

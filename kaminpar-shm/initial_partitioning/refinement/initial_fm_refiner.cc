@@ -539,19 +539,25 @@ template class InitialFMRefiner<
     fm::AdaptiveStoppingPolicy>;
 
 constinit const InitialRefinerComponent initial_simple_fm_component{
-    InitialRefinementAlgorithm::TWOWAY_SIMPLE_FM,
-    "simple-fm",
-    {component::Storage::CSR, component::MinimumWeights::SUPPORTED, false},
-    [](const InitialRefinementContext &config) -> std::unique_ptr<InitialRefiner> {
+    .id = InitialRefinementAlgorithm::TWOWAY_SIMPLE_FM,
+    .name = "simple-fm",
+    .capabilities =
+        {.storage = component::Storage::CSR,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = false},
+    .create = [](const InitialRefinementContext &config) -> std::unique_ptr<InitialRefiner> {
       return std::make_unique<InitialSimple2WayFM>(config.fm);
     },
 };
 
 constinit const InitialRefinerComponent initial_adaptive_fm_component{
-    InitialRefinementAlgorithm::TWOWAY_ADAPTIVE_FM,
-    "adaptive-fm",
-    {component::Storage::CSR, component::MinimumWeights::SUPPORTED, false},
-    [](const InitialRefinementContext &config) -> std::unique_ptr<InitialRefiner> {
+    .id = InitialRefinementAlgorithm::TWOWAY_ADAPTIVE_FM,
+    .name = "adaptive-fm",
+    .capabilities =
+        {.storage = component::Storage::CSR,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = false},
+    .create = [](const InitialRefinementContext &config) -> std::unique_ptr<InitialRefiner> {
       return std::make_unique<InitialAdaptive2WayFM>(config.fm);
     },
 };

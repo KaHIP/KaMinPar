@@ -334,29 +334,41 @@ std::span<const KwayInitialStrategy> kway_initial_strategies() {
   using Mode = KwayInitialPartitioningMode;
   using Scheme = KWayMultilevelPartitioner;
   static constexpr KwayInitialStrategy strategies[] = {
-      {Mode::SEQUENTIAL,
-       "sequential",
-       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
-       &Scheme::sequential_initial_partition},
-      {Mode::PARALLEL,
-       "parallel",
-       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
-       &Scheme::parallel_initial_partition,
-       true},
-      {Mode::LEGACY,
-       "legacy",
-       {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
-       &Scheme::legacy_initial_partition},
+      {.id = Mode::SEQUENTIAL,
+       .name = "sequential",
+       .capabilities =
+           {.storage = component::Storage::ANY,
+            .minimum_weights = component::MinimumWeights::SUPPORTED,
+            .restricted_communities = false},
+       .partition = &Scheme::sequential_initial_partition},
+      {.id = Mode::PARALLEL,
+       .name = "parallel",
+       .capabilities =
+           {.storage = component::Storage::ANY,
+            .minimum_weights = component::MinimumWeights::SUPPORTED,
+            .restricted_communities = false},
+       .partition = &Scheme::parallel_initial_partition,
+       .power_of_two_blocks_only = true},
+      {.id = Mode::LEGACY,
+       .name = "legacy",
+       .capabilities =
+           {.storage = component::Storage::ANY,
+            .minimum_weights = component::MinimumWeights::SUPPORTED,
+            .restricted_communities = false},
+       .partition = &Scheme::legacy_initial_partition},
   };
   return strategies;
 }
 
 constinit const PartitionerComponent kway_scheme{
-    PartitioningMode::KWAY,
-    "kway",
-    {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
-    false,
-    [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
+    .id = PartitioningMode::KWAY,
+    .name = "kway",
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = false},
+    .power_of_two_blocks_only = false,
+    .create = [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
       const auto &strategy = component::lookup(
           kway_initial_strategies(), ctx.partitioning.kway_initial_partitioning_mode
       );

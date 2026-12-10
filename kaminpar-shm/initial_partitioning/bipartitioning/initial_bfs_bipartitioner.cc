@@ -193,11 +193,15 @@ template <typename BFS>
 constexpr InitialBipartitionerComponent
 bfs_component(InitialBipartitioningAlgorithm id, std::string_view name) {
   return {
-      id,
-      name,
-      {component::Storage::CSR, component::MinimumWeights::UNSUPPORTED, false},
-      &InitialPoolPartitionerContext::enable_bfs_bipartitioner,
-      [](const InitialPoolPartitionerContext &config) -> std::unique_ptr<InitialFlatBipartitioner> {
+      .id = id,
+      .name = name,
+      .capabilities =
+          {.storage = component::Storage::CSR,
+           .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+           .restricted_communities = false},
+      .enabled_in_default_portfolio = &InitialPoolPartitionerContext::enable_bfs_bipartitioner,
+      .create = [](const InitialPoolPartitionerContext &config)
+          -> std::unique_ptr<InitialFlatBipartitioner> {
         return std::make_unique<BFS>(config.num_seed_iterations);
       }
   };

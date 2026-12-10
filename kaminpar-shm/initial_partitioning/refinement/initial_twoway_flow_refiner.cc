@@ -24,10 +24,13 @@ bool InitialTwowayFlowRefiner::refine(PartitionedGraph &p_graph, const Partition
 }
 
 constinit const InitialRefinerComponent initial_twoway_flow_component{
-    InitialRefinementAlgorithm::TWOWAY_FLOW,
-    "twoway-flow",
-    {component::Storage::CSR, component::MinimumWeights::SUPPORTED, false},
-    [](const InitialRefinementContext &config) -> std::unique_ptr<InitialRefiner> {
+    .id = InitialRefinementAlgorithm::TWOWAY_FLOW,
+    .name = "twoway-flow",
+    .capabilities =
+        {.storage = component::Storage::CSR,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = false},
+    .create = [](const InitialRefinementContext &config) -> std::unique_ptr<InitialRefiner> {
       return std::make_unique<InitialTwowayFlowRefiner>(config.twoway_flow);
     },
 };
