@@ -9,6 +9,7 @@
 
 #include "kaminpar-mpi/wrapper.h"
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/coarsening/coarsener.h"
 #include "kaminpar-dist/datastructures/distributed_graph.h"
 #include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
@@ -191,5 +192,17 @@ DistributedPartitionedGraph KWayMultilevelPartitioner::partition() {
 
   return dist_p_graph;
 }
+
+constinit const PartitionerComponent kway_scheme{
+    PartitioningMode::KWAY,
+    "multilevel/kway",
+    {},
+    {component::Storage::CSR | component::Storage::COMPRESSED,
+     component::MinimumWeights::UNSUPPORTED,
+     false},
+    [](const Context &ctx, const DistributedGraph &graph) -> std::unique_ptr<Partitioner> {
+      return std::make_unique<KWayMultilevelPartitioner>(graph, ctx);
+    },
+};
 
 } // namespace kaminpar::dist

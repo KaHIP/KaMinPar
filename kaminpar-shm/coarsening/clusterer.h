@@ -9,10 +9,11 @@
 
 #include <span>
 
-#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
-#include "kaminpar-common/datastructures/static_array.h"
+namespace kaminpar {
+template <typename T> class StaticArray;
+} // namespace kaminpar
 
 namespace kaminpar::shm {
 

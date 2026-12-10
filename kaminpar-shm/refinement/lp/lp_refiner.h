@@ -14,15 +14,15 @@
 
 namespace kaminpar::shm {
 
-class LabelPropagationRefiner : public Refiner {
+class LabelPropagationRefiner final : public Refiner {
 public:
   explicit LabelPropagationRefiner(const LabelPropagationRefinementContext &config);
 
   LabelPropagationRefiner(const LabelPropagationRefiner &) = delete;
   LabelPropagationRefiner &operator=(const LabelPropagationRefiner &) = delete;
 
-  LabelPropagationRefiner(LabelPropagationRefiner &&) noexcept = default;
-  LabelPropagationRefiner &operator=(LabelPropagationRefiner &&) noexcept = default;
+  LabelPropagationRefiner(LabelPropagationRefiner &&) noexcept;
+  LabelPropagationRefiner &operator=(LabelPropagationRefiner &&) noexcept;
 
   ~LabelPropagationRefiner() override;
 
@@ -35,7 +35,8 @@ public:
   void set_communities(std::span<const NodeID> communities) override;
 
 private:
-  std::unique_ptr<class LPRefinerImplWrapper> _impl_wrapper;
+  std::unique_ptr<class LPRefinementWorkspace> _workspace;
+  std::span<const NodeID> _communities;
 };
 
 } // namespace kaminpar::shm

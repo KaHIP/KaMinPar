@@ -12,7 +12,7 @@
 
 namespace kaminpar::dist {
 
-class HEMLPClusterer : public Clusterer {
+class HEMLPClusterer final : public Clusterer {
 public:
   HEMLPClusterer(std::unique_ptr<Clusterer> hem, std::unique_ptr<Clusterer> lp);
 
@@ -27,9 +27,9 @@ public:
   void cluster(StaticArray<GlobalNodeID> &clustering, const DistributedGraph &graph) final;
 
 private:
-  GlobalNodeID compute_size_after_matching_contraction(const StaticArray<GlobalNodeID> &clustering);
-
-  const DistributedGraph *_graph;
+  static GlobalNodeID compute_size_after_matching_contraction(
+      const StaticArray<GlobalNodeID> &clustering, const DistributedGraph &graph
+  );
 
   bool _fallback = false;
 

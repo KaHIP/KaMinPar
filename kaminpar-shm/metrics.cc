@@ -12,6 +12,8 @@
 #include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_for.h>
 
+#include "kaminpar-shm/datastructures/graph.h"
+
 #include "kaminpar-common/assert.h"
 #include "kaminpar-common/asserting_cast.h"
 
@@ -54,11 +56,11 @@ template <typename Graph> EdgeWeight edge_cut(const PartitionedGraph &p_graph, c
 } // namespace
 
 EdgeWeight edge_cut(const PartitionedGraph &p_graph) {
-  return reified(p_graph, [&](const auto &graph) { return edge_cut(p_graph, graph); });
+  return reified(p_graph.graph(), [&](const auto &graph) { return edge_cut(p_graph, graph); });
 }
 
 EdgeWeight edge_cut_seq(const PartitionedGraph &p_graph) {
-  return reified(p_graph, [&](const auto &graph) { return edge_cut_seq(p_graph, graph); });
+  return reified(p_graph.graph(), [&](const auto &graph) { return edge_cut_seq(p_graph, graph); });
 }
 
 EdgeWeight edge_cut_seq(const CSRGraph &graph, std::span<const BlockID> partition) {

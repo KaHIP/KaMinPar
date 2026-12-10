@@ -10,6 +10,7 @@
 
 #include <tbb/parallel_for.h>
 
+#include "kaminpar-shm/coarsening/components.h"
 #include "kaminpar-shm/datastructures/graph.h"
 
 #include "kaminpar-common/assert.h"
@@ -347,5 +348,15 @@ void HEMClustering::compute_clustering(
     KASSERT(validate_matching(clustering, graph), "matching in inconsistent state", assert::heavy);
   });
 }
+
+constinit const ClusteringComponent hem_clusterer_component{
+    ClusteringAlgorithm::HEAVY_EDGE_MATCHING,
+    "hem",
+    {"heavy-edge-matching"},
+    {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
+    [](const ClusterCoarseningContext &) -> std::unique_ptr<Clusterer> {
+      return std::make_unique<HEMClustering>();
+    },
+};
 
 } // namespace kaminpar::shm

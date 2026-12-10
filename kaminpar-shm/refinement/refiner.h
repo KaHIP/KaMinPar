@@ -8,6 +8,7 @@
 #pragma once
 
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "kaminpar-shm/datastructures/partitioned_graph.h"

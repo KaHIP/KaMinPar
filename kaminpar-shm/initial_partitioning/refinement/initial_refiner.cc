@@ -10,7 +10,6 @@
 #include <utility>
 
 #include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
-#include "kaminpar-shm/initial_partitioning/refinement/initial_noop_refiner.h"
 
 namespace kaminpar::shm {
 
@@ -51,7 +50,7 @@ std::unique_ptr<InitialRefiner> create_initial_refiner(
 
 std::unique_ptr<InitialRefiner> create_initial_refiner(const InitialRefinementContext &r_ctx) {
   if (r_ctx.algorithms.empty()) {
-    return std::make_unique<InitialNoopRefiner>();
+    return initial_noop_component.create(r_ctx);
   }
 
   if (r_ctx.algorithms.size() == 1) {

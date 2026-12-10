@@ -7,8 +7,6 @@
 
 #include "kaminpar-shm/factories.h"
 // Clusterings
-#include "kaminpar-shm/coarsening/clustering/hem_clusterer.h"
-#include "kaminpar-shm/coarsening/clustering/lp_clusterer.h"
 #include "kaminpar-shm/coarsening/clustering/noop_clusterer.h"
 
 // Coarsening
@@ -29,7 +27,7 @@ constexpr component::Capabilities community_capabilities{
 } // namespace
 
 std::span<const ClusteringComponent> clustering_components() {
-  static constexpr ClusteringComponent components[] = {
+  static const ClusteringComponent components[] = {
       {ClusteringAlgorithm::NOOP,
        "noop",
        {},
@@ -37,20 +35,8 @@ std::span<const ClusteringComponent> clustering_components() {
        [](const ClusterCoarseningContext &) -> std::unique_ptr<Clusterer> {
          return std::make_unique<NoopClusterer>();
        }},
-      {ClusteringAlgorithm::LABEL_PROPAGATION,
-       "lp",
-       {},
-       community_capabilities,
-       [](const ClusterCoarseningContext &config) -> std::unique_ptr<Clusterer> {
-         return std::make_unique<LPClustering>(config.lp);
-       }},
-      {ClusteringAlgorithm::HEAVY_EDGE_MATCHING,
-       "hem",
-       {"heavy-edge-matching"},
-       community_capabilities,
-       [](const ClusterCoarseningContext &) -> std::unique_ptr<Clusterer> {
-         return std::make_unique<HEMClustering>();
-       }},
+      lp_clusterer_component,
+      hem_clusterer_component,
   };
   return components;
 }

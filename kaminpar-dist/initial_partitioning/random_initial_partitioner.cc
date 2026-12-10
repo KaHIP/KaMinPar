@@ -10,6 +10,7 @@
 #include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/dkaminpar.h"
 
 #include "kaminpar-shm/datastructures/graph.h"
@@ -35,5 +36,15 @@ shm::PartitionedGraph RandomInitialPartitioner::initial_partition(
 
   return {graph, p_ctx.k, std::move(partition)};
 }
+
+constinit const InitialPartitionerComponent random_initial_partitioner_component{
+    InitialPartitioningAlgorithm::RANDOM,
+    "random",
+    {},
+    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
+    [](const InitialPartitioningContext &) -> std::unique_ptr<InitialPartitioner> {
+      return std::make_unique<RandomInitialPartitioner>();
+    },
+};
 
 } // namespace kaminpar::dist

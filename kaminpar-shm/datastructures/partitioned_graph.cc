@@ -4,6 +4,7 @@
  */
 #include "kaminpar-shm/datastructures/partitioned_graph.h"
 
+#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"

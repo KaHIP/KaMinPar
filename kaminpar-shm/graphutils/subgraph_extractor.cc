@@ -14,6 +14,7 @@
 #include <tbb/task_arena.h>
 
 #include "kaminpar-shm/datastructures/csr_graph.h"
+#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/partitioning/partition_utils.h"
@@ -180,7 +181,7 @@ SequentialSubgraphExtractionResult extract_subgraphs_sequential(
     SubgraphMemory &subgraph_memory,
     TemporarySubgraphMemory &tmp_subgraph_memory
 ) {
-  return reified(p_graph, [&](const auto &graph) {
+  return reified(p_graph.graph(), [&](const auto &graph) {
     return extract_subgraphs_sequential_generic_graph(
         p_graph, graph, final_ks, memory_position, subgraph_memory, tmp_subgraph_memory
     );
@@ -211,7 +212,7 @@ lazy_extract_subgraphs_preprocessing(const PartitionedGraph &p_graph) {
   CacheAlignedVector<std::vector<EdgeID>> local_edges(cpus, std::vector<EdgeID>(k, 0));
 
   const BlockID *part = p_graph.raw_partition().data();
-  reified(p_graph, [&](const auto &graph) {
+  reified(p_graph.graph(), [&](const auto &graph) {
     parallel::deterministic_for<NodeID>(
         0, n, [&](const NodeID from, const NodeID to, const std::size_t cpu) {
           NodeID *num_nodes_in_block = local_nodes[cpu + 1].data();
@@ -332,7 +333,7 @@ Graph extract_subgraph(
     const StaticArray<NodeID> &mapping,
     graph::SubgraphMemory &subgraph_memory
 ) {
-  return reified(p_graph, [&](const auto &concrete_graph) {
+  return reified(p_graph.graph(), [&](const auto &concrete_graph) {
     return extract_subgraph_generic_graph(
         p_graph, concrete_graph, block, block_nodes, mapping, subgraph_memory
     );
@@ -512,7 +513,7 @@ SubgraphExtractionResult extract_subgraphs_generic_graph(
 SubgraphExtractionResult extract_subgraphs(
     const PartitionedGraph &p_graph, const BlockID input_k, SubgraphMemory &subgraph_memory
 ) {
-  return reified(p_graph, [&](const auto &concrete_graph) {
+  return reified(p_graph.graph(), [&](const auto &concrete_graph) {
     return extract_subgraphs_generic_graph(p_graph, concrete_graph, input_k, subgraph_memory);
   });
 }

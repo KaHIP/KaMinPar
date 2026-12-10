@@ -98,9 +98,10 @@ private:
 
 } // namespace jet
 
+template <template <typename> typename Component> struct ReifiedGraphComponent;
 template <typename Graph> class JetRefinerImpl;
 
-class JetRefiner : public Refiner {
+class JetRefiner final : public Refiner {
 public:
   JetRefiner(const JetRefinementContext &config, GainCacheParameters cache_parameters);
   ~JetRefiner() override;
@@ -108,7 +109,7 @@ public:
   JetRefiner(const JetRefiner &) = delete;
   JetRefiner &operator=(const JetRefiner &) = delete;
 
-  JetRefiner(JetRefiner &&) noexcept = default;
+  JetRefiner(JetRefiner &&) noexcept;
   JetRefiner &operator=(JetRefiner &&) = delete;
 
   [[nodiscard]] std::string name() const final;

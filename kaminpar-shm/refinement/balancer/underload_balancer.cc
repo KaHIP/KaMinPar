@@ -12,6 +12,7 @@
 #include <tbb/parallel_for.h>
 #include <tbb/task_group.h>
 
+#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/relative_gain.h"
 #include "kaminpar-shm/refinement/catalog.h"
@@ -56,7 +57,7 @@ bool UnderloadBalancer::refine(PartitionedGraph &p_graph, const PartitionContext
 
   init_underloaded_blocks();
 
-  reified(*_p_graph, [&]<typename Graph>(const Graph &graph) {
+  reified(_p_graph->graph(), [&]<typename Graph>(const Graph &graph) {
     _gain_cache.emplace<Graph>(GainCacheParameters{}, p_graph.k(), p_graph.k())
         .initialize(graph, p_graph);
 
@@ -67,14 +68,14 @@ bool UnderloadBalancer::refine(PartitionedGraph &p_graph, const PartitionContext
   tbb::task_group tg;
   for (int task_id = 0; task_id < _num_threads; ++task_id) {
     tg.run([&, task_id] {
-      reified(*_p_graph, [&](const auto &graph) { rebalance_worker(graph, task_id); });
+      reified(_p_graph->graph(), [&](const auto &graph) { rebalance_worker(graph, task_id); });
     });
   }
   tg.wait();
 
   // Adjacent moves cannot reach empty blocks or deficits separated from the available slack.
   if (!metrics::is_min_balanced(*_p_graph, *_p_ctx)) {
-    reified(*_p_graph, [&](const auto &graph) { rebalance_nonadjacent(graph); });
+    reified(_p_graph->graph(), [&](const auto &graph) { rebalance_nonadjacent(graph); });
   }
 
   IF_DBG {

@@ -9,6 +9,7 @@
 
 #include <span>
 
+#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/datastructures/partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
@@ -21,7 +22,7 @@ namespace kaminpar::shm {
 class DeltaPartitionedGraph {
 public:
   DeltaPartitionedGraph(const PartitionedGraph *p_graph) : _p_graph(p_graph) {
-    _node_weights = reified(*_p_graph, [&](const auto &g) { return g.raw_node_weights().view(); });
+    _node_weights = reified(graph(), [](const auto &g) { return g.raw_node_weights().view(); });
     _block_weights_delta.resize(_p_graph->k());
   }
 

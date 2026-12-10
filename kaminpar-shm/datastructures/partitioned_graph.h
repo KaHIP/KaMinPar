@@ -12,7 +12,6 @@
 #include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_for.h>
 
-#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"
@@ -467,13 +466,5 @@ private:
   StaticArray<AlignedBlockWeight> _aligned_block_weights = {};
   StaticArray<std::uint8_t> _block_weight_locks = {};
 };
-
-template <typename Lambda> decltype(auto) reified(PartitionedGraph &p_graph, Lambda &&l) {
-  return reified(p_graph.graph(), std::forward<Lambda>(l));
-}
-
-template <typename Lambda> decltype(auto) reified(const PartitionedGraph &p_graph, Lambda &&l) {
-  return reified(p_graph.graph(), std::forward<Lambda>(l));
-}
 
 } // namespace kaminpar::shm

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -18,6 +19,7 @@
 #include "kaminpar-shm/algorithms/label_propagation/neighborhood_ratings.h"
 #include "kaminpar-shm/algorithms/label_propagation/positive_gain_selector.h"
 #include "kaminpar-shm/algorithms/label_propagation/rating_map_pool.h"
+#include "kaminpar-shm/datastructures/graph.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/multi_queue_overload_balancer.h"
 #include "kaminpar-shm/refinement/catalog.h"
@@ -28,6 +30,7 @@
 #include "kaminpar-common/timer.h"
 
 namespace kaminpar::shm {
+namespace {
 
 template <typename Graph> class UnconstrainedLPRefinerImpl {
   using Gain = std::int64_t;
@@ -359,50 +362,30 @@ private:
   MultiQueueOverloadBalancer _balancer;
 };
 
-class UnconstrainedLPRefinerImplWrapper {
-public:
-  explicit UnconstrainedLPRefinerImplWrapper(
-      const LabelPropagationRefinementContext &config, int num_threads
-  )
-      : _config(config),
-        _num_threads(num_threads) {}
+} // namespace
 
-  void initialize(const Graph &graph) {
-    reified(graph, [&]<typename ConcreteGraph>(const ConcreteGraph &concrete) {
-      auto &impl = _impl.ensure<ConcreteGraph>(_config, _num_threads);
-      impl.initialize(concrete);
-      impl.set_communities(_communities);
-    });
-  }
+struct UnconstrainedLabelPropagationRefiner::Workspace {
+  Workspace(const LabelPropagationRefinementContext &config, const int num_threads)
+      : config(config),
+        num_threads(num_threads) {}
 
-  bool refine(PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
-    SCOPED_TIMER("Unconstrained Label Propagation");
-
-    return _impl.with(p_graph, [&](auto &impl, const auto &) {
-      return impl.refine(p_graph, p_ctx);
-    });
-  }
-
-  void set_communities(std::span<const NodeID> communities) {
-    _communities = communities;
-    _impl.if_present([&](auto &impl) { impl.set_communities(_communities); });
-  }
-
-private:
-  const LabelPropagationRefinementContext &_config;
-  int _num_threads;
-  ReifiedGraphComponent<UnconstrainedLPRefinerImpl> _impl;
-  std::span<const NodeID> _communities;
+  ReifiedGraphComponent<UnconstrainedLPRefinerImpl> kernels;
+  const LabelPropagationRefinementContext &config;
+  int num_threads;
 };
-
-//
-// Exposed wrapper
-//
 
 UnconstrainedLabelPropagationRefiner::UnconstrainedLabelPropagationRefiner(
     const LabelPropagationRefinementContext &config, int num_threads
 )
-    : _impl_wrapper(std::make_unique<UnconstrainedLPRefinerImplWrapper>(config, num_threads)) {}
+    : _workspace(std::make_unique<Workspace>(config, num_threads)) {}
+
+UnconstrainedLabelPropagationRefiner::UnconstrainedLabelPropagationRefiner(
+    UnconstrainedLabelPropagationRefiner &&
+) noexcept = default;
+
+UnconstrainedLabelPropagationRefiner &UnconstrainedLabelPropagationRefiner::operator=(
+    UnconstrainedLabelPropagationRefiner &&
+) noexcept = default;
 
 UnconstrainedLabelPropagationRefiner::~UnconstrainedLabelPropagationRefiner() = default;
 
@@ -411,17 +394,27 @@ std::string UnconstrainedLabelPropagationRefiner::name() const {
 }
 
 void UnconstrainedLabelPropagationRefiner::initialize(const Graph &graph) {
-  _impl_wrapper->initialize(graph);
+  reified(graph, [&]<typename ConcreteGraph>(const ConcreteGraph &concrete) {
+    auto &impl =
+        _workspace->kernels.ensure<ConcreteGraph>(_workspace->config, _workspace->num_threads);
+    impl.initialize(concrete);
+    impl.set_communities(_communities);
+  });
 }
 
 bool UnconstrainedLabelPropagationRefiner::refine(
     PartitionedGraph &p_graph, const PartitionContext &p_ctx
 ) {
-  return _impl_wrapper->refine(p_graph, p_ctx);
+  SCOPED_TIMER("Unconstrained Label Propagation");
+
+  return _workspace->kernels.with(p_graph.graph(), [&](auto &impl, const auto &) {
+    return impl.refine(p_graph, p_ctx);
+  });
 }
 
 void UnconstrainedLabelPropagationRefiner::set_communities(std::span<const NodeID> communities) {
-  _impl_wrapper->set_communities(communities);
+  _communities = communities;
+  _workspace->kernels.if_present([&](auto &impl) { impl.set_communities(_communities); });
 }
 
 constinit const RefinerComponent ulp_refiner_component{
