@@ -521,18 +521,21 @@ void print_config(const RefinementContext &ctx, const ParallelContext &, std::os
 } // namespace
 
 constinit const RefinerComponent jet_component{
-    RefinementAlgorithm::JET_REFINER,
-    "jet",
-    {},
-    {component::Storage::CSR, component::MinimumWeights::UNSUPPORTED, false},
-    "Jet refinement",
-    false,
-    [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
+    .id = RefinementAlgorithm::JET_REFINER,
+    .name = "jet",
+    .aliases = {},
+    .capabilities =
+        {.storage = component::Storage::CSR,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .description = "Jet refinement",
+    .accepts_external_gain_cache = false,
+    .make = [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
       return std::make_unique<JetRefinerFactory>(JetRefinerInputs{
           ctx.refinement.jet, ctx.refinement.node_balancer, ctx.partition.k, ctx.partition.global_n
       });
     },
-    print_config
+    .print_config = print_config
 };
 
 } // namespace kaminpar::dist

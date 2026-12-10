@@ -1006,18 +1006,21 @@ void print_config(
 } // namespace
 
 constinit const RefinerComponent colored_lp_component{
-    RefinementAlgorithm::COLORED_LP_REFINER,
-    "colored-lp",
-    {"clp"},
-    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
-    "Label propagation with synchronization after each color class",
-    false,
-    [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
+    .id = RefinementAlgorithm::COLORED_LP_REFINER,
+    .name = "colored-lp",
+    .aliases = {"clp"},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .description = "Label propagation with synchronization after each color class",
+    .accepts_external_gain_cache = false,
+    .make = [](const Context &ctx) -> std::unique_ptr<GlobalRefinerFactory> {
       return std::make_unique<ColoredLPRefinerFactory>(
           ctx.refinement.colored_lp, ctx.parallel, ctx.partition.global_n
       );
     },
-    print_config
+    .print_config = print_config
 };
 
 } // namespace kaminpar::dist

@@ -350,11 +350,14 @@ void HEMClustering::compute_clustering(
 }
 
 constinit const ClusteringComponent hem_clusterer_component{
-    ClusteringAlgorithm::HEAVY_EDGE_MATCHING,
-    "hem",
-    {"heavy-edge-matching"},
-    {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
-    [](const ClusterCoarseningContext &) -> std::unique_ptr<Clusterer> {
+    .id = ClusteringAlgorithm::HEAVY_EDGE_MATCHING,
+    .name = "hem",
+    .aliases = {"heavy-edge-matching"},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = true},
+    .make = [](const ClusterCoarseningContext &) -> std::unique_ptr<Clusterer> {
       return std::make_unique<HEMClustering>();
     },
 };

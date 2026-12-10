@@ -26,11 +26,15 @@ void InitialRandomBipartitioner::fill_bipartition() {
 }
 
 constinit const InitialBipartitionerComponent random_component{
-    InitialBipartitioningAlgorithm::RANDOM,
-    "random",
-    {component::Storage::CSR, component::MinimumWeights::UNSUPPORTED, false},
-    &InitialPoolPartitionerContext::enable_random_bipartitioner,
-    [](const InitialPoolPartitionerContext &) -> std::unique_ptr<InitialFlatBipartitioner> {
+    .id = InitialBipartitioningAlgorithm::RANDOM,
+    .name = "random",
+    .capabilities =
+        {.storage = component::Storage::CSR,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .enabled_in_default_portfolio = &InitialPoolPartitionerContext::enable_random_bipartitioner,
+    .create =
+        [](const InitialPoolPartitionerContext &) -> std::unique_ptr<InitialFlatBipartitioner> {
       return std::make_unique<InitialRandomBipartitioner>();
     }
 };

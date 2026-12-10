@@ -109,11 +109,15 @@ void InitialGGGBipartitioner::fill_bipartition() {
 }
 
 constinit const InitialBipartitionerComponent ggg_component{
-    InitialBipartitioningAlgorithm::GREEDY_GRAPH_GROWING,
-    "greedy_graph_growing",
-    {component::Storage::CSR, component::MinimumWeights::UNSUPPORTED, false},
-    &InitialPoolPartitionerContext::enable_ggg_bipartitioner,
-    [](const InitialPoolPartitionerContext &) -> std::unique_ptr<InitialFlatBipartitioner> {
+    .id = InitialBipartitioningAlgorithm::GREEDY_GRAPH_GROWING,
+    .name = "greedy_graph_growing",
+    .capabilities =
+        {.storage = component::Storage::CSR,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .enabled_in_default_portfolio = &InitialPoolPartitionerContext::enable_ggg_bipartitioner,
+    .create =
+        [](const InitialPoolPartitionerContext &) -> std::unique_ptr<InitialFlatBipartitioner> {
       return std::make_unique<InitialGGGBipartitioner>();
     }
 };

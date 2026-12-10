@@ -732,13 +732,16 @@ void GlobalLPClusterer::cluster(
 }
 
 constinit const ClusteringComponent global_lp_clusterer_component{
-    ClusteringAlgorithm::GLOBAL_LP,
-    "global-lp",
-    {"lp"},
-    "Run distributed label propagation.",
-    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
-    [](const CoarseningContext &config,
-       const ParallelContext &parallel) -> std::unique_ptr<Clusterer> {
+    .id = ClusteringAlgorithm::GLOBAL_LP,
+    .name = "global-lp",
+    .aliases = {"lp"},
+    .description = "Run distributed label propagation.",
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .make = [](const CoarseningContext &config,
+               const ParallelContext &parallel) -> std::unique_ptr<Clusterer> {
       return std::make_unique<GlobalLPClusterer>(config.global_lp, parallel);
     },
 };

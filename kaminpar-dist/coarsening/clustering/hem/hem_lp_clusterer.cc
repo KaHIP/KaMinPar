@@ -61,13 +61,16 @@ GlobalNodeID HEMLPClusterer::compute_size_after_matching_contraction(
 }
 
 constinit const ClusteringComponent global_hem_lp_clusterer_component{
-    ClusteringAlgorithm::GLOBAL_HEM_LP,
-    "global-hem-lp",
-    {"hem-lp"},
-    "Run heavy edge matching followed by label propagation.",
-    {component::Storage::ANY, component::MinimumWeights::UNSUPPORTED, false},
-    [](const CoarseningContext &config,
-       const ParallelContext &parallel) -> std::unique_ptr<Clusterer> {
+    .id = ClusteringAlgorithm::GLOBAL_HEM_LP,
+    .name = "global-hem-lp",
+    .aliases = {"hem-lp"},
+    .description = "Run heavy edge matching followed by label propagation.",
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .make = [](const CoarseningContext &config,
+               const ParallelContext &parallel) -> std::unique_ptr<Clusterer> {
       return std::make_unique<HEMLPClusterer>(
           global_hem_clusterer_component.make(config, parallel),
           global_lp_clusterer_component.make(config, parallel)

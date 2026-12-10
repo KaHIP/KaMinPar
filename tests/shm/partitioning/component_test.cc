@@ -27,7 +27,9 @@ TEST(PartitioningComponentsTest, StorageCapabilitiesDistinguishAnyFromAnExplicit
 
   constexpr auto future_storage = static_cast<Storage>(1u << 2);
   const component::Capabilities explicit_formats{
-      Storage::CSR | Storage::COMPRESSED, component::MinimumWeights::SUPPORTED, false
+      .storage = Storage::CSR | Storage::COMPRESSED,
+      .minimum_weights = component::MinimumWeights::SUPPORTED,
+      .restricted_communities = false,
   };
   EXPECT_TRUE(explicit_formats.supports_storage(csr.storage()));
   EXPECT_TRUE(explicit_formats.supports_storage(compressed.storage()));

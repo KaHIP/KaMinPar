@@ -164,11 +164,14 @@ PartitionedGraph RBMultilevelPartitioner::bipartition(
 }
 
 constinit const PartitionerComponent rb_scheme{
-    PartitioningMode::RB,
-    "rb",
-    {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
-    true,
-    [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
+    .id = PartitioningMode::RB,
+    .name = "rb",
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = false},
+    .power_of_two_blocks_only = true,
+    .create = [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
       return std::make_unique<RBMultilevelPartitioner>(graph, ctx);
     },
 };

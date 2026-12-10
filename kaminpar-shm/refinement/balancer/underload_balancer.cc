@@ -344,7 +344,10 @@ constinit const RefinerComponent underload_refiner_component{
     .id = RefinementAlgorithm::UNDERLOAD_BALANCER,
     .name = "underload-balancer",
     .aliases = {},
-    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = false},
     .make = [](RefinerInputs inputs) -> std::unique_ptr<Refiner> {
       return std::make_unique<UnderloadBalancer>(inputs.parallel.num_threads);
     },

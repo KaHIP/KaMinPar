@@ -436,13 +436,14 @@ const Coarsener *DeepMultilevelPartitioner::get_current_coarsener() const {
 }
 
 constinit const PartitionerComponent deep_scheme{
-    PartitioningMode::DEEP,
-    "multilevel/deep",
-    {},
-    {component::Storage::CSR | component::Storage::COMPRESSED,
-     component::MinimumWeights::UNSUPPORTED,
-     false},
-    [](const Context &ctx, const DistributedGraph &graph) -> std::unique_ptr<Partitioner> {
+    .id = PartitioningMode::DEEP,
+    .name = "multilevel/deep",
+    .aliases = {},
+    .capabilities =
+        {.storage = component::Storage::CSR | component::Storage::COMPRESSED,
+         .minimum_weights = component::MinimumWeights::UNSUPPORTED,
+         .restricted_communities = false},
+    .make = [](const Context &ctx, const DistributedGraph &graph) -> std::unique_ptr<Partitioner> {
       return std::make_unique<DeepMultilevelPartitioner>(graph, ctx);
     },
 };

@@ -122,7 +122,10 @@ constinit const RefinerComponent flow_refiner_component{
     .id = RefinementAlgorithm::TWOWAY_FLOW,
     .name = "twoway-flow",
     .aliases = {},
-    .capabilities = {component::Storage::CSR, component::MinimumWeights::SUPPORTED, false},
+    .capabilities =
+        {.storage = component::Storage::CSR,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = false},
     .make = [](RefinerInputs inputs) -> std::unique_ptr<Refiner> {
       return std::make_unique<TwowayFlowRefiner>(inputs.parallel, inputs.config.twoway_flow);
     },

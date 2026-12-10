@@ -21,10 +21,13 @@ bool InitialNoopRefiner::refine(PartitionedGraph &, const PartitionContext &) {
 }
 
 constinit const InitialRefinerComponent initial_noop_component{
-    InitialRefinementAlgorithm::NOOP,
-    "noop",
-    {component::Storage::CSR, component::MinimumWeights::SUPPORTED, true},
-    [](const InitialRefinementContext &) -> std::unique_ptr<InitialRefiner> {
+    .id = InitialRefinementAlgorithm::NOOP,
+    .name = "noop",
+    .capabilities =
+        {.storage = component::Storage::CSR,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = true},
+    .create = [](const InitialRefinementContext &) -> std::unique_ptr<InitialRefiner> {
       return std::make_unique<InitialNoopRefiner>();
     },
 };

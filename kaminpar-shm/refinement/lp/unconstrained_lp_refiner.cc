@@ -421,7 +421,10 @@ constinit const RefinerComponent ulp_refiner_component{
     .id = RefinementAlgorithm::UNCONSTRAINED_LABEL_PROPAGATION,
     .name = "unconstrained-lp",
     .aliases = {"ulp"},
-    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, false},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = false},
     .make = [](RefinerInputs inputs) -> std::unique_ptr<Refiner> {
       return std::make_unique<UnconstrainedLabelPropagationRefiner>(
           inputs.config.lp, inputs.parallel.num_threads

@@ -12,7 +12,10 @@ constinit const RefinerComponent noop_refiner_component{
     .id = RefinementAlgorithm::NOOP,
     .name = "noop",
     .aliases = {},
-    .capabilities = {component::Storage::ANY, component::MinimumWeights::SUPPORTED, true},
+    .capabilities =
+        {.storage = component::Storage::ANY,
+         .minimum_weights = component::MinimumWeights::SUPPORTED,
+         .restricted_communities = true},
     .make = [](RefinerInputs) -> std::unique_ptr<Refiner> {
       return std::make_unique<NoopRefiner>();
     },
