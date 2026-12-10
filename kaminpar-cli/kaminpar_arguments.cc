@@ -510,6 +510,13 @@ Unconstrained label propagation retains its transactional parallel traversal.
       )
       ->capture_default_str();
 
+  lp->add_flag(
+      "--r-lp-unconstrained-weak-strong-balancing",
+      ctx.refinement.lp.unconstrained_weak_strong_balancing,
+      "Rebalance unconstrained LP rounds with weak and strong passes ordered by gain per unit "
+      "vertex weight."
+  );
+
   lp->add_option(
         "--r-lp-unconstrained-min-improvement-factor",
         ctx.refinement.lp.unconstrained_min_improvement_factor,

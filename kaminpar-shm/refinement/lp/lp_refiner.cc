@@ -173,6 +173,9 @@ void print_config(const RefinementContext &r_ctx, std::ostream &out) {
     if (r_ctx.includes_algorithm(RefinementAlgorithm::UNCONSTRAINED_LABEL_PROPAGATION)) {
       out << "  Unconstrained min gain:     "
           << 100.0 * r_ctx.lp.unconstrained_min_improvement_factor << "%\n";
+      if (r_ctx.lp.unconstrained_weak_strong_balancing) {
+        out << "  Unconstrained balancing:    weak/strong (gain density)\n";
+      }
     }
     if (r_ctx.includes_algorithm(RefinementAlgorithm::LABEL_PROPAGATION)) {
       out << "  Iteration order:            " << r_ctx.lp.iteration_order << "\n";

@@ -219,6 +219,7 @@ struct LabelPropagationRefinementContext {
   LabelPropagationIterationOrder iteration_order = LabelPropagationIterationOrder::IN_ORDER;
 
   double unconstrained_min_improvement_factor = 0.001;
+  bool unconstrained_weak_strong_balancing = false;
 };
 
 enum class GainCacheStrategy {
