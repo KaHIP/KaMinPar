@@ -154,9 +154,7 @@ bool SparsificationClusterCoarsener::coarsen() {
   const bool converged = (1.0 - 1.0 * next_n / prev_n) <= _c_ctx.convergence_threshold;
 
   if (free_allocated_memory) {
-    _contraction_m_ctx.buckets.free();
-    _contraction_m_ctx.buckets_index.free();
-    _contraction_m_ctx.all_buffered_nodes.free();
+    _contraction_m_ctx.free_level_buffers();
   }
 
   return !converged;
