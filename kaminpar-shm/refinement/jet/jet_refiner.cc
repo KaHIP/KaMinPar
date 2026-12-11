@@ -9,6 +9,7 @@
 #include "kaminpar-shm/refinement/jet/jet_refiner.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -37,6 +38,41 @@
 #include "kaminpar-common/timer.h"
 
 namespace kaminpar::shm {
+namespace {
+
+class BatchedBlockWeights {
+public:
+  static constexpr BlockID kMaxBlocks = 64;
+
+  void move(PartitionedGraph &p_graph, const NodeID u, const BlockID from, const BlockID to) {
+    auto &deltas = _deltas.local();
+    const BlockWeight weight = p_graph.node_weight(u);
+    deltas[from] -= weight;
+    deltas[to] += weight;
+    p_graph.set_block<false>(u, to);
+  }
+
+  // All label changes must have joined before publishing weights to the next phase.
+  void publish(PartitionedGraph &p_graph) const {
+    Row totals{};
+    for (const Row &deltas : _deltas) {
+      for (const BlockID b : p_graph.blocks()) {
+        totals[b] += deltas[b];
+      }
+    }
+    for (const BlockID b : p_graph.blocks()) {
+      if (totals[b] != 0) {
+        p_graph.add_block_weight_delta(b, totals[b]);
+      }
+    }
+  }
+
+private:
+  using Row = std::array<BlockWeight, kMaxBlocks>;
+  tbb::enumerable_thread_specific<Row> _deltas{Row{}};
+};
+
+} // namespace
 
 template <typename Graph> class JetRefinerImpl {
   SET_DEBUG(false);
@@ -176,6 +212,8 @@ private:
     StaticArray<BlockID> best_partition(graph.n(), static_array::noinit);
     graph.pfor_nodes([&](const NodeID u) { best_partition[u] = p_graph.block(u); });
 
+    const bool batch_weights = p_graph.k() <= BatchedBlockWeights::kMaxBlocks && graph.n() >= 4096;
+    const bool batch_lp_weights = batch_weights && !p_ctx.has_min_block_weights();
     const EdgeWeight initial_cut = metrics::edge_cut(p_graph);
     EdgeWeight best_cut = initial_cut;
     std::int64_t current_cut = initial_cut;
@@ -266,11 +304,14 @@ private:
         };
 
         TIMED_SCOPE("Execute moves") {
+          BatchedBlockWeights weights;
           const auto execute_move = [&](const NodeID u) {
             if (lock[u]) {
               const BlockID from = p_graph.block(u);
               const BlockID to = next_partition[u];
-              if (!p_ctx.has_min_block_weights()) {
+              if (batch_lp_weights) {
+                weights.move(p_graph, u, from, to);
+              } else if (!p_ctx.has_min_block_weights()) {
                 p_graph.set_block(u, to);
               } else if (!p_graph.move(
                              u,
@@ -286,6 +327,9 @@ private:
             }
           };
           graph.pfor_nodes(execute_move);
+          if (batch_lp_weights) {
+            weights.publish(p_graph);
+          }
         };
 
         previous_lp_moved =
@@ -390,12 +434,22 @@ private:
 
       TIMED_SCOPE("Rollback") {
         if (!last_iteration_is_best) {
+          BatchedBlockWeights weights;
           graph.pfor_nodes([&](const NodeID u) {
-            if (p_graph.block(u) != best_partition[u]) {
-              p_graph.set_block(u, best_partition[u]);
+            const BlockID from = p_graph.block(u);
+            const BlockID to = best_partition[u];
+            if (from != to) {
+              if (batch_weights) {
+                weights.move(p_graph, u, from, to);
+              } else {
+                p_graph.set_block(u, to);
+              }
             }
             lock[u] = 0;
           });
+          if (batch_weights) {
+            weights.publish(p_graph);
+          }
           gain_cache.initialize(graph, p_graph);
           destinations.invalidate_all(graph);
           initialize_balancer();
