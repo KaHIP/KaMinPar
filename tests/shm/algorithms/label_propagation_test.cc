@@ -766,9 +766,11 @@ TEST(ClusteringSelectorTest, RejectsClustersFromOtherCommunities) {
   ScalableVector<NodeID> favored_ties;
   lp::ClusteringSelector selector(state.view());
 
-  EXPECT_EQ(
-      selector.select(0, 1, true, ratings, Random::instance(), ties, favored_ties).cluster, 0
-  );
+  const auto selection =
+      selector.select(0, 1, true, ratings, Random::instance(), ties, favored_ties);
+  EXPECT_EQ(selection.cluster, 0);
+  EXPECT_EQ(selection.favored_cluster, 0);
+  EXPECT_EQ(selector.select_favored_cluster(0, ratings, Random::instance(), favored_ties), 0);
 }
 
 TEST(BalancedSelectorTest, SelectsAndCommitsTheStrongestFeasibleBlock) {

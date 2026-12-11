@@ -54,6 +54,34 @@ TEST(VcycleTest, RejectsInvalidBlockCountsBeforeBuildingTheCycle) {
   }
 }
 
+TEST(VcycleTest, TwoHopCoarseningPreservesEveryPreviousBlock) {
+  const Graph graph = make_star_graph(4);
+  const std::vector<NodeID> communities{0, 1, 2, 1, 2};
+  auto ctx = create_vcycle_context(true);
+  ctx.partition.setup(graph, {2, 2, 2});
+  ctx.partitioning.deep_initial_partitioning_mode = DeepInitialPartitioningMode::COMMUNITIES;
+  ctx.coarsening.contraction_limit = 1;
+  ctx.coarsening.clustering.cluster_weight_limit = ClusterWeightLimit::ONE;
+  ctx.coarsening.clustering.cluster_weight_multiplier = 2;
+
+  tbb::task_arena(1).execute([&] {
+    for (const auto strategy :
+         {TwoHopStrategy::MATCH_THREADWISE,
+          TwoHopStrategy::CLUSTER_THREADWISE,
+          TwoHopStrategy::MATCH,
+          TwoHopStrategy::CLUSTER}) {
+      SCOPED_TRACE(static_cast<int>(strategy));
+      ctx.coarsening.clustering.lp.two_hop_strategy = strategy;
+      DeepMultilevelPartitioner cycle(graph, ctx);
+      cycle.use_communities(communities, ctx.partition);
+      const auto result = cycle.partition();
+      for (NodeID u = 0; u < graph.n(); ++u) {
+        EXPECT_EQ(result.block(u), communities[u]);
+      }
+    }
+  });
+}
+
 TEST(VcycleTest, CompletesTheUnsplitParentsOfAPartialLevel) {
   const Graph graph = make_path_graph(32);
   // Six old blocks span eight equal-sized final blocks. Blocks 2 and 5 split.

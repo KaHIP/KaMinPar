@@ -116,18 +116,20 @@ PartitionedGraph VcycleDeepMultilevelPartitioner::partition() {
     KASSERT(
         !ctx.partitioning.restrict_vcycle_refinement || communities.empty() ||
             [&] {
-              reified(p_graph.graph(), [&](const auto &graph) {
-                for (const NodeID u : graph.nodes()) {
-                  graph.adjacent_nodes(u, [&](const NodeID v) {
-                    KASSERT(
-                        p_graph.block(u) != p_graph.block(v) || communities[u] == communities[v],
-                        "Node " << u << " and " << v
-                                << " are in the same block, but in different communities",
-                        assert::always
-                    );
-                  });
-                }
-              });
+              std::vector<BlockID> parent(p_graph.k());
+              auto child = parent.begin();
+              for (BlockID b = 0; b < prev_p_ctx.k; ++b) {
+                child = std::fill_n(
+                    child, partitioning::compute_final_k(b, prev_p_ctx.k, p_graph.k()), b
+                );
+              }
+              for (NodeID u = 0; u < p_graph.n(); ++u) {
+                KASSERT(
+                    parent[p_graph.block(u)] == communities[u],
+                    "Node " << u << " left its previous block",
+                    assert::always
+                );
+              }
               return true;
             }(),
         "",
