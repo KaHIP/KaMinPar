@@ -22,23 +22,52 @@
 namespace kaminpar::shm::testing {
 namespace {
 
-TEST(RefinerCapabilitiesTest, RejectsIncompatibleRefinerBeforeRestrictedVCycle) {
+TEST(RefinerCapabilitiesTest, RestrictedVCycleAcceptsAMixedRefinementPipeline) {
   const Graph graph = make_grid_graph(4, 4);
   Context ctx = create_vcycle_context(true);
+  ctx.partitioning.deep_initial_partitioning_mode = DeepInitialPartitioningMode::COMMUNITIES;
+  ctx.refinement.algorithms = {
+      RefinementAlgorithm::KWAY_FM, RefinementAlgorithm::LABEL_PROPAGATION
+  };
   ctx.partition.setup(graph, 4, 0.1);
   PartitionContext community_ctx;
   community_ctx.setup(graph, 2, 0.1);
   std::vector<NodeID> communities(graph.n());
   for (NodeID u = 0; u < graph.n(); ++u) {
-    communities[u] = u % 2;
+    communities[u] = u / 8;
   }
-  {
+  tbb::task_arena(1).execute([&] {
     DeepMultilevelPartitioner partitioner(graph, ctx);
-    EXPECT_NO_THROW(partitioner.use_communities(communities, community_ctx));
-  }
-  ctx.refinement.algorithms.push_back(RefinementAlgorithm::KWAY_FM);
-  DeepMultilevelPartitioner partitioner(graph, ctx);
-  EXPECT_THROW(partitioner.use_communities(communities, community_ctx), std::invalid_argument);
+    partitioner.use_communities(communities, community_ctx);
+    const auto result = partitioner.partition();
+    for (NodeID u = 0; u < graph.n(); ++u) {
+      EXPECT_EQ(result.block(u) / 2, communities[u]);
+    }
+  });
+}
+
+TEST(RefinerCapabilitiesTest, OptedOutStageResumesWhenCommunitiesAreCleared) {
+  const Graph graph = make_graph({0, 1, 3, 4}, {1, 0, 2, 1}, {3, 2, 5}, {1, 1, 10, 10});
+  auto ctx = create_default_context();
+  ctx.partition.setup(graph, {10, 10});
+  ctx.partition.setup_min_block_weights({3, 1});
+  auto stage = component::lookup(refiner_components(), RefinementAlgorithm::LABEL_PROPAGATION);
+  stage.capabilities.restricted_communities = false;
+  auto refiner = make_refiner(stage, {ctx.refinement, ctx.partition, ctx.parallel});
+  auto result = make_p_graph(graph, 2, {0, 0, 1});
+  const std::vector<NodeID> communities{0, 0, 0};
+
+  tbb::task_arena(1).execute([&] {
+    refiner->set_communities(communities);
+    refiner->initialize(graph);
+    EXPECT_FALSE(refiner->refine(result, ctx.partition));
+    EXPECT_EQ(result.block(1), 0u);
+
+    refiner->set_communities({});
+    refiner->initialize(graph);
+    refiner->refine(result, ctx.partition);
+    EXPECT_EQ(result.block(1), 1u);
+  });
 }
 
 TEST(RefinerCapabilitiesTest, SkipsTwoWayFlowOnCompressedLevel) {
@@ -109,6 +138,24 @@ TEST(RefinerPreparationTest, LpStagesUseTheCurrentPartitionAfterPreparingEitherS
       }
     }
   });
+}
+
+TEST(MinBlockWeightsPresetTest, ClearingMinimaTakesEffectOnTheNextPartition) {
+  KaMinPar partitioner(1, create_vcycle_context());
+  partitioner.set_output_level(OutputLevel::QUIET);
+  partitioner.set_graph(make_grid_graph(8, 8));
+  std::vector<BlockID> labels(64);
+  partitioner.set_absolute_min_block_weights(std::vector<BlockWeight>{12, 16});
+  partitioner.compute_partition(2, labels);
+  ASSERT_TRUE(partitioner.context().partition.has_min_block_weights());
+
+  partitioner.clear_min_block_weights();
+  partitioner.compute_partition(2, labels);
+  ASSERT_FALSE(partitioner.context().partition.has_min_block_weights());
+  partitioner.compute_partition(4, labels);
+  for (BlockID b = 0; b < 4; ++b) {
+    EXPECT_EQ(partitioner.context().partition.min_block_weight(b), 0);
+  }
 }
 
 TEST(MinBlockWeightsPresetTest, PresetsProducePartitionsWithinConfiguredBounds) {

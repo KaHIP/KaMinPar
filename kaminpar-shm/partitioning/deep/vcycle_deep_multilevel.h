@@ -15,6 +15,15 @@
 
 namespace kaminpar::shm {
 
+struct VcycleBlockWeights {
+  std::vector<BlockWeight> max;
+  std::vector<BlockWeight> min;
+};
+
+std::vector<VcycleBlockWeights> compute_vcycle_block_weights(
+    const PartitionContext &partition, std::span<const BlockID> intermediate_ks
+);
+
 class VcycleDeepMultilevelPartitioner : public Partitioner {
 public:
   VcycleDeepMultilevelPartitioner(const Graph &input_graph, const Context &input_ctx);

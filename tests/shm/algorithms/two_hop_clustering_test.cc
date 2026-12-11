@@ -127,6 +127,23 @@ TEST(ClusteringPostprocessorTest, CountsIsolatedNodeMerges) {
   test_state.expect_consistent_cluster_weights();
 }
 
+TEST(ClusteringPostprocessorTest, MatchesIsolatedNodesOnlyWithinTheirCommunity) {
+  const tbb::global_control one_worker(tbb::global_control::max_allowed_parallelism, 1);
+  TwoHopTestState test_state(make_empty_graph(4), 2);
+  const std::vector<NodeID> communities{0, 1, 1, 2};
+  test_state.state.set_communities(communities);
+  lp::ClusteringPostprocessor(
+      test_state.graph.csr_graph(), test_state.state, TwoHopStrategy::MATCH_THREADWISE, 1.0
+  )
+      .run();
+
+  for (NodeID u = 0; u < test_state.graph.n(); ++u) {
+    EXPECT_EQ(communities[test_state.state.cluster(u)], communities[u]);
+  }
+  EXPECT_EQ(test_state.state.cluster(1), test_state.state.cluster(2));
+  test_state.expect_consistent_cluster_weights();
+}
+
 TEST(GlobalTwoHopClusteringTest, MatchBuildsGlobalPairs) {
   TwoHopTestState test_state(make_weighted_star(4), 2);
   test_state.assign_leaf_group();

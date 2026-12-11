@@ -93,6 +93,9 @@ public:
     bool ties_used = false;
 
     for (const auto [cluster, rating] : ratings.entries()) {
+      if (!_state.accepts_community(from, cluster)) {
+        continue;
+      }
       if (rating > favored_rating) {
         favored_rating = rating;
         favored = cluster;
@@ -168,7 +171,7 @@ private:
     UniformTieSet best_favored_ties(favored_ties);
 
     for (const auto [cluster, rating] : ratings.entries()) {
-      if (select_favored) {
+      if (select_favored && _state.accepts_community(from, cluster)) {
         if (rating > favored_rating) {
           favored_rating = rating;
           favored = cluster;

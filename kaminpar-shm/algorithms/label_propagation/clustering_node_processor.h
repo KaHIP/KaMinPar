@@ -216,13 +216,12 @@ private:
       if constexpr (kTrackActive) {
         _state_view.deactivate(u);
       }
+      if (!_state_view.accepts_community(from, c_v)) {
+        c_v = from;
+      }
       if (c_v != from) {
-        const bool accepts =
-            (!_state_view.has_communities() ||
-             _state_view.accepts_community_unchecked(from, c_v));
         const MoveResult result =
-            accepts ? _state_view.commit<false, kTrackActive>(_graph, u, from, c_v, u_weight)
-                    : MoveResult{};
+            _state_view.commit<false, kTrackActive>(_graph, u, from, c_v, u_weight);
         if (result.moved) {
           record_move(result, local);
           return;

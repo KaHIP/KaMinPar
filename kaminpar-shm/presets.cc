@@ -329,13 +329,7 @@ Context create_vcycle_context(const bool restrict_refinement) {
   Context ctx = create_default_context();
   ctx.partitioning.mode = PartitioningMode::VCYCLE;
 
-  if (restrict_refinement) {
-    ctx.partitioning.restrict_vcycle_refinement = true;
-    ctx.refinement.algorithms = {
-        // GREEDY_BALANCER does not respect the community structure
-        RefinementAlgorithm::LABEL_PROPAGATION,
-    };
-  }
+  ctx.partitioning.restrict_vcycle_refinement = restrict_refinement;
 
   return ctx;
 }

@@ -93,6 +93,7 @@ kaminpar_add_shm_test(
 
 # KaMinPar -> Partitioning
 kaminpar_add_shm_test(test_shm_partition_utils shm/partitioning/partition_utils_test.cc)
+kaminpar_add_shm_test(test_shm_vcycle shm/partitioning/vcycle_test.cc)
 kaminpar_add_shm_test(test_shm_partitioning_components shm/partitioning/component_test.cc)
 
 # KaMinPar -> Coarsening
@@ -314,6 +315,18 @@ if (KAMINPAR_BUILD_DISTRIBUTED)
 endif ()
 
 if(KAMINPAR_BUILD_APPS)
+    foreach(bounds IN ITEMS absolute relative)
+        if(bounds STREQUAL "absolute")
+            set(block_limits -B 5 5 5 5)
+        else()
+            set(block_limits -b 0.3 0.3 0.3 0.3)
+        endif()
+        add_test(NAME shm_cli_vcycle_${bounds}_weights
+            COMMAND KaMinParApp -G "${CMAKE_CURRENT_SOURCE_DIR}/io/rgg16.metis"
+                -m vcycle --p-vcycles 2 ${block_limits} --no-empty-blocks -t 1 -v)
+        set_tests_properties(shm_cli_vcycle_${bounds}_weights PROPERTIES
+            PASS_REGULAR_EXPRESSION "RESULT cut=[^\n]* k=4")
+    endforeach()
     add_test(NAME shm_cli_component_choices
         COMMAND "${CMAKE_COMMAND}" "-DAPP=$<TARGET_FILE:KaMinParApp>"
             "-DHELP_CHOICES=unbuffered-naive"

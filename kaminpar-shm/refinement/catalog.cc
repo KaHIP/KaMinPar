@@ -25,14 +25,6 @@ std::span<const RefinerComponent> refiner_components() {
   return components;
 }
 
-void RefinerComponent::require_restricted_communities() const {
-  if (!capabilities.restricted_communities) {
-    throw std::invalid_argument(
-        std::string(name) + " does not support community-restricted refinement"
-    );
-  }
-}
-
 namespace {
 
 class CheckedRefiner final : public Refiner {
@@ -46,7 +38,7 @@ public:
   }
 
   void initialize(const Graph &graph) final {
-    if (accepts_graph(graph)) {
+    if (!_skip_for_communities && accepts_graph(graph)) {
       _implementation->set_output_prefix(_output_prefix);
       _implementation->set_output_level(_output_level);
       _implementation->initialize(graph);
@@ -54,6 +46,9 @@ public:
   }
 
   bool refine(PartitionedGraph &graph, const PartitionContext &partition) final {
+    if (_skip_for_communities) {
+      return false;
+    }
     if (!accepts_graph(graph.graph())) {
       LOG_WARNING << "Skipping " << _component.name << " on a level with unsupported graph storage";
       return false;
@@ -68,10 +63,14 @@ public:
   }
 
   void set_communities(const std::span<const NodeID> communities) final {
-    if (!communities.empty()) {
-      _component.require_restricted_communities();
+    const bool skip = !communities.empty() && !_component.capabilities.restricted_communities;
+    if (skip && !_skip_for_communities) {
+      LOG << "Skipping " << _component.name << " during community-restricted refinement";
     }
-    _implementation->set_communities(communities);
+    _skip_for_communities = skip;
+    if (!_skip_for_communities) {
+      _implementation->set_communities(communities);
+    }
   }
 
 private:
@@ -89,6 +88,7 @@ private:
 
   RefinerComponent _component;
   std::unique_ptr<Refiner> _implementation;
+  bool _skip_for_communities = false;
 };
 
 } // namespace

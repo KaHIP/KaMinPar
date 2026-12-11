@@ -131,7 +131,8 @@ CLI::Option_group *create_partitioning_options(CLI::App *app, Context &ctx) {
           "instance, when using this option in combination with `--p-vcycles=2 8`, the graph will "
           "first be partitioned into 2 blocks; afterwards (in the next v-cycle), each block will "
           "be further partitioned into 4 more blocks (for a total of 8 blocks). In this step, "
-          "nodes may not be moved into the other block of the original bipartition."
+          "nodes may not be moved into the other block of the original bipartition. Refiners that "
+          "do not support this restriction are skipped while it is active."
       )
       ->default_str(ctx.partitioning.restrict_vcycle_refinement ? "true" : "false");
 

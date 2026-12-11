@@ -32,8 +32,6 @@ struct RefinerComponent {
   // Some presets intentionally run this stage only on levels with a supported representation.
   bool skip_unsupported_storage = false;
   void (*print_config)(const RefinementContext &, std::ostream &) = nullptr;
-
-  void require_restricted_communities() const;
 };
 
 std::span<const RefinerComponent> refiner_components();
