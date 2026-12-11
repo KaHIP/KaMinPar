@@ -46,8 +46,19 @@ std::vector<VcycleBlockWeights> compute_vcycle_block_weights(
   std::vector<VcycleBlockWeights> steps(intermediate_ks.size() + 1);
   const auto max_weights = partition.max_block_weights();
   steps.back().max.assign(max_weights.begin(), max_weights.end());
+  if (partition.has_min_block_weights()) {
+    steps.back().min.resize(partition.k);
+    for (BlockID b = 0; b < partition.k; ++b) {
+      steps.back().min[b] = partition.min_block_weight(b);
+    }
+  }
+
   for (std::size_t i = intermediate_ks.size(); i > 0; --i) {
-    steps[i - 1].max = aggregate_weights(intermediate_ks[i - 1], steps[i].max);
+    const BlockID k = intermediate_ks[i - 1];
+    steps[i - 1].max = aggregate_weights(k, steps[i].max);
+    if (!steps[i].min.empty()) {
+      steps[i - 1].min = aggregate_weights(k, steps[i].min);
+    }
   }
   return steps;
 }
@@ -72,6 +83,9 @@ PartitionedGraph VcycleDeepMultilevelPartitioner::partition() {
   for (std::size_t i = 0; i < steps.size(); ++i) {
     ctx.partition.set_epsilon(-1.0);
     ctx.partition.setup(_input_graph, std::move(steps[i].max));
+    if (!steps[i].min.empty()) {
+      ctx.partition.setup_min_block_weights(std::move(steps[i].min));
+    }
 
     DBG << "Block weights: ";
     for (BlockID b = 0; b < ctx.partition.k; ++b) {

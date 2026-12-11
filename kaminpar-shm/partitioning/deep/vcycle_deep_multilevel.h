@@ -17,6 +17,7 @@ namespace kaminpar::shm {
 
 struct VcycleBlockWeights {
   std::vector<BlockWeight> max;
+  std::vector<BlockWeight> min;
 };
 
 std::vector<VcycleBlockWeights> compute_vcycle_block_weights(

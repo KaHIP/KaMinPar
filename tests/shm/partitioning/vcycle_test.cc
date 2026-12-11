@@ -19,6 +19,22 @@ TEST(VcycleTest, AggregatesCapacitiesAlongTheSamePartialTreeAsExtension) {
   EXPECT_EQ(steps[2].max, (std::vector<BlockWeight>{1, 2, 3, 4, 5, 6, 7, 8}));
 }
 
+TEST(VcycleTest, AggregatesMinimumWeightsAtEveryScheduledStep) {
+  const Graph graph = make_path_graph(32);
+  PartitionContext partition;
+  partition.setup(graph, 4, 0.1);
+  const std::array<BlockID, 2> schedule{2, 3};
+  for (const auto &step : compute_vcycle_block_weights(partition, schedule)) {
+    EXPECT_TRUE(step.min.empty());
+  }
+
+  partition.setup_min_block_weights({2, 3, 5, 7});
+  const auto steps = compute_vcycle_block_weights(partition, schedule);
+  EXPECT_EQ(steps[0].min, (std::vector<BlockWeight>{5, 12}));
+  EXPECT_EQ(steps[1].min, (std::vector<BlockWeight>{2, 3, 12}));
+  EXPECT_EQ(steps[2].min, (std::vector<BlockWeight>{2, 3, 5, 7}));
+}
+
 #ifdef KAMINPAR_64BIT_WEIGHTS
 TEST(VcycleTest, AggregatedLimitsCanExceedIntMax) {
   const Graph graph = make_path_graph(32);
