@@ -80,8 +80,8 @@ public:
       cache.emplace(GainCacheParameters{}, _graph->n(), p_graph.k());
       cache->initialize(*_graph, p_graph);
     }
-    JetBalancer<Graph, TrackedGainCache<Cache, decltype(track_move)>, jet::GainDensityBuckets>
-        weak_strong;
+    using TrackedCache = TrackedGainCache<Cache, decltype(track_move)>;
+    JetBalancer<Graph, TrackedCache, jet::GainDensityBuckets, jet::VertexBuffer> weak_strong;
 
     Gain cut_before = compute_edge_cut(p_graph);
     NodeID active_nodes = initialize_active_nodes(p_graph);
