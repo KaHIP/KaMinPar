@@ -66,8 +66,8 @@ CLI::Option_group *create_partitioning_options(CLI::App *app, Context &ctx) {
       ->description(
           R"(Chooses the initial partitioning mode:
   - sequential:     Do not diversify initial partitioning by replicating coarse graphs.
-  - async-parallel: Each branch of the replication tree proceeds asynchronously.
-  - sync-parallel:  All branches proceed synchronously, i.e., perform coarsening, initial partitioning and refinement in a lock-step.)"
+  - async-parallel: Replicate coarse graphs and partition the branches independently.
+  - communities:    Initialize from the previous partition in a V-cycle.)"
       )
       ->capture_default_str();
   partitioning
