@@ -25,7 +25,7 @@ aggregate_weights(const BlockID k, const std::span<const BlockWeight> next_weigh
   for (BlockID b = 0; b < k; ++b) {
     const BlockID count = partitioning::compute_final_k(b, k, next_weights.size());
     const auto children = next_weights.subspan(first, count);
-    weights[b] = std::accumulate(children.begin(), children.end(), 0);
+    weights[b] = std::accumulate(children.begin(), children.end(), BlockWeight{0});
     first += count;
   }
   KASSERT(first == next_weights.size());

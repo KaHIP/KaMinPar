@@ -19,6 +19,16 @@ TEST(VcycleTest, AggregatesCapacitiesAlongTheSamePartialTreeAsExtension) {
   EXPECT_EQ(steps[2].max, (std::vector<BlockWeight>{1, 2, 3, 4, 5, 6, 7, 8}));
 }
 
+#ifdef KAMINPAR_64BIT_WEIGHTS
+TEST(VcycleTest, AggregatedLimitsCanExceedIntMax) {
+  const Graph graph = make_path_graph(32);
+  PartitionContext partition;
+  partition.setup(graph, {2'000'000'000, 2'000'000'000, 1, 1});
+  const auto steps = compute_vcycle_block_weights(partition, std::array<BlockID, 1>{2});
+  EXPECT_EQ(steps.front().max, (std::vector<BlockWeight>{4'000'000'000, 2}));
+}
+#endif
+
 TEST(VcycleTest, RejectsInvalidBlockCountsBeforeBuildingTheCycle) {
   const Graph graph = make_path_graph(32);
   PartitionContext partition;
