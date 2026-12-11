@@ -66,6 +66,7 @@ private:
     };
     tbb::enumerable_thread_specific<LocalState> local_states;
 
+    const auto state = _state.view();
     tbb::parallel_for(
         tbb::blocked_range<NodeID>(0, _graph.n()), [&](const tbb::blocked_range<NodeID> &range) {
           auto &local = local_states.local();
@@ -76,7 +77,7 @@ private:
             }
 
             const NodeID from = _state.cluster(u);
-            if (cluster != kInvalidCluster &&
+            if (cluster != kInvalidCluster && state.accepts_community(from, cluster) &&
                 _state.move_cluster_weight(from, cluster, _state.cluster_weight(from))) {
               _state.move_node(u, cluster);
               cluster = kInvalidCluster;
