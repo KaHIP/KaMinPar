@@ -15,7 +15,6 @@
 #include "kaminpar-shm/partitioning/deep/sync_initial_partitioning.h"
 #include "kaminpar-shm/partitioning/helper.h"
 #include "kaminpar-shm/partitioning/partition_utils.h"
-#include "kaminpar-shm/refinement/catalog.h"
 
 #include "kaminpar-common/console_io.h"
 #include "kaminpar-common/heap_profiler.h"
@@ -55,12 +54,6 @@ DeepMultilevelPartitioner::DeepMultilevelPartitioner(
 void DeepMultilevelPartitioner::use_communities(
     const std::span<const NodeID> communities, const PartitionContext &community_p_ctx
 ) {
-  if (_input_ctx.partitioning.restrict_vcycle_refinement && !communities.empty() &&
-      community_p_ctx.k < _input_ctx.partition.k) {
-    for (const auto id : _input_ctx.refinement.algorithms) {
-      component::lookup(refiner_components(), id).require_restricted_communities();
-    }
-  }
   _coarsener->use_communities(communities);
   _community_p_ctx = community_p_ctx;
 }
