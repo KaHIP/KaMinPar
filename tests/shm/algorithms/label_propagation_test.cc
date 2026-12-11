@@ -22,8 +22,8 @@
 #include "kaminpar-shm/algorithms/label_propagation/rating_map.h"
 #include "kaminpar-shm/algorithms/label_propagation/rating_map_pool.h"
 #include "kaminpar-shm/algorithms/label_propagation/uniform_tie_set.h"
-#include "kaminpar-shm/datastructures/graph.h"
-#include "kaminpar-shm/graphutils/compressed_graph_builder.h"
+#include "kaminpar-shm/graph/graph.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h"
 
 #include "kaminpar-common/datastructures/fixed_size_sparse_map.h"
 

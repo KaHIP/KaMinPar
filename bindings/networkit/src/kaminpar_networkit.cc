@@ -9,8 +9,8 @@
 
 #include <kaminpar-common/datastructures/static_array.h>
 #include <kaminpar-common/parallel/algorithm.h>
-#include <kaminpar-shm/datastructures/csr_graph.h>
-#include <kaminpar-shm/datastructures/graph.h>
+#include <kaminpar-shm/graph/csr_graph.h>
+#include <kaminpar-shm/graph/graph.h>
 #include <tbb/task_arena.h>
 
 namespace kaminpar {

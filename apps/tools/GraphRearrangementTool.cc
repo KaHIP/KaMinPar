@@ -13,7 +13,7 @@
 
 #include "kaminpar-io/kaminpar_io.h"
 
-#include "kaminpar-shm/graphutils/permutator.h"
+#include "kaminpar-shm/graph/permutator.h"
 
 #include "kaminpar-common/logger.h"
 

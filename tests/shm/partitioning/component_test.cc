@@ -8,7 +8,7 @@
 
 #include "kaminpar-shm/context.h"
 #include "kaminpar-shm/factories.h"
-#include "kaminpar-shm/graphutils/compressed_graph_builder.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_pool_bipartitioner.h"
 #include "kaminpar-shm/initial_partitioning/initial_bipartitioner_worker_pool.h"

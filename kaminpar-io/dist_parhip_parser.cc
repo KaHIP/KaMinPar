@@ -17,9 +17,9 @@
 #include "kaminpar-mpi/datatype.h"
 #include "kaminpar-mpi/utils.h"
 
-#include "kaminpar-dist/datastructures/ghost_node_mapper.h"
+#include "kaminpar-dist/graph/ghost_node_mapper.h"
 #include "kaminpar-dist/dkaminpar.h"
-#include "kaminpar-dist/graphutils/synchronization.h"
+#include "kaminpar-dist/graph/synchronization.h"
 
 #include "kaminpar-common/datastructures/static_array.h"
 #include "kaminpar-common/graph_compression/compressed_neighborhoods_builder.h"

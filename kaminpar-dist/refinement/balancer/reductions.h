@@ -11,7 +11,7 @@
 
 #include "kaminpar-mpi/binary_reduction_tree.h"
 
-#include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
+#include "kaminpar-dist/graph/distributed_partitioned_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
 #include "kaminpar-dist/refinement/balancer/weight_buckets.h"
 

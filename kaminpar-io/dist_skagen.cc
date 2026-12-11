@@ -15,7 +15,7 @@
 #include "kaminpar-mpi/datatype.h"
 #include "kaminpar-mpi/utils.h"
 
-#include "kaminpar-dist/datastructures/ghost_node_mapper.h"
+#include "kaminpar-dist/graph/ghost_node_mapper.h"
 #include "kaminpar-dist/dkaminpar.h"
 #include "kaminpar-dist/logger.h"
 

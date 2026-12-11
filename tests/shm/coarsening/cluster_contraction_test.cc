@@ -3,8 +3,8 @@
 #include "tests/shm/matchers.h"
 
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
-#include "kaminpar-shm/graphutils/permutator.h"
-#include "kaminpar-shm/graphutils/subgraph_extractor.h"
+#include "kaminpar-shm/graph/permutator.h"
+#include "kaminpar-shm/graph/subgraph_extractor.h"
 
 #include "kaminpar-common/datastructures/static_array.h"
 

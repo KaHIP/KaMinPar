@@ -11,7 +11,7 @@
 #include <cmath>
 #include <memory>
 
-#include "kaminpar-shm/datastructures/partitioned_graph.h"
+#include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/refinement/refiner.h"
 

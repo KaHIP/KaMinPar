@@ -3,7 +3,7 @@
 #include <span>
 #include <utility>
 
-#include "kaminpar-shm/datastructures/csr_graph.h"
+#include "kaminpar-shm/graph/csr_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/refinement/flow/util/node_status.h"
 

@@ -9,9 +9,9 @@
 
 #include <variant>
 
-#include "kaminpar-dist/datastructures/distributed_compressed_graph.h"
-#include "kaminpar-dist/datastructures/distributed_csr_graph.h"
-#include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
+#include "kaminpar-dist/graph/distributed_compressed_graph.h"
+#include "kaminpar-dist/graph/distributed_csr_graph.h"
+#include "kaminpar-dist/graph/distributed_partitioned_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
 #include "kaminpar-dist/refinement/gains/on_the_fly_gain_cache.h"
 #include "kaminpar-dist/refinement/refiner.h"

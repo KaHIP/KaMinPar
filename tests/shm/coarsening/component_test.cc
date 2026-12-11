@@ -9,7 +9,7 @@
 #include "kaminpar-shm/coarsening/components.h"
 #include "kaminpar-shm/context.h"
 #include "kaminpar-shm/factories.h"
-#include "kaminpar-shm/graphutils/compressed_graph_builder.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h"
 
 namespace kaminpar::shm::testing {
 

@@ -7,7 +7,7 @@
  ******************************************************************************/
 #include "kaminpar-dist/refinement/multi_refiner.h"
 
-#include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
+#include "kaminpar-dist/graph/distributed_partitioned_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
 #include "kaminpar-dist/refinement/refiner.h"
 #include "kaminpar-dist/timer.h"

@@ -19,7 +19,7 @@
 #include "kaminpar-io/util/binary_util.h"
 #include "kaminpar-io/util/io_validation.h"
 
-#include "kaminpar-shm/datastructures/compressed_graph.h"
+#include "kaminpar-shm/graph/compressed_graph.h"
 
 #include "kaminpar-common/datastructures/static_array.h"
 #include "kaminpar-common/logger.h"

@@ -80,31 +80,33 @@ if (TARGET KaMinParIO)
     kaminpar_add_io_test(test_shm_compressed_binary_io io/shm_compressed_binary_io_test.cc)
 endif ()
 
-# KaMinPar -> End-to-end
+# KaMinPar
+kaminpar_add_shm_test(test_shm_metrics shm/metrics_test.cc)
 kaminpar_add_shm_test(test_shm_endtoend endtoend/shm_endtoend_test.cc)
 
-# KaMinPar -> Utils
+# KaMinPar -> Algorithms
 kaminpar_add_shm_test(
     test_shm_label_propagation_components
     shm/algorithms/label_propagation_test.cc
     shm/algorithms/two_hop_clustering_test.cc
 )
-kaminpar_add_shm_test(test_shm_metrics shm/metrics_test.cc)
-kaminpar_add_shm_test(test_shm_subgraph_extraction shm/graphutils/subgraph_extraction_test.cc)
-kaminpar_add_shm_test(test_shm_partition_utils shm/graphutils/partition_utils_test.cc)
+
+# KaMinPar -> Partitioning
+kaminpar_add_shm_test(test_shm_partition_utils shm/partitioning/partition_utils_test.cc)
 kaminpar_add_shm_test(test_shm_partitioning_components shm/partitioning/component_test.cc)
-kaminpar_add_shm_test(test_shm_isolated_nodes_min_block_weights shm/graphutils/isolated_nodes_min_block_weights_test.cc)
-kaminpar_add_shm_test(test_compressed_graph_builder shm/graphutils/compressed_graph_builder_test.cc)
 
 # KaMinPar -> Coarsening
 kaminpar_add_shm_test(test_shm_cluster_contraction shm/coarsening/cluster_contraction_test.cc)
 kaminpar_add_shm_test(test_shm_coarsening_components shm/coarsening/component_test.cc)
 kaminpar_add_shm_test(test_shm_hem_clusterer shm/coarsening/hem_clusterer_test.cc)
 
-# KaMinPar -> Data structures
-kaminpar_add_shm_test(test_shm_graph shm/datastructures/graph_test.cc)
-kaminpar_add_shm_test(test_shm_delta_partitioned_graph shm/datastructures/delta_partitioned_graph_test.cc)
-kaminpar_add_shm_test(test_shm_compressed_graph shm/datastructures/compressed_graph_test.cc)
+# KaMinPar -> Graph
+kaminpar_add_shm_test(test_shm_graph shm/graph/graph_test.cc)
+kaminpar_add_shm_test(test_shm_delta_partitioned_graph shm/graph/delta_partitioned_graph_test.cc)
+kaminpar_add_shm_test(test_shm_compressed_graph shm/graph/compressed_graph_test.cc)
+kaminpar_add_shm_test(test_compressed_graph_builder shm/graph/compressed_graph_builder_test.cc)
+kaminpar_add_shm_test(test_shm_subgraph_extraction shm/graph/subgraph_extraction_test.cc)
+kaminpar_add_shm_test(test_shm_isolated_nodes_min_block_weights shm/graph/isolated_nodes_min_block_weights_test.cc)
 
 # KaMinPar -> Refinement
 kaminpar_add_shm_test(test_shm_gain_caches shm/refinement/gain_cache_test.cc)
@@ -177,11 +179,6 @@ if (KAMINPAR_BUILD_DISTRIBUTED)
         FILES dist/coarsening/internal_cluster_contraction_test.cc
         CORES 1)
 
-    # dKaMinPar -> Datastructures
-    kaminpar_add_dist_test(test_dist_compressed_graph
-        FILES dist/datastructures/distributed_compressed_graph_test.cc
-        CORES 1)
-
     # dKaMinPar -> IO
     if (TARGET dKaMinParIO)
         kaminpar_add_dist_test(test_dist_io_metis_parser
@@ -195,24 +192,32 @@ if (KAMINPAR_BUILD_DISTRIBUTED)
         target_link_libraries(test_dist_io_parhip_parser PRIVATE KaMinPar::dKaMinParIO)
     endif ()
 
-    # dKaMinPar -> Graph Utils
-    kaminpar_add_dist_test(test_dist_graphutils_block_extractor
-        FILES dist/graphutils/block_extractor_test.cc
+    # dKaMinPar -> Graph
+    kaminpar_add_dist_test(test_dist_compressed_graph
+        FILES dist/graph/distributed_compressed_graph_test.cc
+        CORES 1)
+
+    kaminpar_add_dist_test(test_dist_graph_block_extractor
+        FILES dist/graph/block_extractor_test.cc
         CORES 1 4)
 
-    kaminpar_add_dist_test(test_dist_graphutils_rearrangement
-        FILES dist/graphutils/rearrangement_test.cc
+    kaminpar_add_dist_test(test_dist_graph_rearrangement
+        FILES dist/graph/rearrangement_test.cc
         CORES 1 4)
 
-    kaminpar_add_dist_test(test_dist_graphutils_bfs_extractor
-        FILES dist/graphutils/bfs_extractor_test.cc
+    kaminpar_add_dist_test(test_dist_graph_bfs_extractor
+        FILES dist/graph/bfs_extractor_test.cc
         CORES 1 4)
 
-    kaminpar_add_dist_test(test_dist_graphutils_allgather
-        FILES dist/graphutils/allgather_test.cc
+    kaminpar_add_dist_test(test_dist_graph_allgather
+        FILES dist/graph/allgather_test.cc
         CORES 1 4)
 
     # dKaMinPar -> Algorithms
+    kaminpar_add_dist_test(test_dist_cluster_weight_concurrency
+        FILES dist/algorithms/cluster_weight_concurrency_test.cc
+        CORES 1 4)
+
     kaminpar_add_dist_test(test_dist_greedy_node_coloring
         FILES dist/algorithms/greedy_node_coloring_test.cc
         CORES 1 4)
@@ -257,12 +262,9 @@ if (KAMINPAR_BUILD_DISTRIBUTED)
     kaminpar_add_dist_test(test_dist_growt_slot
         FILES dist/datastructures/growt_slot_test.cc
         CORES 1 4)
-    kaminpar_add_dist_test(test_dist_cluster_weight_concurrency
-        FILES dist/datastructures/cluster_weight_concurrency_test.cc
-        CORES 1 4)
     if (KAMINPAR_BUILD_EXPERIMENTAL_FEATURES)
         kaminpar_add_dist_test(test_dist_gain_cache_concurrency
-            FILES dist/datastructures/gain_cache_concurrency_test.cc
+            FILES dist/refinement/gain_cache_concurrency_test.cc
             CORES 1)
     endif ()
 endif ()

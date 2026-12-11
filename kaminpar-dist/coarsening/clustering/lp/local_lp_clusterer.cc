@@ -9,8 +9,8 @@
 #include "kaminpar-dist/coarsening/clustering/lp/local_lp_clusterer.h"
 
 #include "kaminpar-dist/catalog.h"
-#include "kaminpar-dist/distributed_label_propagation.h"
-#include "kaminpar-dist/graphutils/synchronization.h"
+#include "kaminpar-dist/algorithms/distributed_label_propagation.h"
+#include "kaminpar-dist/graph/synchronization.h"
 
 namespace kaminpar::dist {
 namespace {

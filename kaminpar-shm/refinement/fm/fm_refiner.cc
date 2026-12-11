@@ -14,7 +14,7 @@
 #include <tbb/task_arena.h>
 
 #include "kaminpar-shm/context.h"
-#include "kaminpar-shm/datastructures/partitioned_graph.h"
+#include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/catalog.h"
 #include "kaminpar-shm/refinement/fm/batch_stats.h"

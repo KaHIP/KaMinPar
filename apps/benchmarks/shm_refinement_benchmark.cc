@@ -20,7 +20,7 @@
 #include "kaminpar-io/kaminpar_io.h"
 
 #include "kaminpar-shm/context.h"
-#include "kaminpar-shm/datastructures/partitioned_graph.h"
+#include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/metrics.h"

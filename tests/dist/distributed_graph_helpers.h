@@ -10,13 +10,13 @@
 
 #include "kaminpar-mpi/wrapper.h"
 
-#include "kaminpar-dist/datastructures/distributed_csr_graph.h"
-#include "kaminpar-dist/datastructures/distributed_graph.h"
-#include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
+#include "kaminpar-dist/graph/distributed_csr_graph.h"
+#include "kaminpar-dist/graph/distributed_graph.h"
+#include "kaminpar-dist/graph/distributed_partitioned_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
-#include "kaminpar-dist/graphutils/communication.h"
+#include "kaminpar-dist/graph/communication.h"
 
-#include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/graph/graph.h"
 
 namespace kaminpar::dist::testing {
 

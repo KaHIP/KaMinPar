@@ -12,7 +12,7 @@
 #include <queue>
 #include <set>
 
-#include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/metrics.h"
 
 #include "kaminpar-common/logger.h"

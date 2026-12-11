@@ -10,7 +10,7 @@
 #include <memory>
 
 #include "kaminpar-dist/catalog.h"
-#include "kaminpar-dist/datastructures/distributed_graph.h"
+#include "kaminpar-dist/graph/distributed_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
 #include "kaminpar-dist/refinement/balancer/node_balancer.h"
 #include "kaminpar-dist/refinement/multi_refiner.h"

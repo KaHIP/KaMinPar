@@ -12,11 +12,11 @@
 #include <optional>
 
 #include "kaminpar-shm/context.h"
-#include "kaminpar-shm/datastructures/graph.h"
-#include "kaminpar-shm/datastructures/partitioned_graph.h"
+#include "kaminpar-shm/graph/graph.h"
+#include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/factories.h"
-#include "kaminpar-shm/graphutils/compressed_graph_builder.h" // IWYU pragma: export
-#include "kaminpar-shm/graphutils/permutator.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h" // IWYU pragma: export
+#include "kaminpar-shm/graph/permutator.h"
 #include "kaminpar-shm/metrics.h"
 
 #include "kaminpar-common/console_io.h"

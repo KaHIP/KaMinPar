@@ -6,9 +6,9 @@
  ******************************************************************************/
 #pragma once
 
-#include <kaminpar-dist/datastructures/distributed_graph.h>
-#include <kaminpar-dist/datastructures/ghost_node_mapper.h>
-#include <kaminpar-dist/graphutils/synchronization.h>
+#include <kaminpar-dist/graph/distributed_graph.h>
+#include <kaminpar-dist/graph/ghost_node_mapper.h>
+#include <kaminpar-dist/graph/synchronization.h>
 #include <kaminpar-dist/metrics.h>
 #include <mpi.h>
 #include <tbb/parallel_invoke.h>
