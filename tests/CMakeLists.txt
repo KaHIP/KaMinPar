@@ -92,6 +92,7 @@ kaminpar_add_shm_test(
 kaminpar_add_shm_test(test_shm_metrics shm/metrics_test.cc)
 kaminpar_add_shm_test(test_shm_subgraph_extraction shm/graphutils/subgraph_extraction_test.cc)
 kaminpar_add_shm_test(test_shm_partition_utils shm/graphutils/partition_utils_test.cc)
+kaminpar_add_shm_test(test_shm_vcycle shm/partitioning/vcycle_test.cc)
 kaminpar_add_shm_test(test_shm_partitioning_components shm/partitioning/component_test.cc)
 kaminpar_add_shm_test(test_shm_isolated_nodes_min_block_weights shm/graphutils/isolated_nodes_min_block_weights_test.cc)
 kaminpar_add_shm_test(test_compressed_graph_builder shm/graphutils/compressed_graph_builder_test.cc)

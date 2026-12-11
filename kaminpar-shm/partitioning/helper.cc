@@ -504,28 +504,22 @@ void complete_partial_extend_partition(
     return subgraph_partitions;
   };
 
-  const int level = math::floor_log2(current_k);
-  const BlockID expanded_blocks = current_k - (1 << level);
   const BlockID prev_current_k = math::floor2(current_k);
-  const BlockID desired_k = std::min(math::ceil2(current_k), input_ctx.partition.k);
+  const BlockID desired_k =
+      prev_current_k + std::min(prev_current_k, input_ctx.partition.k - prev_current_k);
 
   TIMED_SCOPE("Bipartitioning") {
     SCOPED_HEAP_PROFILER("Bipartitioning");
 
-    tbb::parallel_for<BlockID>(0, current_k, [&](const BlockID b) {
-      // This block is already on the next level of the recursive bipartitioning tree
-      if (b < 2 * expanded_blocks) {
+    tbb::parallel_for<BlockID>(0, prev_current_k, [&](const BlockID parent) {
+      // Only unsplit parents with two children on the desired level need a bipartition.
+      if (compute_final_k(parent, prev_current_k, current_k) == 2 ||
+          compute_final_k(parent, prev_current_k, desired_k) == 1) {
         return;
       }
 
-      const BlockID prev_b = b - expanded_blocks;
-
-      const BlockID final_kb = compute_final_k(prev_b, prev_current_k, input_ctx.partition.k);
-      const BlockID subgraph_k = (desired_k == input_ctx.partition.k) ? final_kb : 2;
-      if (subgraph_k <= 1) {
-        return;
-      }
-
+      const BlockID b = compute_first_sub_block(parent, prev_current_k, current_k);
+      const BlockID final_kb = compute_final_k(parent, prev_current_k, input_ctx.partition.k);
       auto &subgraph_memory = extraction_mem_pool_ets.local();
 
       const NodeID num_block_nodes = block_nodes_offset[b + 1] - block_nodes_offset[b];
@@ -559,15 +553,15 @@ void complete_partial_extend_partition(
           graph::extract_subgraph(p_graph, b, local_block_nodes, mapping, subgraph_memory);
 
       DBG << "Initial extend_partition_recursive() for abs block " << b << " with final k "
-          << final_kb << ", subgraph k " << subgraph_k << ", weight " << p_graph.block_weight(b)
-          << " of " << subgraph.total_node_weight();
+          << final_kb << ", weight " << p_graph.block_weight(b) << " of "
+          << subgraph.total_node_weight();
 
       extend_partition_recursive(
           subgraph,
           subgraph_partitions[b],
           0,
-          prev_b,
-          subgraph_k,
+          parent,
+          2,
           prev_current_k,
           input_ctx,
           {.nodes_start_pos = 0, .edges_start_pos = 0},
@@ -581,17 +575,9 @@ void complete_partial_extend_partition(
 
   TIMED_SCOPE("Copy subgraph partitions") {
     SCOPED_HEAP_PROFILER("Copy subgraph partitions");
-    std::vector<BlockID> k0(p_graph.k() + 1, desired_k / p_graph.k());
-    k0.front() = 0;
-
+    std::vector<BlockID> k0(current_k + 1);
     for (const BlockID b : p_graph.blocks()) {
-      if (b < 2 * expanded_blocks) {
-        k0[b + 1] = 1;
-      } else {
-        k0[b + 1] = std::min<BlockID>(
-            2, compute_final_k(b - expanded_blocks, prev_current_k, input_ctx.partition.k)
-        );
-      }
+      k0[b + 1] = compute_final_k(b, current_k, desired_k);
     }
 
     DBG << "Block offsets: " << k0;
