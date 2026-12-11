@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-#include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/random.h"

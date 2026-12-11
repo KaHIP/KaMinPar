@@ -11,7 +11,7 @@
 
 #include "kaminpar-dist/algorithms/greedy_node_coloring.h"
 #include "kaminpar-dist/catalog.h"
-#include "kaminpar-dist/graphutils/communication.h"
+#include "kaminpar-dist/graph/communication.h"
 
 #include "kaminpar-common/parallel/loops.h"
 #include "kaminpar-common/timer.h"

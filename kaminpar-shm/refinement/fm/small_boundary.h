@@ -9,8 +9,8 @@
 #include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_for.h>
 
-#include "kaminpar-shm/datastructures/graph.h"
-#include "kaminpar-shm/datastructures/partitioned_graph.h"
+#include "kaminpar-shm/graph/graph.h"
+#include "kaminpar-shm/graph/partitioned_graph.h"
 
 #include "kaminpar-common/datastructures/flat_hash_map.h"
 

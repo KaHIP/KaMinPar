@@ -6,7 +6,7 @@
 #include <tbb/concurrent_vector.h>
 #include <tbb/enumerable_thread_specific.h>
 
-#include "kaminpar-shm/datastructures/csr_graph.h"
+#include "kaminpar-shm/graph/csr_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/refinement/flow/max_flow/max_preflow_algorithm.h"
 #include "kaminpar-shm/refinement/flow/util/breadth_first_search.h"

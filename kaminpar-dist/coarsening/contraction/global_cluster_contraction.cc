@@ -22,7 +22,7 @@
 
 #include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/coarsening/contraction.h"
-#include "kaminpar-dist/graphutils/communication.h"
+#include "kaminpar-dist/graph/communication.h"
 #include "kaminpar-dist/logger.h"
 
 #include "kaminpar-common/datastructures/binary_heap.h"

@@ -12,7 +12,7 @@
 #include <iomanip>
 
 #include "kaminpar-shm/coarsening/components.h"
-#include "kaminpar-shm/datastructures/compressed_graph.h"
+#include "kaminpar-shm/graph/compressed_graph.h"
 #include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/partitioning/catalog.h"

@@ -11,7 +11,7 @@
 #include <tbb/parallel_for.h>
 #include <tbb/parallel_invoke.h>
 
-#include "kaminpar-shm/datastructures/delta_partitioned_graph.h"
+#include "kaminpar-shm/graph/delta_partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/datastructures/dynamic_map.h"

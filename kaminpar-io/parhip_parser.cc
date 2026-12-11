@@ -22,11 +22,11 @@
 #include "kaminpar-io/util/binary_util.h"
 #include "kaminpar-io/util/io_validation.h"
 
-#include "kaminpar-shm/datastructures/compressed_graph.h"
-#include "kaminpar-shm/datastructures/csr_graph.h"
-#include "kaminpar-shm/datastructures/graph.h"
-#include "kaminpar-shm/graphutils/compressed_graph_builder.h"
-#include "kaminpar-shm/graphutils/permutator.h"
+#include "kaminpar-shm/graph/compressed_graph.h"
+#include "kaminpar-shm/graph/csr_graph.h"
+#include "kaminpar-shm/graph/graph.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h"
+#include "kaminpar-shm/graph/permutator.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/datastructures/static_array.h"

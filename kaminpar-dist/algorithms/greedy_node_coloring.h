@@ -10,7 +10,7 @@
 #include "kaminpar-mpi/wrapper.h"
 
 #include "kaminpar-dist/dkaminpar.h"
-#include "kaminpar-dist/graphutils/communication.h"
+#include "kaminpar-dist/graph/communication.h"
 
 #include "kaminpar-common/assert.h"
 #include "kaminpar-common/datastructures/marker.h"

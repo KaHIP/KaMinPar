@@ -10,7 +10,7 @@
 #include "tests/shm/graph_factories.h"
 #include "tests/shm/graph_helpers.h"
 
-#include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/refinement/gains/compact_hashing_gain_cache.h"
 #include "kaminpar-shm/refinement/gains/dense_gain_cache.h"

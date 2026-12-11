@@ -25,8 +25,8 @@
 
 #include "kaminpar-dist/coarsening/clustering/lp/global_lp_clusterer.h"
 #include "kaminpar-dist/coarsening/clustering/lp/local_lp_clusterer.h"
-#include "kaminpar-dist/datastructures/distributed_graph.h"
-#include "kaminpar-dist/distributed_label_propagation.h"
+#include "kaminpar-dist/graph/distributed_graph.h"
+#include "kaminpar-dist/algorithms/distributed_label_propagation.h"
 #include "kaminpar-dist/metrics.h"
 #include "kaminpar-dist/refinement/lp/clp_refiner.h"
 

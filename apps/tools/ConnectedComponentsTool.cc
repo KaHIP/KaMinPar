@@ -18,7 +18,7 @@
 
 #include "kaminpar-io/kaminpar_io.h"
 
-#include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"

@@ -11,7 +11,7 @@
 #include "tests/shm/graph_helpers.h"
 
 #include "kaminpar-shm/factories.h"
-#include "kaminpar-shm/graphutils/compressed_graph_builder.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/partitioning/deep/deep_multilevel.h"
 #include "kaminpar-shm/refinement/balancer/multi_queue_overload_balancer.h"

@@ -26,7 +26,7 @@
 #include "kaminpar-io/dist_parhip_parser.h"
 #include "kaminpar-io/dist_skagen.h"
 
-#include "kaminpar-dist/datastructures/distributed_graph.h"
+#include "kaminpar-dist/graph/distributed_graph.h"
 
 #include "kaminpar-common/heap_profiler.h"
 #include "kaminpar-common/strutils.h"

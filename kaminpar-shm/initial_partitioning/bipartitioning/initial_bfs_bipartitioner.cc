@@ -7,7 +7,7 @@
  ******************************************************************************/
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_bfs_bipartitioner.h"
 
-#include "kaminpar-shm/datastructures/csr_graph.h"
+#include "kaminpar-shm/graph/csr_graph.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/initial_partitioning/util/seed_node_utils.h"
 #include "kaminpar-shm/kaminpar.h"

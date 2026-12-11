@@ -11,7 +11,7 @@
 #include <tbb/parallel_for.h>
 
 #include "kaminpar-shm/coarsening/components.h"
-#include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/graph/graph.h"
 
 #include "kaminpar-common/assert.h"
 #include "kaminpar-common/datastructures/static_array.h"

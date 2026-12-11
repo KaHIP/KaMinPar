@@ -26,7 +26,7 @@
 #include <tbb/parallel_for.h>
 #include <tbb/parallel_invoke.h>
 
-#include "kaminpar-shm/datastructures/partitioned_graph.h"
+#include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/refinement/gains/delta_gain_caches.h"
 
 #include "kaminpar-common/assert.h"

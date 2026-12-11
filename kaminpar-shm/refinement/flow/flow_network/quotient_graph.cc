@@ -1,6 +1,6 @@
 #include "kaminpar-shm/refinement/flow/flow_network/quotient_graph.h"
 
-#include "kaminpar-shm/datastructures/csr_graph.h"
+#include "kaminpar-shm/graph/csr_graph.h"
 #include "kaminpar-shm/metrics.h"
 
 #include "kaminpar-common/timer.h"

@@ -18,7 +18,7 @@
 #include "kaminpar-mpi/wrapper.h"
 
 #include "kaminpar-dist/algorithms/independent_set.h"
-#include "kaminpar-dist/datastructures/distributed_graph.h"
+#include "kaminpar-dist/graph/distributed_graph.h"
 
 #include "kaminpar-common/asserting_cast.h"
 

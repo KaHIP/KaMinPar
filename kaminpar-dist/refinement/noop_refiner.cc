@@ -9,7 +9,7 @@
 
 #include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/context_io.h"
-#include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
+#include "kaminpar-dist/graph/distributed_partitioned_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
 
 namespace kaminpar::dist {
