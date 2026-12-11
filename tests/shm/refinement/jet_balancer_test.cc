@@ -218,4 +218,28 @@ TEST(JetBalancerTest, RebalancesManyBlocksInParallel) {
   verify_cache(p_graph, cache);
 }
 
+TEST(JetBalancerTest, PreservesBlockWeightsAcrossParallelMoveRanges) {
+  constexpr NodeID per_block = 256;
+  for (const BlockID k : {16u, 64u, 65u}) {
+    const auto graph = make_empty_graph(k * per_block);
+    std::vector<BlockID> labels(graph.n());
+    for (const NodeID u : graph.csr_graph().nodes()) {
+      // Interleave donors so each parallel range contributes to the same block weights.
+      const BlockID b = u % k;
+      labels[u] = b - b % 2;
+    }
+    auto p_graph = make_p_graph(graph, k, labels);
+    auto ctx = create_default_context();
+    ctx.partition.setup(graph, k, 0.0);
+    Cache cache(ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), k);
+    cache.initialize(graph.csr_graph(), p_graph);
+    Balancer balancer;
+    EXPECT_TRUE(balancer.refine(p_graph, graph.csr_graph(), ctx.partition, cache));
+    for (const BlockID b : p_graph.blocks()) {
+      EXPECT_EQ(p_graph.block_weight(b), per_block);
+    }
+    verify_cache(p_graph, cache);
+  }
+}
+
 } // namespace

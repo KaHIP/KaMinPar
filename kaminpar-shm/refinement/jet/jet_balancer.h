@@ -14,13 +14,16 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
 #include <type_traits>
 #include <vector>
 
+#include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
+#include <tbb/parallel_reduce.h>
 
 #include "kaminpar-shm/datastructures/partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"
@@ -145,7 +148,6 @@ public:
     _destinations.resize(graph.n());
     _buckets.resize(graph.n());
     _ranks.resize(graph.n());
-    _selected.resize(graph.n());
     bool changed = false;
 
     // The paper combines two weak passes with strong passes until balance is restored.
@@ -220,11 +222,9 @@ private:
         std::min<std::size_t>(8, std::max<std::size_t>(1, graph.n() / (4096 * _overloaded.size())));
     const std::size_t width = Buckets::kCount * sections;
     _bucket_offsets.assign(_overloaded.size() * width, 0);
-    _evicted_weights.assign(_overloaded.size(), 0);
 
     graph.pfor_nodes([&](const NodeID u) {
       _buckets[u] = kInvalidBucket;
-      _selected[u] = false;
       const BlockID from = p_graph.block(u);
       const BlockID index = _overloaded_index[from];
       const NodeWeight weight = graph.node_weight(u);
@@ -289,25 +289,32 @@ private:
         prefix += weight;
       }
     });
-    graph.pfor_nodes([&](const NodeID u) {
-      if (_buckets[u] == kInvalidBucket) {
-        return;
-      }
-      const BlockID from = p_graph.block(u);
-      const BlockWeight rank = _ranks[u] + _bucket_offsets[_buckets[u]];
-      _ranks[u] = rank;
-      // Include the vertex crossing the overload threshold (exclusive prefix), as in the
-      // reference implementation. A lower bound can prevent this last indivisible eviction.
-      if (rank < _weights[from] - p_ctx.max_block_weight(from) &&
-          rank + graph.node_weight(u) <= _weights[from] - p_ctx.min_block_weight(from)) {
-        _selected[u] = true;
-        __atomic_fetch_add(
-            &_evicted_weights[_overloaded_index[from]], graph.node_weight(u), __ATOMIC_RELAXED
-        );
-      }
-    });
+
+    // Weak passes can commit each eviction immediately. Only strong passes need the
+    // per-source eviction totals before they can assign destinations.
+    const auto can_evict = [&](const NodeID u, const BlockID from, const BlockWeight rank) {
+      return rank < _weights[from] - p_ctx.max_block_weight(from) &&
+             rank + graph.node_weight(u) <= _weights[from] - p_ctx.min_block_weight(from);
+    };
 
     if (strong) {
+      _evicted_weights.assign(_overloaded.size(), 0);
+      graph.pfor_nodes([&](const NodeID u) {
+        if (_buckets[u] == kInvalidBucket) {
+          return;
+        }
+        const BlockID from = p_graph.block(u);
+        const BlockWeight rank = _ranks[u] + _bucket_offsets[_buckets[u]];
+        if (can_evict(u, from, rank)) {
+          _ranks[u] = rank;
+          __atomic_fetch_add(
+              &_evicted_weights[_overloaded_index[from]], graph.node_weight(u), __ATOMIC_RELAXED
+          );
+        } else {
+          _buckets[u] = kInvalidBucket;
+        }
+      });
+
       // Overlay contiguous destination-capacity intervals on the concatenated eviction lists.
       // Boundary-straddling weighted vertices are deferred rather than overfilling a destination.
       _eviction_offsets.resize(_overloaded.size());
@@ -322,31 +329,59 @@ private:
         const BlockID to = _targets[i];
         _capacity_offsets[i + 1] = _capacity_offsets[i] + _limits[to] - _weights[to];
       }
-      graph.pfor_nodes([&](const NodeID u) {
-        if (!_selected[u]) {
-          return;
-        }
-        const BlockWeight rank = _ranks[u] + _eviction_offsets[_overloaded_index[p_graph.block(u)]];
-        const auto end = std::upper_bound(_capacity_offsets.begin(), _capacity_offsets.end(), rank);
-        if (end == _capacity_offsets.end() || graph.node_weight(u) > *end - rank) {
-          _selected[u] = false;
-        } else {
-          _destinations[u] = _targets[end - _capacity_offsets.begin() - 1];
-        }
-      });
     }
 
-    std::size_t num_moves = 0;
-    graph.pfor_nodes([&](const NodeID u) {
-      if (_selected[u]) {
-        const BlockID from = p_graph.block(u);
-        const BlockID to = _destinations[u];
-        p_graph.set_block(u, to);
-        gain_cache.move(u, from, to);
-        __atomic_fetch_add(&num_moves, 1, __ATOMIC_RELAXED);
-      }
-    });
-    return num_moves > 0;
+    return tbb::parallel_reduce(
+        tbb::blocked_range<NodeID>(0, graph.n(), 1024),
+        false,
+        [&](const tbb::blocked_range<NodeID> &range, bool changed) {
+          // Bound per-range storage even when partitioning into many blocks.
+          constexpr std::size_t kMaxBatchedBlocks = 64;
+          std::array<BlockWeight, kMaxBatchedBlocks> delta{};
+          for (NodeID u = range.begin(); u < range.end(); ++u) {
+            if (_buckets[u] == kInvalidBucket) {
+              continue;
+            }
+            const BlockID from = p_graph.block(u);
+            BlockID to;
+            if (strong) {
+              const BlockWeight rank = _ranks[u] + _eviction_offsets[_overloaded_index[from]];
+              const auto end =
+                  std::upper_bound(_capacity_offsets.begin(), _capacity_offsets.end(), rank);
+              if (end == _capacity_offsets.end() || graph.node_weight(u) > *end - rank) {
+                continue;
+              }
+              to = _targets[end - _capacity_offsets.begin() - 1];
+            } else {
+              const BlockWeight rank = _ranks[u] + _bucket_offsets[_buckets[u]];
+              if (!can_evict(u, from, rank)) {
+                continue;
+              }
+              to = _destinations[u];
+            }
+            if (k <= delta.size()) {
+              const NodeWeight weight = graph.node_weight(u);
+              delta[from] -= weight;
+              delta[to] += weight;
+              p_graph.set_block<false>(u, to);
+            } else {
+              p_graph.set_block(u, to);
+            }
+            gain_cache.move(u, from, to);
+            changed = true;
+          }
+          // Move callbacks use vertex and cache state. Publish weight deltas before the join.
+          if (k <= delta.size()) {
+            for (const BlockID b : p_graph.blocks()) {
+              if (delta[b] != 0) {
+                p_graph.add_block_weight_delta(b, delta[b]);
+              }
+            }
+          }
+          return changed;
+        },
+        std::logical_or<>{}
+    );
   }
 
   bool finish_weighted(
@@ -408,7 +443,6 @@ private:
   Buffer<BlockID> _destinations;
   Buffer<std::size_t> _buckets;
   Buffer<BlockWeight> _ranks;
-  Buffer<std::uint8_t> _selected;
   std::vector<BlockWeight> _weights;
   std::vector<BlockWeight> _limits;
   std::vector<BlockID> _overloaded_index;
