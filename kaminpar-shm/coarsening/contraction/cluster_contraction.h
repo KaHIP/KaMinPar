@@ -39,6 +39,18 @@ struct Edge {
 };
 
 struct MemoryContext {
+  // Preprocessing releases leader_mapping as soon as it has computed the coarse node IDs.
+  void free_level_buffers() {
+    buckets.free();
+    buckets_index.free();
+    all_buffered_nodes.free();
+  }
+
+  void free() {
+    free_level_buffers();
+    leader_mapping.free();
+  }
+
   StaticArray<NodeID> buckets;
   StaticArray<NodeID> buckets_index;
   StaticArray<NodeID> leader_mapping;
