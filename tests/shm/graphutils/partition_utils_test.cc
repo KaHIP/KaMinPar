@@ -40,6 +40,24 @@ TEST(PartitionUtilsTest, ElevenBlocks) {
   EXPECT_EQ(compute_final_k(7, 8, 11), 1);
 }
 
+TEST(PartitionUtilsTest, PartiallySplitLevelsCoverEachDescendantExactlyOnce) {
+  // At three blocks the left half is already split. At six blocks, both halves
+  // have split their left child.
+  for (const auto &[target, sizes] : std::vector<std::pair<BlockID, std::vector<BlockID>>>{
+           {4, {1, 1, 2}}, {8, {1, 1, 2, 1, 1, 2}}, {11, {1, 1, 1, 2, 1, 1, 1, 1, 1, 1}}
+       }) {
+    const BlockID current = sizes.size();
+    BlockID begin = 0;
+    for (BlockID b = 0; b < current; ++b) {
+      EXPECT_EQ(compute_final_k(b, current, target), sizes[b]);
+      EXPECT_EQ(compute_first_sub_block(b, current, target), begin);
+      begin += sizes[b];
+      EXPECT_EQ(compute_first_invalid_sub_block(b, current, target), begin);
+    }
+    EXPECT_EQ(begin, target);
+  }
+}
+
 BlockID compute_final_k_naive(const BlockID block, const BlockID current_k, const BlockID input_k) {
   if (current_k == 1) {
     return input_k;

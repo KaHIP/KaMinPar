@@ -18,9 +18,42 @@
 
 namespace kaminpar::shm::partitioning {
 
+namespace {
+
+struct Descendants {
+  BlockID first;
+  BlockID count;
+};
+
+// Follow the same recursive bisections in the current and target partitions.
+// A partial level can contain leaves at two different depths.
+Descendants descendants(BlockID block, BlockID current_k, BlockID target_k) {
+  BlockID first = 0;
+  while (current_k > 1 && current_k != target_k) {
+    const BlockID left = current_k - current_k / 2;
+    const BlockID target_left = target_k - target_k / 2;
+    if (block < left) {
+      current_k = left;
+      target_k = target_left;
+    } else {
+      block -= left;
+      first += target_left;
+      current_k /= 2;
+      target_k /= 2;
+    }
+  }
+  return current_k == target_k ? Descendants{first + block, 1} : Descendants{first, target_k};
+}
+
+} // namespace
+
 BlockID compute_final_k(const BlockID block, const BlockID current_k, const BlockID input_k) {
   if (current_k == input_k) {
     return 1;
+  }
+
+  if (!math::is_power_of_2(current_k)) {
+    return descendants(block, current_k, input_k).count;
   }
 
   // The level of the current block in the binary tree == log2(current_k)
@@ -32,7 +65,7 @@ BlockID compute_final_k(const BlockID block, const BlockID current_k, const Bloc
   const BlockID base = input_k >> level;
 
   // This is the number of base + 1 labels of the level, all other have value base:
-  const BlockID num_plus_one_blocks = input_k & ((1 << level) - 1);
+  const BlockID num_plus_one_blocks = input_k & ((BlockID{1} << level) - 1);
 
   // Reverse the bits of the block label, i.e., 0b0000'1010 -> 0b0000'0101 (leading zeroes are
   // discarded). This gives the order in which nodes have their labels "flipped" from base to
@@ -51,44 +84,16 @@ BlockID compute_final_k(const BlockID block, const BlockID current_k, const Bloc
   return base + (reversed_block < num_plus_one_blocks);
 }
 
-// @todo optimize
 BlockID
 compute_first_sub_block(const BlockID block, const BlockID current_k, const BlockID input_k) {
-  if (current_k == 1) {
-    return 0;
-  }
-
-  int level = math::ceil_log2(current_k);
-  int mask = 1 << (level - 1);
-
-  BlockID width = 1;
-  BlockID current_value = input_k;
-  BlockID ans = 0;
-  while (width <= current_k) {
-    width *= 2;
-    auto [lhs, rhs] = math::split_integral(current_value);
-    if (block & mask) {
-      current_value = rhs;
-      ans += lhs;
-    } else {
-      current_value = lhs;
-    }
-    mask >>= 1;
-  }
-  return ans;
-
-  // BlockID first_sub_block = 0;
-  // for (BlockID b = 0; b < block; ++b) {
-  // first_sub_block += compute_final_k(b, current_k, input_k);
-  //}
-  // return first_sub_block;
+  return descendants(block, current_k, input_k).first;
 }
 
 BlockID compute_first_invalid_sub_block(
     const BlockID block, const BlockID current_k, const BlockID input_k
 ) {
-  return compute_first_sub_block(block, current_k, input_k) +
-         compute_final_k(block, current_k, input_k);
+  const auto [first, count] = descendants(block, current_k, input_k);
+  return first + count;
 }
 
 BlockID compute_k_for_n(const NodeID n, const Context &input_ctx) {

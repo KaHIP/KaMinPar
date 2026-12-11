@@ -15,17 +15,9 @@ namespace kaminpar::shm::partitioning {
  * Given a block $0 <= B < k'$ of an intermediate partition with $k' < k$ blocks, this function
  * computes the number of blocks into which $B$ will be split for the final partition.
  *
- * More precisely, consider a binary tree with labels linked to each node constructed as follows:
- *
- * - The root node has label $k$.
- * - A node with label $\ell > 0$ has two children with labels $\lceil \ell / 2 \rceil$ and $\lfloor
- *   \ell / 2 \rfloor$.
- * - A node with label $\ell = 1$ has one child labelled $1$.
- * - The construction stops as soon as all nodes of a level have label $1$ / the level has size $k$.
- *
- * This function computes the label of any node in this tree, given the size of the nodes level
- * (i.e., $k'$) and its position within the level (i.e., $B$). Note that all levels have distinct
- * sizes, and thus, these two parameters uniquely identify a node of the tree).
+ * Bisect both the current and final block counts recursively, giving the extra
+ * block to the left child when a count is odd. Stop at a leaf of the current
+ * partition; its remaining final blocks are the descendants of that leaf.
  *
  * @param block The block $B$ / the position of a node within its level.
  * @param current_k The number of blocks $k'$ in the intermediate partition / the size of the node's
