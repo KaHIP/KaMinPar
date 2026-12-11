@@ -111,6 +111,24 @@ TEST(RefinerPreparationTest, LpStagesUseTheCurrentPartitionAfterPreparingEitherS
   });
 }
 
+TEST(MinBlockWeightsPresetTest, ClearingMinimaTakesEffectOnTheNextPartition) {
+  KaMinPar partitioner(1, create_vcycle_context());
+  partitioner.set_output_level(OutputLevel::QUIET);
+  partitioner.set_graph(make_grid_graph(8, 8));
+  std::vector<BlockID> labels(64);
+  partitioner.set_absolute_min_block_weights(std::vector<BlockWeight>{12, 16});
+  partitioner.compute_partition(2, labels);
+  ASSERT_TRUE(partitioner.context().partition.has_min_block_weights());
+
+  partitioner.clear_min_block_weights();
+  partitioner.compute_partition(2, labels);
+  ASSERT_FALSE(partitioner.context().partition.has_min_block_weights());
+  partitioner.compute_partition(4, labels);
+  for (BlockID b = 0; b < 4; ++b) {
+    EXPECT_EQ(partitioner.context().partition.min_block_weight(b), 0);
+  }
+}
+
 TEST(MinBlockWeightsPresetTest, PresetsProducePartitionsWithinConfiguredBounds) {
   const Graph graph = make_grid_graph(16, 16);
   const CSRGraph &csr = graph.csr_graph();

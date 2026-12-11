@@ -62,6 +62,8 @@ void PartitionContext::setup(
       _max_block_weights.begin(), _max_block_weights.end(), static_cast<BlockWeight>(0)
   );
   _uniform_block_weights = false;
+  _min_block_weights.clear();
+  _uniform_min_block_weights = true;
 
   if (relax_max_block_weights) {
     const double eps = inferred_epsilon();
