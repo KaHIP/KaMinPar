@@ -352,18 +352,6 @@ BlockID infer_num_blocks(const ApplicationContext &app) {
   return app.k;
 }
 
-void apply_num_vcycles_option(ApplicationContext &app, Context &ctx) {
-  if (app.num_vcycles == 0) {
-    return;
-  }
-
-  const BlockID final_k = infer_num_blocks(app);
-  app.k = final_k;
-
-  ctx.partitioning.mode = PartitioningMode::VCYCLE;
-  ctx.partitioning.vcycles.assign(static_cast<std::size_t>(app.num_vcycles), final_k);
-}
-
 std::string find_graph_in_cache_directory(const ApplicationContext &app) {
   if (app.graph_cache_directory.empty()) {
     return app.graph_filename;
@@ -478,7 +466,11 @@ int main(int argc, char *argv[]) {
     std::exit(0);
   }
 
-  apply_num_vcycles_option(app, ctx);
+  app.k = infer_num_blocks(app);
+  if (app.num_vcycles > 0) {
+    ctx.partitioning.mode = PartitioningMode::VCYCLE;
+    ctx.partitioning.vcycles.assign(static_cast<std::size_t>(app.num_vcycles), app.k);
+  }
   app.graph_filename = find_graph_in_cache_directory(app);
 
 #ifdef KAMINPAR_ENABLE_TBB_MALLOC
