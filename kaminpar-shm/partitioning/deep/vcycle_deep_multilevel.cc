@@ -18,51 +18,39 @@ namespace {
 
 SET_DEBUG(false);
 
-std::vector<BlockWeight> compute_max_block_weights(
-    const BlockID current_k,
-    const PartitionContext &input_p_ctx,
-    const std::vector<BlockWeight> &next_block_weights
-) {
-  const int level = math::floor_log2(current_k);
-  const BlockID expanded_blocks = current_k - (1 << level);
-
-  std::vector<BlockWeight> max_block_weights(current_k);
-  if (current_k == input_p_ctx.k) {
-    for (BlockID b = 0; b < current_k; ++b) {
-      max_block_weights[b] = input_p_ctx.max_block_weight(b);
-    }
-  } else {
-    BlockID cur_begin = 0;
-    for (BlockID b = 0; b < current_k; ++b) {
-      const BlockID num_sub_blocks = [&] {
-        if (b < 2 * expanded_blocks) {
-          const BlockID next_k =
-              std::min<BlockID>(math::ceil2(current_k), next_block_weights.size());
-          return partitioning::compute_final_k(b, next_k, next_block_weights.size());
-        } else {
-          return partitioning::compute_final_k(
-              b - expanded_blocks, math::floor2(current_k), next_block_weights.size()
-          );
-        }
-      }();
-
-      const BlockID cur_end = cur_begin + num_sub_blocks;
-      max_block_weights[b] = std::accumulate(
-          next_block_weights.begin() + cur_begin, next_block_weights.begin() + cur_end, 0
-      );
-
-      DBG << "block " << b << ": aggregate weight for " << num_sub_blocks << " of "
-          << next_block_weights.size() << " blocks when partitioning for the " << current_k
-          << " v-cycle = " << max_block_weights[b];
-
-      cur_begin = cur_end;
-    }
+std::vector<BlockWeight>
+aggregate_weights(const BlockID k, const std::span<const BlockWeight> next_weights) {
+  std::vector<BlockWeight> weights(k);
+  BlockID first = 0;
+  for (BlockID b = 0; b < k; ++b) {
+    const BlockID count = partitioning::compute_final_k(b, k, next_weights.size());
+    const auto children = next_weights.subspan(first, count);
+    weights[b] = std::accumulate(children.begin(), children.end(), 0);
+    first += count;
   }
-  DBG << "~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~";
-  return max_block_weights;
+  KASSERT(first == next_weights.size());
+  return weights;
 }
 
 } // namespace
+
+std::vector<VcycleBlockWeights> compute_vcycle_block_weights(
+    const PartitionContext &partition, const std::span<const BlockID> intermediate_ks
+) {
+  if (partition.k < 2 || !std::is_sorted(intermediate_ks.begin(), intermediate_ks.end()) ||
+      (!intermediate_ks.empty() &&
+       (intermediate_ks.front() < 2 || intermediate_ks.back() > partition.k))) {
+    throw std::invalid_argument("V-cycle block counts must be nondecreasing and between 2 and k");
+  }
+
+  std::vector<VcycleBlockWeights> steps(intermediate_ks.size() + 1);
+  const auto max_weights = partition.max_block_weights();
+  steps.back().max.assign(max_weights.begin(), max_weights.end());
+  for (std::size_t i = intermediate_ks.size(); i > 0; --i) {
+    steps[i - 1].max = aggregate_weights(intermediate_ks[i - 1], steps[i].max);
+  }
+  return steps;
+}
 
 VcycleDeepMultilevelPartitioner::VcycleDeepMultilevelPartitioner(
     const Graph &input_graph, const Context &input_ctx
@@ -75,38 +63,18 @@ PartitionedGraph VcycleDeepMultilevelPartitioner::partition() {
   StaticArray<NodeID> communities;
   StaticArray<BlockID> partition(_input_graph.n());
 
-  std::vector<BlockID> steps = _input_ctx.partitioning.vcycles;
-  steps.push_back(_input_ctx.partition.k);
-
+  auto steps = compute_vcycle_block_weights(_input_ctx.partition, _input_ctx.partitioning.vcycles);
   Context ctx = _input_ctx;
   ctx.partitioning.mode = PartitioningMode::DEEP;
-
-  std::vector<std::vector<BlockWeight>> vcycle_block_weights;
-
-  for (auto it = steps.rbegin(); it != steps.rend(); ++it) {
-    const BlockID current_k = *it;
-    if (vcycle_block_weights.empty()) {
-      vcycle_block_weights.push_back(
-          compute_max_block_weights(current_k, _input_ctx.partition, {})
-      );
-    } else {
-      auto &prev_block_weights = vcycle_block_weights.back();
-      vcycle_block_weights.push_back(
-          compute_max_block_weights(current_k, _input_ctx.partition, prev_block_weights)
-      );
-    }
-  }
-
-  std::reverse(vcycle_block_weights.begin(), vcycle_block_weights.end());
 
   PartitionContext prev_p_ctx = {};
 
   for (std::size_t i = 0; i < steps.size(); ++i) {
     ctx.partition.set_epsilon(-1.0);
-    ctx.partition.setup(_input_graph, std::move(vcycle_block_weights[i]));
+    ctx.partition.setup(_input_graph, std::move(steps[i].max));
 
     DBG << "Block weights: ";
-    for (BlockID b = 0; b < steps[i]; ++b) {
+    for (BlockID b = 0; b < ctx.partition.k; ++b) {
       DBG << "w(" << b << "): max: " << ctx.partition.max_block_weight(b);
     }
 

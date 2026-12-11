@@ -4,8 +4,29 @@
 #include "tests/shm/graph_factories.h"
 
 #include "kaminpar-shm/partitioning/deep/deep_multilevel.h"
+#include "kaminpar-shm/partitioning/deep/vcycle_deep_multilevel.h"
 
 namespace kaminpar::shm::testing {
+
+TEST(VcycleTest, AggregatesCapacitiesAlongTheSamePartialTreeAsExtension) {
+  const Graph graph = make_path_graph(32);
+  PartitionContext partition;
+  partition.setup(graph, {1, 2, 3, 4, 5, 6, 7, 8});
+  const auto steps = compute_vcycle_block_weights(partition, std::array<BlockID, 2>{6, 6});
+  ASSERT_EQ(steps.size(), 3u);
+  EXPECT_EQ(steps[0].max, (std::vector<BlockWeight>{1, 2, 7, 5, 6, 15}));
+  EXPECT_EQ(steps[1].max, steps[0].max);
+  EXPECT_EQ(steps[2].max, (std::vector<BlockWeight>{1, 2, 3, 4, 5, 6, 7, 8}));
+}
+
+TEST(VcycleTest, RejectsInvalidBlockCountsBeforeBuildingTheCycle) {
+  const Graph graph = make_path_graph(32);
+  PartitionContext partition;
+  partition.setup(graph, 4, 0.03);
+  for (const auto &steps : std::vector<std::vector<BlockID>>{{0}, {1}, {5}, {3, 2}}) {
+    EXPECT_THROW(compute_vcycle_block_weights(partition, steps), std::invalid_argument);
+  }
+}
 
 TEST(VcycleTest, CompletesTheUnsplitParentsOfAPartialLevel) {
   const Graph graph = make_path_graph(32);
