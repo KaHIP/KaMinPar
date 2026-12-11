@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <memory>
 #include <type_traits>
 #include <vector>
 
@@ -42,6 +43,27 @@ inline std::size_t loss_bucket(const EdgeWeight loss) {
   }
   return 1 + std::bit_width(static_cast<std::make_unsigned_t<EdgeWeight>>(loss));
 }
+
+// Entries are valid for one repair round. Growing a buffer can discard its old contents.
+template <typename T> class VertexBuffer {
+public:
+  void resize(const std::size_t size) {
+    if (size > _capacity) {
+      _data.reset();
+      _capacity = 0;
+      _data = std::make_unique_for_overwrite<T[]>(size);
+      _capacity = size;
+    }
+  }
+
+  T &operator[](const std::size_t i) {
+    return _data[i];
+  }
+
+private:
+  std::unique_ptr<T[]> _data;
+  std::size_t _capacity = 0;
+};
 
 struct LossBuckets {
   static constexpr std::size_t kCount = std::numeric_limits<EdgeWeight>::digits + 2;
@@ -87,7 +109,11 @@ private:
 
 } // namespace jet
 
-template <typename Graph, typename GainCache, typename Buckets = jet::LossBuckets>
+template <
+    typename Graph,
+    typename GainCache,
+    typename Buckets = jet::LossBuckets,
+    template <typename...> typename Buffer = std::vector>
 class JetBalancer {
   static constexpr std::size_t kInvalidBucket = std::numeric_limits<std::size_t>::max();
 
@@ -379,10 +405,10 @@ private:
   }
 
   Statistics _statistics;
-  std::vector<BlockID> _destinations;
-  std::vector<std::size_t> _buckets;
-  std::vector<BlockWeight> _ranks;
-  std::vector<std::uint8_t> _selected;
+  Buffer<BlockID> _destinations;
+  Buffer<std::size_t> _buckets;
+  Buffer<BlockWeight> _ranks;
+  Buffer<std::uint8_t> _selected;
   std::vector<BlockWeight> _weights;
   std::vector<BlockWeight> _limits;
   std::vector<BlockID> _overloaded_index;
