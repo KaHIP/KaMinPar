@@ -12,7 +12,7 @@
 #include <tbb/parallel_for.h>
 #include <tbb/task_group.h>
 
-#include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/relative_gain.h"
 #include "kaminpar-shm/refinement/catalog.h"

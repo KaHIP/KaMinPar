@@ -19,8 +19,8 @@
 #include <tbb/task_arena.h>
 
 #include "kaminpar-shm/context.h"
-#include "kaminpar-shm/datastructures/graph.h"
-#include "kaminpar-shm/datastructures/partitioned_graph.h"
+#include "kaminpar-shm/graph/graph.h"
+#include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/multi_queue_overload_balancer.h"
 #include "kaminpar-shm/refinement/catalog.h"

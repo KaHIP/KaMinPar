@@ -20,7 +20,7 @@
 #include "tests/shm/graph_factories.h"
 #include "tests/shm/graph_helpers.h"
 
-#include "kaminpar-shm/graphutils/compressed_graph_builder.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/refinement/balancer/multi_queue_overload_balancer.h"
 #include "kaminpar-shm/refinement/gains/compact_hashing_gain_cache.h"

@@ -10,7 +10,7 @@
 #include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/logger.h"
 
-#include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/kaminpar.h"
 

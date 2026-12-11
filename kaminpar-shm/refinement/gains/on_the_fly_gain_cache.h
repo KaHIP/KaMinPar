@@ -7,8 +7,8 @@
  ******************************************************************************/
 #pragma once
 
-#include "kaminpar-shm/datastructures/delta_partitioned_graph.h"
-#include "kaminpar-shm/datastructures/partitioned_graph.h"
+#include "kaminpar-shm/graph/delta_partitioned_graph.h"
+#include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/datastructures/rating_map.h"

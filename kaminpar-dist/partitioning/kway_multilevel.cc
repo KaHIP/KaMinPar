@@ -11,10 +11,10 @@
 
 #include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/coarsening/coarsener.h"
-#include "kaminpar-dist/datastructures/distributed_graph.h"
-#include "kaminpar-dist/datastructures/distributed_partitioned_graph.h"
+#include "kaminpar-dist/graph/distributed_graph.h"
+#include "kaminpar-dist/graph/distributed_partitioned_graph.h"
 #include "kaminpar-dist/factories.h"
-#include "kaminpar-dist/graphutils/replicator.h"
+#include "kaminpar-dist/graph/replicator.h"
 #include "kaminpar-dist/logger.h"
 #include "kaminpar-dist/metrics.h"
 #include "kaminpar-dist/partitioning/utilities.h"

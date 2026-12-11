@@ -9,7 +9,7 @@
 
 #include <tbb/parallel_invoke.h>
 
-#include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/initial_partitioning/initial_bipartitioner_worker_pool.h"
 #include "kaminpar-shm/partitioning/partitioner.h"
 

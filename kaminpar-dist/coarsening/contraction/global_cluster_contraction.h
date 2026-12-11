@@ -10,7 +10,7 @@
 #include <limits>
 
 #include "kaminpar-dist/coarsening/contraction.h"
-#include "kaminpar-dist/datastructures/distributed_graph.h"
+#include "kaminpar-dist/graph/distributed_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
 
 #include "kaminpar-common/datastructures/static_array.h"

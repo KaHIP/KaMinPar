@@ -12,7 +12,7 @@
 
 #include <tbb/enumerable_thread_specific.h>
 
-#include "kaminpar-shm/datastructures/partitioned_graph.h"
+#include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/refinement/fm/fm_definitions.h"
 
 namespace kaminpar::shm::fm {

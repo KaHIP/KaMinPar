@@ -17,7 +17,7 @@
 
 #include <tbb/task_group.h>
 
-#include "kaminpar-shm/datastructures/partitioned_graph.h"
+#include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/refinement/gains/on_the_fly_gain_cache.h"
 #include "kaminpar-shm/refinement/refiner.h"

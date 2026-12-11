@@ -1,6 +1,6 @@
 /*******************************************************************************
  * Initial partitioner that uses a portfolio of initial partitioning algorithms.
- * Each graphutils is repeated multiple times. Algorithms that are unlikely to
+ * Each algorithm runs multiple times. Algorithms that are unlikely to
  * beat the best partition found so far are executed less often than promising
  * candidates.
  *

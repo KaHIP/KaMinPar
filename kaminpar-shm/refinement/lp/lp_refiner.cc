@@ -17,7 +17,7 @@
 #include "kaminpar-shm/algorithms/label_propagation/node_processing.h"
 #include "kaminpar-shm/algorithms/label_propagation/rating_map_pool.h"
 #include "kaminpar-shm/context.h"
-#include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/refinement/catalog.h"
 
 #include "kaminpar-common/heap_profiler.h"

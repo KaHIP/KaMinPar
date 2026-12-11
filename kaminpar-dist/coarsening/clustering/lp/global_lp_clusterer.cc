@@ -12,11 +12,11 @@
 #include "kaminpar-mpi/sparse_alltoall.h"
 
 #include "kaminpar-dist/catalog.h"
-#include "kaminpar-dist/datastructures/distributed_graph.h"
+#include "kaminpar-dist/graph/distributed_graph.h"
 #include "kaminpar-dist/datastructures/foreign_cluster_weights.h"
 #include "kaminpar-dist/datastructures/growt.h"
-#include "kaminpar-dist/distributed_label_propagation.h"
-#include "kaminpar-dist/graphutils/communication.h"
+#include "kaminpar-dist/algorithms/distributed_label_propagation.h"
+#include "kaminpar-dist/graph/communication.h"
 #include "kaminpar-dist/timer.h"
 
 #include "kaminpar-common/datastructures/rating_map.h"

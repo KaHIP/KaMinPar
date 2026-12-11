@@ -10,7 +10,7 @@
 #include "kaminpar-io/graph_compression_binary.h"
 #include "tests/io/shm_io_helpers.h"
 
-#include "kaminpar-shm/graphutils/compressed_graph_builder.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h"
 
 namespace kaminpar::shm::testing {
 

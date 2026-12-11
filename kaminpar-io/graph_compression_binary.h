@@ -11,7 +11,7 @@
 #include <optional>
 #include <string>
 
-#include "kaminpar-shm/datastructures/compressed_graph.h"
+#include "kaminpar-shm/graph/compressed_graph.h"
 
 namespace kaminpar::shm::io::compressed_binary {
 //! Magic number to identify a compressed graph binary file.

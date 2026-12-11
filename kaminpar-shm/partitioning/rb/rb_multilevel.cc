@@ -8,7 +8,7 @@
 #include "kaminpar-shm/partitioning/rb/rb_multilevel.h"
 
 #include "kaminpar-shm/factories.h"
-#include "kaminpar-shm/graphutils/subgraph_extractor.h"
+#include "kaminpar-shm/graph/subgraph_extractor.h"
 #include "kaminpar-shm/partitioning/catalog.h"
 #include "kaminpar-shm/partitioning/helper.h"
 

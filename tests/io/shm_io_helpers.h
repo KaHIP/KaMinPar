@@ -22,8 +22,8 @@
 #include <gmock/gmock.h>
 #include <unistd.h>
 
-#include "kaminpar-shm/datastructures/csr_graph.h"
-#include "kaminpar-shm/datastructures/graph.h"
+#include "kaminpar-shm/graph/csr_graph.h"
+#include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/datastructures/static_array.h"

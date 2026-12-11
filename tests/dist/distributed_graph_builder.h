@@ -11,10 +11,10 @@
 
 #include <tbb/concurrent_hash_map.h>
 
-#include "kaminpar-dist/datastructures/distributed_csr_graph.h"
+#include "kaminpar-dist/graph/distributed_csr_graph.h"
 #include "kaminpar-dist/datastructures/growt.h"
 #include "kaminpar-dist/dkaminpar.h"
-#include "kaminpar-dist/graphutils/communication.h"
+#include "kaminpar-dist/graph/communication.h"
 
 #include "kaminpar-common/datastructures/scalable_vector.h"
 

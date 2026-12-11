@@ -27,8 +27,8 @@
 #include "kaminpar-cli/kaminpar_arguments.h"
 #include "kaminpar-io/kaminpar_io.h"
 
-#include "kaminpar-shm/graphutils/graph_validator.h"
-#include "kaminpar-shm/graphutils/permutator.h"
+#include "kaminpar-shm/graph/graph_validator.h"
+#include "kaminpar-shm/graph/permutator.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/heap_profiler.h"

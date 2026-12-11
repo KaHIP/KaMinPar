@@ -12,10 +12,10 @@
 
 #include "kaminpar-mpi/wrapper.h"
 
-#include "kaminpar-dist/datastructures/distributed_csr_graph.h"
-#include "kaminpar-dist/datastructures/ghost_node_mapper.h"
+#include "kaminpar-dist/graph/distributed_csr_graph.h"
+#include "kaminpar-dist/graph/ghost_node_mapper.h"
 #include "kaminpar-dist/dkaminpar.h"
-#include "kaminpar-dist/graphutils/communication.h"
+#include "kaminpar-dist/graph/communication.h"
 
 #include "kaminpar-common/datastructures/rating_map.h"
 #include "kaminpar-common/datastructures/static_array.h"
