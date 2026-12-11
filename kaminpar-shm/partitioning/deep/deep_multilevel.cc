@@ -7,18 +7,24 @@
  ******************************************************************************/
 #include "kaminpar-shm/partitioning/deep/deep_multilevel.h"
 
+#include <algorithm>
+#include <bit>
+#include <utility>
+
+#include <tbb/parallel_for.h>
+#include <tbb/partitioner.h>
+
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
 #include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/partitioning/catalog.h"
 #include "kaminpar-shm/partitioning/debug.h"
-#include "kaminpar-shm/partitioning/deep/async_initial_partitioning.h"
-#include "kaminpar-shm/partitioning/deep/sync_initial_partitioning.h"
 #include "kaminpar-shm/partitioning/helper.h"
 #include "kaminpar-shm/partitioning/partition_utils.h"
 
 #include "kaminpar-common/console_io.h"
 #include "kaminpar-common/heap_profiler.h"
 #include "kaminpar-common/logger.h"
+#include "kaminpar-common/math.h"
 #include "kaminpar-common/timer.h"
 
 namespace kaminpar::shm {
@@ -27,6 +33,20 @@ namespace {
 
 SET_DEBUG(false);
 constexpr static bool kDebugBlockWeights = false;
+
+// Keep a power-of-two worker group on each graph until it is small enough to bipartition.
+int num_replicas(
+    const NodeID n, const NodeID contraction_limit, const bool converged, const int budget
+) {
+  const NodeID min_threads_per_copy = math::div_ceil(n, contraction_limit);
+  if (converged || min_threads_per_copy <= 2) {
+    return budget;
+  }
+  if (min_threads_per_copy > static_cast<NodeID>(budget)) {
+    return 1;
+  }
+  return budget / std::bit_ceil(min_threads_per_copy);
+}
 
 } // namespace
 
@@ -180,15 +200,11 @@ const Graph *DeepMultilevelPartitioner::coarsen() {
 
 NodeID DeepMultilevelPartitioner::initial_partitioning_threshold() {
   const auto mode = _input_ctx.partitioning.deep_initial_partitioning_mode;
-  const bool is_parallel_mode =
-      (mode == DeepInitialPartitioningMode::SYNCHRONOUS_PARALLEL ||
-       mode == DeepInitialPartitioningMode::ASYNCHRONOUS_PARALLEL);
-
-  if (is_parallel_mode) { // Parallel: copy for each thread once n <= p * C
+  if (mode == DeepInitialPartitioningMode::ASYNCHRONOUS_PARALLEL) {
     return _input_ctx.parallel.num_threads * _input_ctx.coarsening.contraction_limit;
   } else if (mode == DeepInitialPartitioningMode::COMMUNITIES) {
     return _input_ctx.coarsening.contraction_limit * _community_p_ctx.k;
-  } else { // Sequential: coarsen until until n <= 2 * C
+  } else { // Sequential: coarsen until n <= 2 * C
     return 2 * _input_ctx.coarsening.contraction_limit;
   }
 }
@@ -256,10 +272,98 @@ PartitionedGraph DeepMultilevelPartitioner::sequential_initial_partition(const G
   return _bipartitioner_pool.bipartition(graph, 0, 1, true);
 }
 
-template <typename InitialPartitioner>
-PartitionedGraph DeepMultilevelPartitioner::replicated_initial_partition(const Graph *) {
-  return InitialPartitioner(_input_ctx, _bipartitioner_pool, _tmp_extraction_mem_pool_ets)
-      .partition(_coarsener.get(), _current_p_ctx);
+PartitionedGraph DeepMultilevelPartitioner::replicated_initial_partition(const Graph *graph) {
+  const int budget = math::floor2(
+      static_cast<unsigned int>(
+          _input_ctx.parallel.num_threads * _input_ctx.partitioning.deep_initial_partitioning_load
+      )
+  );
+  auto p_graph = split_and_join(*graph, budget, false);
+  _extraction_mem_pool_ets.clear();
+  return p_graph;
+}
+
+PartitionedGraph DeepMultilevelPartitioner::split_and_join(
+    const Graph &graph, const int budget, const bool converged
+) {
+  const int copies =
+      num_replicas(graph.n(), _input_ctx.coarsening.contraction_limit, converged, budget);
+  if (copies == 1) {
+    return partition_replica(graph, budget);
+  }
+
+  const int threads_per_copy = budget / copies;
+  struct Candidate {
+    PartitionedGraph partition;
+    std::pair<bool, EdgeWeight> score; // Prefer feasible partitions, then smaller cuts.
+  };
+  ScalableVector<Candidate> candidates(copies);
+  // Give each ready replica its own stealable task, including when a branch forks into all leaves.
+  tbb::parallel_for(
+      0,
+      copies,
+      [&](const int i) {
+        auto &candidate = candidates[i];
+        candidate.partition = partition_replica(graph, threads_per_copy);
+        const auto &p_graph = candidate.partition;
+        const auto p_ctx = create_kway_context(_input_ctx, p_graph);
+        const bool feasible =
+            metrics::is_feasible(p_graph, p_ctx) &&
+            (!p_ctx.has_min_block_weights() || metrics::is_min_balanced(p_graph, p_ctx));
+        const EdgeWeight cut =
+            threads_per_copy == 1 ? metrics::edge_cut_seq(p_graph) : metrics::edge_cut(p_graph);
+        candidate.score = {!feasible, cut};
+      },
+      tbb::simple_partitioner{}
+  );
+
+  return std::move(std::ranges::min_element(candidates, {}, &Candidate::score)->partition);
+}
+
+PartitionedGraph
+DeepMultilevelPartitioner::partition_replica(const Graph &graph, const int budget) {
+  if (budget == 1) {
+    return sequential_initial_partition(&graph);
+  }
+
+  // Size the coarsener and refiner for this branch, keeping the original balance constraints.
+  Context ctx = _input_ctx;
+  ctx.partition.n = graph.n();
+  ctx.partition.m = graph.m();
+  ctx.parallel.num_threads = budget;
+
+  auto coarsener = factory::create_coarsener(ctx, _input_ctx.partition);
+  coarsener->initialize(&graph);
+  const bool shrunk = coarsener->coarsen();
+  auto p_graph = split_and_join(coarsener->current(), budget, !shrunk);
+  p_graph = coarsener->uncoarsen(std::move(p_graph));
+
+  const auto p_ctx = create_kway_context(_input_ctx, p_graph);
+  auto refiner = factory::create_refiner(ctx);
+  refiner->initialize(graph);
+  refiner->refine(p_graph, p_ctx);
+
+  const BlockID k_prime = std::min(
+      _input_ctx.partition.k, std::max<BlockID>(compute_k_for_n(graph.n(), _input_ctx), budget)
+  );
+  if (p_graph.k() < k_prime) {
+    if (_input_ctx.partitioning.use_lazy_subgraph_memory) {
+      extend_partition_lazy_extraction(
+          p_graph,
+          k_prime,
+          _input_ctx,
+          _extraction_mem_pool_ets,
+          _tmp_extraction_mem_pool_ets,
+          _bipartitioner_pool,
+          budget
+      );
+    } else {
+      partitioning::extend_partition(
+          p_graph, k_prime, _input_ctx, _tmp_extraction_mem_pool_ets, _bipartitioner_pool, budget
+      );
+    }
+  }
+  return p_graph;
 }
 
 StaticArray<BlockID> DeepMultilevelPartitioner::copy_coarsest_communities() {
@@ -450,14 +554,7 @@ std::span<const DeepInitialStrategy> deep_initial_strategies() {
            {.storage = component::Storage::ANY,
             .minimum_weights = component::MinimumWeights::SUPPORTED,
             .restricted_communities = false},
-       .partition = &Scheme::replicated_initial_partition<AsyncInitialPartitioner>},
-      {.id = Mode::SYNCHRONOUS_PARALLEL,
-       .name = "sync-parallel",
-       .capabilities =
-           {.storage = component::Storage::ANY,
-            .minimum_weights = component::MinimumWeights::SUPPORTED,
-            .restricted_communities = false},
-       .partition = &Scheme::replicated_initial_partition<SyncInitialPartitioner>},
+       .partition = &Scheme::replicated_initial_partition},
       {.id = Mode::COMMUNITIES,
        .name = "communities",
        .capabilities =

@@ -4,6 +4,8 @@
  */
 #include <gtest/gtest.h>
 
+#include <tbb/task_arena.h>
+
 #include "tests/shm/graph_factories.h"
 
 #include "kaminpar-shm/context.h"
@@ -149,6 +151,35 @@ TEST(PartitioningComponentsTest, InitialRefinerNamesAndSequentialFlowDefaults) {
       EXPECT_NE(entry.create(*refinement), nullptr);
     }
   }
+}
+
+TEST(PartitioningComponentsTest, ReplicatedDeepPartitionSurvivesWorkerReuseInASmallArena) {
+  const Graph graph = make_grid_graph(24, 16);
+  auto ctx = create_default_context();
+  ctx.parallel.num_threads = 16;
+  ctx.coarsening.contraction_limit = 24;
+  ctx.partition.setup(graph, {80, 72, 64, 64, 64, 64, 72});
+
+  // Several replicas must reuse the same workers before their parent chooses a partition.
+  tbb::task_arena(2).execute([&] {
+    for (const bool lazy : {true, false}) {
+      SCOPED_TRACE(lazy);
+      ctx.partitioning.use_lazy_subgraph_memory = lazy;
+      const auto result = factory::create_partitioner(graph, ctx)->partition();
+      ASSERT_EQ(&result.graph(), &graph);
+      ASSERT_EQ(result.k(), ctx.partition.k);
+
+      std::vector<BlockWeight> weights(result.k());
+      for (const NodeID u : graph.csr_graph().nodes()) {
+        ASSERT_LT(result.block(u), result.k());
+        ++weights[result.block(u)];
+      }
+      for (const BlockID b : result.blocks()) {
+        EXPECT_EQ(weights[b], result.block_weight(b));
+        EXPECT_LE(weights[b], ctx.partition.max_block_weight(b));
+      }
+    }
+  });
 }
 
 TEST(PartitioningComponentsTest, NestedInitialPrerequisitesAreCheckedBeforeConstruction) {

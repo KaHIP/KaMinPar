@@ -48,8 +48,10 @@ private:
   PartitionedGraph initial_partition(const Graph *graph);
 
   PartitionedGraph sequential_initial_partition(const Graph *graph);
-  template <typename InitialPartitioner>
   PartitionedGraph replicated_initial_partition(const Graph *graph);
+
+  PartitionedGraph split_and_join(const Graph &graph, int budget, bool converged);
+  PartitionedGraph partition_replica(const Graph &graph, int budget);
 
   StaticArray<BlockID> copy_coarsest_communities();
   PartitionedGraph initial_partition_by_communities(const Graph *graph);

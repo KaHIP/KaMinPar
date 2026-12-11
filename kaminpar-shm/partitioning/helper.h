@@ -106,38 +106,4 @@ void complete_partial_extend_partition(
     InitialBipartitionerWorkerPool &bipartitioner_pool
 );
 
-template <typename Iterator>
-std::size_t select_best(
-    const Iterator p_graphs_begin, const Iterator p_graphs_end, const PartitionContext &p_ctx
-) {
-  KASSERT(p_graphs_begin < p_graphs_end, "cannot select the best partition from an empty range");
-
-  std::size_t best_index = 0;
-  std::size_t current_index = 0;
-  EdgeWeight best_cut = std::numeric_limits<EdgeWeight>::max();
-  bool best_feasible = false;
-
-  for (auto it = p_graphs_begin; it != p_graphs_end; ++it) {
-    const auto &result = *it;
-    const bool current_feasible = metrics::is_feasible(result, p_ctx);
-    const EdgeWeight current_cut = metrics::edge_cut(result);
-
-    if ((current_feasible == best_feasible && current_cut < best_cut) ||
-        current_feasible > best_feasible) {
-      best_index = current_index;
-      best_cut = current_cut;
-      best_feasible = current_feasible;
-    }
-
-    ++current_index;
-  }
-
-  return best_index;
-}
-
-inline std::size_t
-select_best(const ScalableVector<PartitionedGraph> &p_graphs, const PartitionContext &p_ctx) {
-  return select_best(p_graphs.begin(), p_graphs.end(), p_ctx);
-}
-
 } // namespace kaminpar::shm::partitioning

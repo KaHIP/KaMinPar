@@ -599,8 +599,7 @@ enum class PartitioningMode {
 enum class DeepInitialPartitioningMode {
   SEQUENTIAL,
   ASYNCHRONOUS_PARALLEL,
-  SYNCHRONOUS_PARALLEL,
-  COMMUNITIES,
+  COMMUNITIES = 3,
 };
 
 enum class KwayInitialPartitioningMode {

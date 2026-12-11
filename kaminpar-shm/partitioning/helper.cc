@@ -231,7 +231,6 @@ void extend_partition_lazy_extraction(
     // we have the most amount of parallelization, but waste time by re-extracting the block-induced
     // subgraphs from the partitioned graph; larger values do this less often at the cost of wasting
     // more parallel compute resources.
-    // @todo change async_initial_partitioning.{cc, h} to make this obsolete ...
     const int factor = 2 << (input_ctx.partitioning.min_consecutive_seq_bipartitioning_levels - 1);
     while (desired_k > factor * p_graph.k() &&
            static_cast<BlockID>(num_active_threads) > p_graph.k()) {
@@ -360,7 +359,6 @@ void extend_partition(
     // we have the most amount of parallelization, but waste time by re-extracting the block-induced
     // subgraphs from the partitioned graph; larger values do this less often at the cost of wasting
     // more parallel compute resources.
-    // @todo change async_initial_partitioning.{cc, h} to make this obsolete ...
     const int factor = 2 << (input_ctx.partitioning.min_consecutive_seq_bipartitioning_levels - 1);
     while (desired_k > factor * p_graph.k() &&
            static_cast<BlockID>(num_active_threads) > p_graph.k()) {

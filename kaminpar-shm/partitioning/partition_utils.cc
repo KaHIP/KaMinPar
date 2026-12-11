@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 
 #include "kaminpar-shm/kaminpar.h"
 
@@ -104,38 +103,6 @@ BlockID compute_k_for_n(const NodeID n, const Context &input_ctx) {
 
   const BlockID k_prime = 1 << math::ceil_log2(n / input_ctx.coarsening.contraction_limit);
   return std::clamp<BlockID>(k_prime, 2, input_ctx.partition.k);
-}
-
-std::size_t compute_num_copies(
-    const Context &input_ctx, const NodeID n, const bool converged, const std::size_t num_threads
-) {
-  KASSERT(num_threads > 0u);
-
-  // Sequential base case;
-  const NodeID C = input_ctx.coarsening.contraction_limit;
-  if (converged || n <= 2 * C) {
-    return num_threads;
-  }
-
-  // Parallel case:
-  const std::size_t f = 1 << static_cast<std::size_t>(std::ceil(std::log2(1.0 * n / C)));
-
-  // Continue with coarsening if the graph is still too large ...
-  if (f > num_threads) {
-    return 1;
-  }
-
-  // ... otherwise, split into groups:
-  return num_threads / f;
-}
-
-int compute_num_threads_for_parallel_ip(const Context &input_ctx) {
-  return math::floor2(
-      static_cast<unsigned int>(
-          1.0 * input_ctx.parallel.num_threads *
-          input_ctx.partitioning.deep_initial_partitioning_load
-      )
-  );
 }
 
 BlockID compute_next_k(const BlockID current_k, const Context &input_ctx) {
