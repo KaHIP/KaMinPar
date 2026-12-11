@@ -78,9 +78,7 @@ bool OverlayClusterCoarsener::coarsen() {
   contract_current_graph_and_push(clusterings.front());
 
   if (free_allocated_memory) {
-    _contraction_m_ctx.buckets.free();
-    _contraction_m_ctx.buckets_index.free();
-    _contraction_m_ctx.all_buffered_nodes.free();
+    _contraction_m_ctx.free_level_buffers();
   }
 
   return has_not_converged(prev_n);

@@ -69,10 +69,7 @@ void AbstractClusterCoarsener::release_allocated_memory() {
 
   _clustering_algorithm.reset();
 
-  _contraction_m_ctx.buckets.free();
-  _contraction_m_ctx.buckets_index.free();
-  _contraction_m_ctx.leader_mapping.free();
-  _contraction_m_ctx.all_buffered_nodes.free();
+  _contraction_m_ctx.free();
 }
 
 std::unique_ptr<CoarseGraph>
