@@ -54,7 +54,8 @@ public:
     if (size > _capacity) {
       _data.reset();
       _capacity = 0;
-      _data = std::make_unique_for_overwrite<T[]>(size);
+      // Default-initialize without zero-filling, including on libstdc++ 10.
+      _data.reset(new T[size]);
       _capacity = size;
     }
   }
