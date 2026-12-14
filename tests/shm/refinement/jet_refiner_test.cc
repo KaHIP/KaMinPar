@@ -183,6 +183,39 @@ TEST_P(JetRefinerTest, DoesNotReplaceBalancedSnapshotWithSmallerInfeasibleCut) {
   EXPECT_THAT(p_graph.raw_partition(), ::testing::ElementsAre(0, 1, 0, 1));
 }
 
+TEST_P(JetRefinerTest, PublishesBatchedWeightsAfterMovesAndRollback) {
+  // The cut edges produce two moves of weights 4 and 3 in opposite directions.
+  // The full third block brings the graph to the batching threshold.
+  constexpr NodeID n = 4096;
+  std::vector<NodeWeight> weights(n, 1);
+  weights[0] = 4;
+  weights[1] = 3;
+  weights[2] = 2;
+  weights[3] = 3;
+  auto g = graph(n, {{0, 3}, {1, 2}}, 1, weights);
+  std::vector<BlockID> labels(n, 2);
+  labels[0] = labels[2] = 0;
+  labels[1] = labels[3] = 1;
+
+  Context ctx = context(g, 3);
+  ctx.partition.setup(g, std::vector<BlockWeight>{7, 7, n - 4});
+  auto accepted = make_p_graph(g, 3, labels);
+  EXPECT_TRUE(refine(ctx, accepted));
+  EXPECT_EQ(metrics::edge_cut(accepted), 0);
+  EXPECT_EQ(accepted.block_weight(0), 5);
+  EXPECT_EQ(accepted.block_weight(1), 7);
+  EXPECT_EQ(accepted.block_weight(2), n - 4);
+
+  // With exact capacities the same moves cannot be repaired. Restore the snapshot.
+  ctx.partition.setup(g, std::vector<BlockWeight>{6, 6, n - 4});
+  auto restored = make_p_graph(g, 3, labels);
+  EXPECT_FALSE(refine(ctx, restored));
+  EXPECT_THAT(restored.raw_partition(), ::testing::ElementsAreArray(labels));
+  EXPECT_EQ(restored.block_weight(0), 6);
+  EXPECT_EQ(restored.block_weight(1), 6);
+  EXPECT_EQ(restored.block_weight(2), n - 4);
+}
+
 TEST_P(JetRefinerTest, HandlesUnsortedLowDegreeGraphWithManyParts) {
   constexpr BlockID k = 64;
   constexpr NodeID n = 2 * k;

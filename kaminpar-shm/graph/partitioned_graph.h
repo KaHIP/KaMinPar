@@ -299,6 +299,14 @@ public:
     }
   }
 
+  // Publish a batch of label changes made with set_block<false>().
+  inline void add_block_weight_delta(const BlockID b, const BlockWeight delta) {
+    KASSERT(b < k());
+    auto &weight =
+        use_dense_block_weights() ? _dense_block_weights[b] : _aligned_block_weights[b].value;
+    __atomic_fetch_add(&weight, delta, __ATOMIC_RELAXED);
+  }
+
   /**
    * Recompute block weights from the current partition.
    *

@@ -105,6 +105,31 @@ TEST(JetBalancerTest, WeakPassPrioritizesBeneficialMovesAndUpdatesCache) {
   verify_cache(p_graph, cache);
 }
 
+TEST(JetBalancerTest, GainDensityEvictsFourLighterVerticesForHigherCutGain) {
+  // Overload is four units. One weight-four move gains six; four unit moves gain eight.
+  // Scaling all weights also checks ordering of densities below one.
+  for (const NodeWeight scale : {1, 100}) {
+    const auto graph = make_graph(
+        {0, 1, 2, 3, 4, 5, 5, 10},
+        {6, 6, 6, 6, 6, 0, 1, 2, 3, 4},
+        {4 * scale, scale, scale, scale, scale, 4 * scale, 4 * scale},
+        {6, 2, 2, 2, 2, 6, 2, 2, 2, 2}
+    );
+    auto p_graph = make_p_graph(graph, 2, {0, 0, 0, 0, 0, 0, 1});
+    auto ctx = create_default_context();
+    ctx.partition.setup(graph, 2, 0.0, false);
+    Cache cache(ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), 2);
+    cache.initialize(graph.csr_graph(), p_graph);
+    JetBalancer<CSRGraph, Cache, jet::GainDensityBuckets> balancer;
+    EXPECT_TRUE(balancer.refine(p_graph, graph.csr_graph(), ctx.partition, cache));
+    EXPECT_EQ(p_graph.block_weight(0), 8 * scale);
+    EXPECT_EQ(p_graph.block_weight(1), 8 * scale);
+    EXPECT_EQ(p_graph.block(0), 0);
+    EXPECT_EQ(metrics::edge_cut(p_graph), 6);
+    verify_cache(p_graph, cache);
+  }
+}
+
 TEST(JetBalancerTest, StrongCookieCutterFillsTwoSmallDestinationsExactly) {
   const auto graph = make_empty_graph(6);
   auto p_graph = make_p_graph(graph, 3, {0, 0, 0, 0, 1, 2});
@@ -191,6 +216,30 @@ TEST(JetBalancerTest, RebalancesManyBlocksInParallel) {
   EXPECT_TRUE(balancer.refine(p_graph, graph.csr_graph(), ctx.partition, cache));
   EXPECT_TRUE(metrics::is_balanced(p_graph, ctx.partition));
   verify_cache(p_graph, cache);
+}
+
+TEST(JetBalancerTest, PreservesBlockWeightsAcrossParallelMoveRanges) {
+  constexpr NodeID per_block = 256;
+  for (const BlockID k : {16u, 64u, 65u}) {
+    const auto graph = make_empty_graph(k * per_block);
+    std::vector<BlockID> labels(graph.n());
+    for (const NodeID u : graph.csr_graph().nodes()) {
+      // Interleave donors so each parallel range contributes to the same block weights.
+      const BlockID b = u % k;
+      labels[u] = b - b % 2;
+    }
+    auto p_graph = make_p_graph(graph, k, labels);
+    auto ctx = create_default_context();
+    ctx.partition.setup(graph, k, 0.0);
+    Cache cache(ctx.refinement.kway_fm.gain_cache_parameters(), graph.n(), k);
+    cache.initialize(graph.csr_graph(), p_graph);
+    Balancer balancer;
+    EXPECT_TRUE(balancer.refine(p_graph, graph.csr_graph(), ctx.partition, cache));
+    for (const BlockID b : p_graph.blocks()) {
+      EXPECT_EQ(p_graph.block_weight(b), per_block);
+    }
+    verify_cache(p_graph, cache);
+  }
 }
 
 } // namespace

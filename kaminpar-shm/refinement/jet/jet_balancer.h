@@ -9,15 +9,21 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <type_traits>
 #include <vector>
 
+#include <tbb/blocked_range.h>
 #include <tbb/parallel_for.h>
+#include <tbb/parallel_reduce.h>
 
 #include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"
@@ -41,10 +47,78 @@ inline std::size_t loss_bucket(const EdgeWeight loss) {
   return 1 + std::bit_width(static_cast<std::make_unsigned_t<EdgeWeight>>(loss));
 }
 
+// Entries are valid for one repair round. Growing a buffer can discard its old contents.
+template <typename T> class VertexBuffer {
+public:
+  void resize(const std::size_t size) {
+    if (size > _capacity) {
+      _data.reset();
+      _capacity = 0;
+      // Default-initialize without zero-filling, including on libstdc++ 10.
+      _data.reset(new T[size]);
+      _capacity = size;
+    }
+  }
+
+  T &operator[](const std::size_t i) {
+    return _data[i];
+  }
+
+private:
+  std::unique_ptr<T[]> _data;
+  std::size_t _capacity = 0;
+};
+
+struct LossBuckets {
+  static constexpr std::size_t kCount = std::numeric_limits<EdgeWeight>::digits + 2;
+  static std::size_t bucket(const EdgeWeight gain, NodeWeight) {
+    return loss_bucket(-gain);
+  }
+};
+
+struct GainDensityBuckets {
+  // Eight base-1.1 bands per binary exponent cover all ratios of gain to positive weight.
+  static constexpr int kMaxBand =
+      8 *
+      std::max(std::numeric_limits<EdgeWeight>::digits, std::numeric_limits<NodeWeight>::digits);
+  static constexpr int kZeroBucket = 2 * kMaxBand + 1;
+  static constexpr std::size_t kCount = 2 * kZeroBucket + 1;
+
+  static std::size_t bucket(const EdgeWeight gain, const NodeWeight weight) {
+    constexpr int radius = 512;
+    if (weight == 1 && gain >= -radius && gain <= radius) {
+      static const auto unit_buckets = [] {
+        std::array<std::size_t, 2 * radius + 1> buckets{};
+        for (int i = -radius; i <= radius; ++i) {
+          buckets[i + radius] = density_bucket(static_cast<float>(i));
+        }
+        return buckets;
+      }();
+      return unit_buckets[gain + radius];
+    }
+    return density_bucket(static_cast<float>(gain) / std::max<NodeWeight>(weight, 1));
+  }
+
+private:
+  static std::size_t density_bucket(const float density) {
+    if (density == 0)
+      return kZeroBucket;
+    static const double inverse_log_base = 1.0 / std::log(1.1);
+    const int band =
+        std::floor(std::log(std::abs(static_cast<double>(density))) * inverse_log_base);
+    const int rank = band + kMaxBand + 1;
+    return density > 0 ? kZeroBucket - rank : kZeroBucket + rank;
+  }
+};
+
 } // namespace jet
 
-template <typename Graph, typename GainCache> class JetBalancer {
-  static constexpr std::size_t kNumBuckets = std::numeric_limits<EdgeWeight>::digits + 2;
+template <
+    typename Graph,
+    typename GainCache,
+    typename Buckets = jet::LossBuckets,
+    template <typename...> typename Buffer = std::vector>
+class JetBalancer {
   static constexpr std::size_t kInvalidBucket = std::numeric_limits<std::size_t>::max();
 
 public:
@@ -75,7 +149,6 @@ public:
     _destinations.resize(graph.n());
     _buckets.resize(graph.n());
     _ranks.resize(graph.n());
-    _selected.resize(graph.n());
     bool changed = false;
 
     // The paper combines two weak passes with strong passes until balance is restored.
@@ -148,13 +221,11 @@ private:
     // Only overloaded blocks need buckets; minibuckets reduce contention without O(k*n) storage.
     const std::size_t sections =
         std::min<std::size_t>(8, std::max<std::size_t>(1, graph.n() / (4096 * _overloaded.size())));
-    const std::size_t width = kNumBuckets * sections;
+    const std::size_t width = Buckets::kCount * sections;
     _bucket_offsets.assign(_overloaded.size() * width, 0);
-    _evicted_weights.assign(_overloaded.size(), 0);
 
     graph.pfor_nodes([&](const NodeID u) {
       _buckets[u] = kInvalidBucket;
-      _selected[u] = false;
       const BlockID from = p_graph.block(u);
       const BlockID index = _overloaded_index[from];
       const NodeWeight weight = graph.node_weight(u);
@@ -165,13 +236,24 @@ private:
         return;
       }
 
-      const EdgeWeight conn_from = gain_cache.conn(u, from);
+      constexpr bool reads_source_together = [] {
+        if constexpr (requires { GainCache::kIteratesSourceBlock; }) {
+          return GainCache::kIteratesSourceBlock && !GainCache::kIteratesExactGains;
+        }
+        return false;
+      }();
+      EdgeWeight conn_from = reads_source_together ? 0 : gain_cache.conn(u, from);
       EdgeWeight best_conn = 0;
       BlockID best = kInvalidBlockID;
       UnsignedEdgeWeight total_conn = 0;
       std::size_t num_adjacent_targets = 0;
       gain_cache.gains(u, from, [&](const BlockID to, auto &&value) {
-        if (to == from || _weights[to] >= _limits[to]) {
+        if (to == from) {
+          if constexpr (reads_source_together)
+            conn_from = value();
+          return;
+        }
+        if (_weights[to] >= _limits[to]) {
           return;
         }
         const EdgeWeight conn = value() + (GainCache::kIteratesExactGains ? conn_from : 0);
@@ -194,7 +276,7 @@ private:
                                      ? static_cast<EdgeWeight>(total_conn / num_adjacent_targets)
                                      : best_conn;
       const std::size_t bucket =
-          index * width + jet::loss_bucket(conn_from - conn_to) * sections + u % sections;
+          index * width + Buckets::bucket(conn_to - conn_from, weight) * sections + u % sections;
       _buckets[u] = bucket;
       _ranks[u] = __atomic_fetch_add(&_bucket_offsets[bucket], weight, __ATOMIC_RELAXED);
     });
@@ -208,25 +290,32 @@ private:
         prefix += weight;
       }
     });
-    graph.pfor_nodes([&](const NodeID u) {
-      if (_buckets[u] == kInvalidBucket) {
-        return;
-      }
-      const BlockID from = p_graph.block(u);
-      const BlockWeight rank = _ranks[u] + _bucket_offsets[_buckets[u]];
-      _ranks[u] = rank;
-      // Include the vertex crossing the overload threshold (exclusive prefix), as in the
-      // reference implementation. A lower bound can prevent this last indivisible eviction.
-      if (rank < _weights[from] - p_ctx.max_block_weight(from) &&
-          rank + graph.node_weight(u) <= _weights[from] - p_ctx.min_block_weight(from)) {
-        _selected[u] = true;
-        __atomic_fetch_add(
-            &_evicted_weights[_overloaded_index[from]], graph.node_weight(u), __ATOMIC_RELAXED
-        );
-      }
-    });
+
+    // Weak passes can commit each eviction immediately. Only strong passes need the
+    // per-source eviction totals before they can assign destinations.
+    const auto can_evict = [&](const NodeID u, const BlockID from, const BlockWeight rank) {
+      return rank < _weights[from] - p_ctx.max_block_weight(from) &&
+             rank + graph.node_weight(u) <= _weights[from] - p_ctx.min_block_weight(from);
+    };
 
     if (strong) {
+      _evicted_weights.assign(_overloaded.size(), 0);
+      graph.pfor_nodes([&](const NodeID u) {
+        if (_buckets[u] == kInvalidBucket) {
+          return;
+        }
+        const BlockID from = p_graph.block(u);
+        const BlockWeight rank = _ranks[u] + _bucket_offsets[_buckets[u]];
+        if (can_evict(u, from, rank)) {
+          _ranks[u] = rank;
+          __atomic_fetch_add(
+              &_evicted_weights[_overloaded_index[from]], graph.node_weight(u), __ATOMIC_RELAXED
+          );
+        } else {
+          _buckets[u] = kInvalidBucket;
+        }
+      });
+
       // Overlay contiguous destination-capacity intervals on the concatenated eviction lists.
       // Boundary-straddling weighted vertices are deferred rather than overfilling a destination.
       _eviction_offsets.resize(_overloaded.size());
@@ -241,31 +330,59 @@ private:
         const BlockID to = _targets[i];
         _capacity_offsets[i + 1] = _capacity_offsets[i] + _limits[to] - _weights[to];
       }
-      graph.pfor_nodes([&](const NodeID u) {
-        if (!_selected[u]) {
-          return;
-        }
-        const BlockWeight rank = _ranks[u] + _eviction_offsets[_overloaded_index[p_graph.block(u)]];
-        const auto end = std::upper_bound(_capacity_offsets.begin(), _capacity_offsets.end(), rank);
-        if (end == _capacity_offsets.end() || graph.node_weight(u) > *end - rank) {
-          _selected[u] = false;
-        } else {
-          _destinations[u] = _targets[end - _capacity_offsets.begin() - 1];
-        }
-      });
     }
 
-    std::size_t num_moves = 0;
-    graph.pfor_nodes([&](const NodeID u) {
-      if (_selected[u]) {
-        const BlockID from = p_graph.block(u);
-        const BlockID to = _destinations[u];
-        p_graph.set_block(u, to);
-        gain_cache.move(u, from, to);
-        __atomic_fetch_add(&num_moves, 1, __ATOMIC_RELAXED);
-      }
-    });
-    return num_moves > 0;
+    return tbb::parallel_reduce(
+        tbb::blocked_range<NodeID>(0, graph.n(), 1024),
+        false,
+        [&](const tbb::blocked_range<NodeID> &range, bool changed) {
+          // Bound per-range storage even when partitioning into many blocks.
+          constexpr std::size_t kMaxBatchedBlocks = 64;
+          std::array<BlockWeight, kMaxBatchedBlocks> delta{};
+          for (NodeID u = range.begin(); u < range.end(); ++u) {
+            if (_buckets[u] == kInvalidBucket) {
+              continue;
+            }
+            const BlockID from = p_graph.block(u);
+            BlockID to;
+            if (strong) {
+              const BlockWeight rank = _ranks[u] + _eviction_offsets[_overloaded_index[from]];
+              const auto end =
+                  std::upper_bound(_capacity_offsets.begin(), _capacity_offsets.end(), rank);
+              if (end == _capacity_offsets.end() || graph.node_weight(u) > *end - rank) {
+                continue;
+              }
+              to = _targets[end - _capacity_offsets.begin() - 1];
+            } else {
+              const BlockWeight rank = _ranks[u] + _bucket_offsets[_buckets[u]];
+              if (!can_evict(u, from, rank)) {
+                continue;
+              }
+              to = _destinations[u];
+            }
+            if (k <= delta.size()) {
+              const NodeWeight weight = graph.node_weight(u);
+              delta[from] -= weight;
+              delta[to] += weight;
+              p_graph.set_block<false>(u, to);
+            } else {
+              p_graph.set_block(u, to);
+            }
+            gain_cache.move(u, from, to);
+            changed = true;
+          }
+          // Move callbacks use vertex and cache state. Publish weight deltas before the join.
+          if (k <= delta.size()) {
+            for (const BlockID b : p_graph.blocks()) {
+              if (delta[b] != 0) {
+                p_graph.add_block_weight_delta(b, delta[b]);
+              }
+            }
+          }
+          return changed;
+        },
+        std::logical_or<>{}
+    );
   }
 
   bool finish_weighted(
@@ -303,7 +420,7 @@ private:
       }
       BlockID best = fitting->second;
       EdgeWeight best_conn = 0;
-      const EdgeWeight conn_from = gain_cache.conn(u, from);
+      const EdgeWeight conn_from = GainCache::kIteratesExactGains ? gain_cache.conn(u, from) : 0;
       gain_cache.gains(u, from, [&](const BlockID to, auto &&value) {
         const EdgeWeight conn = value() + (GainCache::kIteratesExactGains ? conn_from : 0);
         if (to != from && p_graph.block_weight(to) + weight <= p_ctx.max_block_weight(to) &&
@@ -324,10 +441,9 @@ private:
   }
 
   Statistics _statistics;
-  std::vector<BlockID> _destinations;
-  std::vector<std::size_t> _buckets;
-  std::vector<BlockWeight> _ranks;
-  std::vector<std::uint8_t> _selected;
+  Buffer<BlockID> _destinations;
+  Buffer<std::size_t> _buckets;
+  Buffer<BlockWeight> _ranks;
   std::vector<BlockWeight> _weights;
   std::vector<BlockWeight> _limits;
   std::vector<BlockID> _overloaded_index;
