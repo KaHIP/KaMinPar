@@ -12,11 +12,11 @@
 #include <tbb/parallel_invoke.h>
 
 #include "kaminpar-dist/catalog.h"
+#include "kaminpar-dist/component_selection.h"
 #include "kaminpar-dist/context_io.h"
-#include "kaminpar-dist/graph/distributed_partitioned_graph.h"
 #include "kaminpar-dist/dkaminpar.h"
-#include "kaminpar-dist/factories.h"
 #include "kaminpar-dist/graph/communication.h"
+#include "kaminpar-dist/graph/distributed_partitioned_graph.h"
 #include "kaminpar-dist/logger.h"
 #include "kaminpar-dist/metrics.h"
 #include "kaminpar-dist/refinement/gains/on_the_fly_gain_cache.h"
@@ -61,7 +61,7 @@ public:
         _gains_and_targets(p_graph.total_n()),
         _block_weight_deltas(p_graph.k()),
         _locked(p_graph.n()) {
-    _balancer_factory = factory::create_refiner_with_decoupled_gain_cache<GainCache>(
+    _balancer_factory = selection::create_refiner_with_decoupled_gain_cache<GainCache>(
         inputs.balancer, inputs.input_k, _jet_ctx.balancing_algorithm, _gain_cache
     );
     _balancer = _balancer_factory->create(_p_graph, _p_ctx);
@@ -457,11 +457,6 @@ JetRefinerFactory::JetRefinerFactory(const JetRefinerInputs inputs) : _inputs(in
 
 std::unique_ptr<GlobalRefiner>
 JetRefinerFactory::create(DistributedPartitionedGraph &p_graph, const PartitionContext &p_ctx) {
-  const auto &jet = component::lookup(refiner_components(), RefinementAlgorithm::JET_REFINER);
-  if (!jet.capabilities.supports_storage(p_graph.graph().storage())) {
-    throw std::invalid_argument("Distributed Jet refinement requires a CSR graph at this level");
-  }
-
   const DistributedCSRGraph &csr_graph = p_graph.graph().as_concrete_graph<DistributedCSRGraph>();
 
   switch (_inputs.config.gain_cache_strategy) {

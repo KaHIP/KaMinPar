@@ -8,13 +8,14 @@
 #pragma once
 
 #include "kaminpar-dist/coarsening/clusterer.h"
+#include "kaminpar-dist/component_selection.h"
 #include "kaminpar-dist/dkaminpar.h"
 
 namespace kaminpar::dist {
 
 class HEMLPClusterer final : public Clusterer {
 public:
-  HEMLPClusterer(std::unique_ptr<Clusterer> hem, std::unique_ptr<Clusterer> lp);
+  HEMLPClusterer(SelectedClusterer hem, SelectedClusterer lp);
 
   HEMLPClusterer(const HEMLPClusterer &) = delete;
   HEMLPClusterer &operator=(const HEMLPClusterer &) = delete;
@@ -33,8 +34,8 @@ private:
 
   bool _fallback = false;
 
-  std::unique_ptr<Clusterer> _lp;
-  std::unique_ptr<Clusterer> _hem;
+  SelectedClusterer _lp;
+  SelectedClusterer _hem;
 };
 
 } // namespace kaminpar::dist

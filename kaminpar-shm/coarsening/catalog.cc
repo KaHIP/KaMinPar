@@ -1,11 +1,10 @@
 /**
- * @file kaminpar-shm/coarsening/components.cc
- * @brief Registers shared-memory coarseners, clusterers and contraction kernels and constructs
- *        the selected workers.
+ * @file kaminpar-shm/coarsening/catalog.cc
+ * @brief Registers shared-memory coarseners, clusterers and contraction kernels.
  */
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
 
-#include "kaminpar-shm/factories.h"
+#include "kaminpar-shm/coarsening/clusterer.h"
 // Clusterings
 #include "kaminpar-shm/coarsening/clustering/noop_clusterer.h"
 
@@ -94,20 +93,4 @@ std::span<const ContractionComponent> contraction_components() {
   return components;
 }
 
-namespace factory {
-
-std::unique_ptr<Clusterer> create_clusterer(const ClusterCoarseningContext &config) {
-  return component::lookup(clustering_components(), config.algorithm).make(config);
-}
-
-std::unique_ptr<Coarsener> create_coarsener(const Context &ctx, const PartitionContext &p_ctx) {
-  const auto &coarsener = component::lookup(coarsening_components(), ctx.coarsening.algorithm);
-  return coarsener.make(ctx.coarsening, p_ctx, ctx.parallel.num_threads);
-}
-
-std::unique_ptr<Coarsener> create_coarsener(const Context &ctx) {
-  return create_coarsener(ctx, ctx.partition);
-}
-
-} // namespace factory
 } // namespace kaminpar::shm

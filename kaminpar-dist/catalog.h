@@ -5,20 +5,24 @@
 #pragma once
 
 #include <array>
-#include <memory>
 #include <span>
 #include <string_view>
 
 #include "kaminpar-dist/dkaminpar.h"
 
 #include "kaminpar-common/component.h"
-#include "kaminpar-common/datastructures/static_array.h"
+#include "kaminpar-common/component_instance.h"
+
+namespace kaminpar {
+template <typename T> class StaticArray;
+} // namespace kaminpar
 
 namespace kaminpar::dist {
 
 class Coarsener;
 class CoarseGraph;
 class Clusterer;
+struct ClusteringComponent;
 class Partitioner;
 class InitialPartitioner;
 class GlobalRefinerFactory;
@@ -26,17 +30,23 @@ class GlobalRefinerFactory;
 struct CoarsenerComponent {
   std::string_view name;
   component::Capabilities capabilities;
-  std::unique_ptr<Coarsener> (*make)(
-      const CoarseningContext &, const PartitionContext &, std::unique_ptr<Clusterer>
-  );
+  component::Factory<
+      Coarsener,
+      const CoarseningContext &,
+      const PartitionContext &,
+      component::Instance<ClusteringComponent, Clusterer>>
+      make;
 };
 
 struct ContractionComponent {
   std::string_view name;
   component::Capabilities capabilities;
-  std::unique_ptr<CoarseGraph> (*contract)(
-      const DistributedGraph &, StaticArray<GlobalNodeID> &, const CoarseningContext &
-  );
+  component::Factory<
+      CoarseGraph,
+      const DistributedGraph &,
+      StaticArray<GlobalNodeID> &,
+      const CoarseningContext &>
+      contract;
 };
 
 extern const CoarsenerComponent global_coarsener_component;
@@ -47,7 +57,7 @@ struct PartitionerComponent {
   std::string_view name;
   std::array<std::string_view, 2> aliases;
   component::Capabilities capabilities;
-  std::unique_ptr<Partitioner> (*make)(const Context &, const DistributedGraph &);
+  component::Factory<Partitioner, const Context &, const DistributedGraph &> make;
 };
 
 extern const PartitionerComponent deep_scheme;
@@ -60,7 +70,7 @@ struct InitialPartitionerComponent {
   std::string_view name;
   std::array<std::string_view, 2> aliases;
   component::Capabilities capabilities;
-  std::unique_ptr<InitialPartitioner> (*make)(const InitialPartitioningContext &);
+  component::Factory<InitialPartitioner, const InitialPartitioningContext &> make;
 };
 
 extern const InitialPartitionerComponent kaminpar_initial_partitioner_component;
@@ -75,7 +85,7 @@ struct RefinerComponent {
   component::Capabilities capabilities;
   std::string_view description;
   bool accepts_external_gain_cache;
-  std::unique_ptr<GlobalRefinerFactory> (*make)(const Context &);
+  component::Factory<GlobalRefinerFactory, const Context &> make;
   void (*print_config)(const RefinementContext &, const ParallelContext &, std::ostream &) =
       nullptr;
 };
@@ -95,7 +105,7 @@ struct ClusteringComponent {
   std::array<std::string_view, 2> aliases;
   std::string_view description;
   component::Capabilities capabilities;
-  std::unique_ptr<Clusterer> (*make)(const CoarseningContext &, const ParallelContext &);
+  component::Factory<Clusterer, const CoarseningContext &, const ParallelContext &> make;
 };
 
 extern const ClusteringComponent global_lp_clusterer_component;

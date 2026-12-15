@@ -1,38 +1,48 @@
 /**
- * @file kaminpar-shm/coarsening/components.h
+ * @file kaminpar-shm/coarsening/catalog.h
  * @brief Declares catalog entries for shared-memory coarseners, clusterers and contraction
  *        kernels.
  */
 #pragma once
 
 #include <array>
-#include <memory>
 #include <span>
 #include <string_view>
 
-#include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
+#include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/component.h"
+
+namespace kaminpar {
+template <typename T> class StaticArray;
+} // namespace kaminpar
 
 namespace kaminpar::shm {
 
 class Clusterer;
 class Coarsener;
+class CoarseGraph;
+namespace contraction {
+struct MemoryContext;
+}
 
 struct ClusteringComponent {
   ClusteringAlgorithm id;
   std::string_view name;
   std::array<std::string_view, 1> aliases;
   component::Capabilities capabilities;
-  std::unique_ptr<Clusterer> (*make)(const ClusterCoarseningContext &);
+  component::Factory<Clusterer, const ClusterCoarseningContext &> make;
 };
 
 struct CoarseningComponent {
+  using Factory =
+      component::Factory<Coarsener, const CoarseningContext &, const PartitionContext &, int>;
+
   CoarseningAlgorithm id;
   std::string_view name;
   std::array<std::string_view, 1> aliases;
   component::Capabilities capabilities;
-  std::unique_ptr<Coarsener> (*make)(const CoarseningContext &, const PartitionContext &, int);
+  Factory make;
 };
 
 struct ContractionComponent {
@@ -40,12 +50,13 @@ struct ContractionComponent {
   std::string_view name;
   std::string_view description;
   component::Capabilities capabilities;
-  std::unique_ptr<CoarseGraph> (*contract)(
+  component::Factory<
+      CoarseGraph,
       const Graph &,
       StaticArray<NodeID>,
       const ContractionCoarseningContext &,
-      contraction::MemoryContext &
-  );
+      contraction::MemoryContext &>
+      contract;
 };
 
 extern const ClusteringComponent lp_clusterer_component;

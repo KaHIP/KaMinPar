@@ -6,9 +6,10 @@
 
 #include "tests/shm/graph_factories.h"
 
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
+#include "kaminpar-shm/coarsening/coarsener.h"
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/context.h"
-#include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/graph/compressed_graph_builder.h"
 
 namespace kaminpar::shm::testing {
@@ -40,7 +41,7 @@ TEST(CoarseningComponentsTest, WeightedUniformSamplingReweightsBothOrientations)
   ctx.coarsening.sparsification_clustering.algorithm =
       SparsificationAlgorithm::WEIGHTED_UNIFORM_RANDOM_SAMPLING;
 
-  auto coarsener = factory::create_coarsener(ctx);
+  auto coarsener = selection::create_coarsener(ctx);
   coarsener->initialize(&graph);
   coarsener->coarsen();
   const auto &coarse = coarsener->current().csr_graph();
@@ -72,12 +73,12 @@ TEST(CoarseningComponentsTest, ChecksStorageOnTheActualGraph) {
   const Graph compressed = compress(csr.csr_graph());
 
   ctx.coarsening.algorithm = CoarseningAlgorithm::SPARSIFICATION_CLUSTERING;
-  auto sparsifier = factory::create_coarsener(ctx);
+  auto sparsifier = selection::create_coarsener(ctx);
   EXPECT_NO_THROW(sparsifier->initialize(&csr));
   EXPECT_THROW(sparsifier->initialize(&compressed), std::invalid_argument);
 
   ctx.coarsening.algorithm = CoarseningAlgorithm::BASIC_CLUSTERING;
-  auto basic = factory::create_coarsener(ctx);
+  auto basic = selection::create_coarsener(ctx);
   EXPECT_NO_THROW(basic->initialize(&compressed));
 }
 
@@ -89,7 +90,7 @@ TEST(CoarseningComponentsTest, RejectsUnsupportedCommunityProjection) {
   for (const auto algorithm :
        {CoarseningAlgorithm::NOOP, CoarseningAlgorithm::SPARSIFICATION_CLUSTERING}) {
     ctx.coarsening.algorithm = algorithm;
-    auto coarsener = factory::create_coarsener(ctx);
+    auto coarsener = selection::create_coarsener(ctx);
     coarsener->initialize(&graph);
     EXPECT_THROW(coarsener->use_communities(communities), std::invalid_argument);
   }

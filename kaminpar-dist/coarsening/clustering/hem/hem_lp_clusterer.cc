@@ -15,30 +15,31 @@
 #include "kaminpar-mpi/wrapper.h"
 
 #include "kaminpar-dist/catalog.h"
+#include "kaminpar-dist/component_selection.h"
 
 namespace kaminpar::dist {
 
-HEMLPClusterer::HEMLPClusterer(std::unique_ptr<Clusterer> hem, std::unique_ptr<Clusterer> lp)
+HEMLPClusterer::HEMLPClusterer(SelectedClusterer hem, SelectedClusterer lp)
     : _lp(std::move(lp)),
       _hem(std::move(hem)) {}
 
 void HEMLPClusterer::set_max_cluster_weight(const GlobalNodeWeight weight) {
-  _lp->set_max_cluster_weight(weight);
-  _hem->set_max_cluster_weight(weight);
+  _lp.worker->set_max_cluster_weight(weight);
+  _hem.worker->set_max_cluster_weight(weight);
 }
 
 void HEMLPClusterer::cluster(StaticArray<GlobalNodeID> &clustering, const DistributedGraph &graph) {
   if (_fallback) {
-    _lp->cluster(clustering, graph);
+    _lp.bind(graph).cluster(clustering, graph);
     return;
   }
 
-  _hem->cluster(clustering, graph);
+  _hem.bind(graph).cluster(clustering, graph);
   // Switch to label propagation if matching shrinks the graph by less than 10%.
   const GlobalNodeID new_size = compute_size_after_matching_contraction(clustering, graph);
   if (1.0 * new_size / graph.global_n() > 0.9) {
     _fallback = true;
-    _lp->cluster(clustering, graph);
+    _lp.bind(graph).cluster(clustering, graph);
   }
 }
 
@@ -72,8 +73,8 @@ constinit const ClusteringComponent global_hem_lp_clusterer_component{
     .make = [](const CoarseningContext &config,
                const ParallelContext &parallel) -> std::unique_ptr<Clusterer> {
       return std::make_unique<HEMLPClusterer>(
-          global_hem_clusterer_component.make(config, parallel),
-          global_lp_clusterer_component.make(config, parallel)
+          selection::create_clusterer(config, parallel, ClusteringAlgorithm::GLOBAL_HEM),
+          selection::create_clusterer(config, parallel, ClusteringAlgorithm::GLOBAL_LP)
       );
     },
 };

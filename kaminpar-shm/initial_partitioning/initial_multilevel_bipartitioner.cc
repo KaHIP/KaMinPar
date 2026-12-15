@@ -24,6 +24,7 @@
 #include "kaminpar-shm/initial_partitioning/initial_multilevel_bipartitioner.h"
 
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_pool_bipartitioner.h"
 #include "kaminpar-shm/initial_partitioning/coarsening/initial_coarsener.h"
 #include "kaminpar-shm/initial_partitioning/refinement/initial_refiner.h"
@@ -49,7 +50,7 @@ InitialMultilevelBipartitioner::InitialMultilevelBipartitioner(
       _i_ctx(config),
       _coarsener(std::make_unique<InitialCoarsener>(_i_ctx.coarsening)),
       _bipartitioner(std::make_unique<InitialPoolBipartitioner>(_i_ctx.pool)),
-      _refiner(create_initial_refiner(_i_ctx.refinement)) {}
+      _refiner(selection::create_initial_refiner(_i_ctx.refinement)) {}
 
 // Note: `graph` is the `current_block`-th block-induced subgraph of some graph which is already
 // partitioned into `current_k` blocks.

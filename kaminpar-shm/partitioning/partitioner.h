@@ -7,9 +7,16 @@
  ******************************************************************************/
 #pragma once
 
+#include <span>
+
 #include "kaminpar-shm/graph/partitioned_graph.h"
 
 namespace kaminpar::shm {
+
+struct PreviousPartition {
+  std::span<const NodeID> communities;
+  const PartitionContext &context;
+};
 
 class Partitioner {
 public:

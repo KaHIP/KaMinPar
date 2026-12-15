@@ -1,7 +1,7 @@
 /*******************************************************************************
- * Constructs the distributed partitioning components selected in the context.
+ * Selects distributed partitioning components and checks their requirements.
  *
- * @file:   factories.h
+ * @file:   component_selection.h
  * @author: Daniel Seemaier
  * @date:   06.11.2021
  ******************************************************************************/
@@ -9,14 +9,26 @@
 
 #include <memory>
 
-#include "kaminpar-dist/coarsening/clusterer.h"
-#include "kaminpar-dist/coarsening/coarsener.h"
 #include "kaminpar-dist/dkaminpar.h"
-#include "kaminpar-dist/initial_partitioning/initial_partitioner.h"
-#include "kaminpar-dist/partitioning/partitioner.h"
-#include "kaminpar-dist/refinement/refiner.h"
 
-namespace kaminpar::dist::factory {
+#include "kaminpar-common/component_instance.h"
+
+namespace kaminpar {
+template <typename T> class StaticArray;
+} // namespace kaminpar
+
+namespace kaminpar::dist {
+class Partitioner;
+class InitialPartitioner;
+class GlobalRefinerFactory;
+class Coarsener;
+class CoarseGraph;
+class Clusterer;
+struct ClusteringComponent;
+using SelectedClusterer = component::Instance<ClusteringComponent, Clusterer>;
+} // namespace kaminpar::dist
+
+namespace kaminpar::dist::selection {
 
 std::unique_ptr<Partitioner>
 create_partitioner(const Context &ctx, const DistributedGraph &graph, PartitioningMode mode);
@@ -43,8 +55,16 @@ std::unique_ptr<GlobalRefinerFactory> create_refiner_with_decoupled_gain_cache(
 
 std::unique_ptr<Coarsener> create_coarsener(const Context &ctx);
 
-std::unique_ptr<Clusterer> create_clusterer(const Context &ctx, ClusteringAlgorithm algorithm);
+SelectedClusterer create_clusterer(
+    const CoarseningContext &config, const ParallelContext &parallel, ClusteringAlgorithm algorithm
+);
 
-std::unique_ptr<Clusterer> create_clusterer(const Context &ctx);
+SelectedClusterer create_clusterer(const Context &ctx);
 
-} // namespace kaminpar::dist::factory
+std::unique_ptr<CoarseGraph> contract_clustering(
+    const DistributedGraph &graph,
+    StaticArray<GlobalNodeID> &clustering,
+    const CoarseningContext &config
+);
+
+} // namespace kaminpar::dist::selection

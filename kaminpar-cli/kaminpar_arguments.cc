@@ -10,7 +10,7 @@
 #include "kaminpar-cli/CLI11.h"
 #include "kaminpar-cli/component_help.h"
 
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
 #include "kaminpar-shm/context.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/kaminpar.h"

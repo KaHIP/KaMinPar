@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <memory>
 
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/csr_graph.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_flat_bipartitioner.h"
 #include "kaminpar-shm/initial_partitioning/refinement/initial_refiner.h"
@@ -89,8 +90,7 @@ private:
   double _best_imbalance = 0.0;
   std::size_t _best_bipartitioner = 0;
 
-  std::vector<std::string_view> _bipartitioner_names{};
-  std::vector<std::unique_ptr<InitialFlatBipartitioner>> _bipartitioners{};
+  std::vector<InitialBipartitionerCandidate> _bipartitioners;
 
   std::unique_ptr<InitialRefiner> _refiner;
 

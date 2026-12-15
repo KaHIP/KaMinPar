@@ -3,8 +3,9 @@
 
 #include "tests/shm/graph_factories.h"
 
-#include "kaminpar-shm/partitioning/deep/deep_multilevel.h"
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/partitioning/deep/vcycle_deep_multilevel.h"
+#include "kaminpar-shm/partitioning/partitioner.h"
 
 namespace kaminpar::shm::testing {
 
@@ -72,9 +73,8 @@ TEST(VcycleTest, TwoHopCoarseningPreservesEveryPreviousBlock) {
           TwoHopStrategy::CLUSTER}) {
       SCOPED_TRACE(static_cast<int>(strategy));
       ctx.coarsening.clustering.lp.two_hop_strategy = strategy;
-      DeepMultilevelPartitioner cycle(graph, ctx);
-      cycle.use_communities(communities, ctx.partition);
-      const auto result = cycle.partition();
+      auto cycle = selection::create_deep_partitioner(graph, ctx, {communities, ctx.partition});
+      const auto result = cycle->partition();
       for (NodeID u = 0; u < graph.n(); ++u) {
         EXPECT_EQ(result.block(u), communities[u]);
       }
@@ -99,9 +99,8 @@ TEST(VcycleTest, CompletesTheUnsplitParentsOfAPartialLevel) {
   tbb::task_arena(1).execute([&] {
     for (const bool lazy : {true, false}) {
       ctx.partitioning.use_lazy_subgraph_memory = lazy;
-      DeepMultilevelPartitioner cycle(graph, ctx);
-      cycle.use_communities(communities, previous);
-      const auto result = cycle.partition();
+      auto cycle = selection::create_deep_partitioner(graph, ctx, {communities, previous});
+      const auto result = cycle->partition();
       ASSERT_EQ(result.k(), 8u);
       for (NodeID u = 0; u < graph.n(); ++u) {
         ASSERT_LT(result.block(u), parents.size());

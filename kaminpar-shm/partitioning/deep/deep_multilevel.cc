@@ -15,7 +15,7 @@
 #include <tbb/partitioner.h>
 
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
-#include "kaminpar-shm/factories.h"
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/partitioning/catalog.h"
 #include "kaminpar-shm/partitioning/debug.h"
 #include "kaminpar-shm/partitioning/helper.h"
@@ -53,37 +53,25 @@ int num_replicas(
 using namespace partitioning;
 
 DeepMultilevelPartitioner::DeepMultilevelPartitioner(
-    const Graph &input_graph, const Context &input_ctx
+    const Graph &input_graph, const Context &input_ctx, const PreviousPartition *previous
 )
     : _input_graph(input_graph),
       _input_ctx(input_ctx),
-      _initial_strategy(
-          component::lookup(
-              deep_initial_strategies(), input_ctx.partitioning.deep_initial_partitioning_mode
-          )
-      ),
+      _initial_strategy(selection::select_deep_initial_strategy(input_ctx, previous)),
       _current_p_ctx(input_ctx.partition),
-      _coarsener(factory::create_coarsener(input_ctx)),
-      _refiner(factory::create_refiner(input_ctx)),
+      _coarsener(selection::create_coarsener(input_ctx)),
+      _refiner(selection::create_refiner(input_ctx)),
       _bipartitioner_pool(_input_ctx.partition, _input_ctx.initial_partitioning) {
   _coarsener->initialize(&_input_graph);
   _refiner->set_output_level(Refiner::OutputLevel::INFO);
   _refiner->set_output_prefix("   ");
-}
-
-void DeepMultilevelPartitioner::use_communities(
-    const std::span<const NodeID> communities, const PartitionContext &community_p_ctx
-) {
-  _coarsener->use_communities(communities);
-  _community_p_ctx = community_p_ctx;
+  if (previous != nullptr) {
+    _coarsener->use_communities(previous->communities);
+    _community_p_ctx = previous->context;
+  }
 }
 
 PartitionedGraph DeepMultilevelPartitioner::partition() {
-  if (_initial_strategy.requires_previous_partition && _community_p_ctx.k == 0) {
-    throw std::invalid_argument(
-        "Community-based initial partitioning requires a previous partition"
-    );
-  }
   cio::print_delimiter("Partitioning");
 
   if (_print_metrics) {
@@ -210,6 +198,7 @@ NodeID DeepMultilevelPartitioner::initial_partitioning_threshold() {
 }
 
 PartitionedGraph DeepMultilevelPartitioner::initial_partition(const Graph *graph) {
+  component::require_storage(_initial_strategy, graph->storage());
   SCOPED_HEAP_PROFILER("Initial partitioning");
   SCOPED_TIMER("Initial partitioning scheme");
   LOG << "Initial partitioning:";
@@ -332,14 +321,14 @@ DeepMultilevelPartitioner::partition_replica(const Graph &graph, const int budge
   ctx.partition.m = graph.m();
   ctx.parallel.num_threads = budget;
 
-  auto coarsener = factory::create_coarsener(ctx, _input_ctx.partition);
+  auto coarsener = selection::create_coarsener(ctx, _input_ctx.partition);
   coarsener->initialize(&graph);
   const bool shrunk = coarsener->coarsen();
   auto p_graph = split_and_join(coarsener->current(), budget, !shrunk);
   p_graph = coarsener->uncoarsen(std::move(p_graph));
 
   const auto p_ctx = create_kway_context(_input_ctx, p_graph);
-  auto refiner = factory::create_refiner(ctx);
+  auto refiner = selection::create_refiner(ctx);
   refiner->initialize(graph);
   refiner->refine(p_graph, p_ctx);
 
@@ -576,16 +565,10 @@ constinit const PartitionerComponent deep_scheme{
          .minimum_weights = component::MinimumWeights::SUPPORTED,
          .restricted_communities = true},
     .power_of_two_blocks_only = false,
-    .create = [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
-      const auto &strategy = component::lookup(
-          deep_initial_strategies(), ctx.partitioning.deep_initial_partitioning_mode
-      );
-      if (strategy.requires_previous_partition) {
-        throw std::invalid_argument(
-            std::string(strategy.name) + " initial partitioning requires a previous partition"
-        );
-      }
-      return std::make_unique<DeepMultilevelPartitioner>(graph, ctx);
+    .create = [](const Graph &graph,
+                 const Context &ctx,
+                 const PreviousPartition *previous) -> std::unique_ptr<Partitioner> {
+      return std::make_unique<DeepMultilevelPartitioner>(graph, ctx, previous);
     },
 };
 

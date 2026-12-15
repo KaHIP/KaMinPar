@@ -11,13 +11,15 @@
 
 #include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/coarsening/coarsener.h"
+#include "kaminpar-dist/component_selection.h"
 #include "kaminpar-dist/graph/distributed_graph.h"
 #include "kaminpar-dist/graph/distributed_partitioned_graph.h"
-#include "kaminpar-dist/factories.h"
 #include "kaminpar-dist/graph/replicator.h"
+#include "kaminpar-dist/initial_partitioning/initial_partitioner.h"
 #include "kaminpar-dist/logger.h"
 #include "kaminpar-dist/metrics.h"
 #include "kaminpar-dist/partitioning/utilities.h"
+#include "kaminpar-dist/refinement/refiner.h"
 #include "kaminpar-dist/timer.h"
 
 #include "kaminpar-shm/metrics.h"
@@ -37,7 +39,7 @@ KWayMultilevelPartitioner::KWayMultilevelPartitioner(
       _input_ctx(input_ctx) {}
 
 DistributedPartitionedGraph KWayMultilevelPartitioner::partition() {
-  auto coarsener = factory::create_coarsener(_input_ctx);
+  auto coarsener = selection::create_coarsener(_input_ctx);
   coarsener->initialize(&_input_graph);
 
   const DistributedGraph *graph = &_input_graph;
@@ -93,7 +95,7 @@ DistributedPartitionedGraph KWayMultilevelPartitioner::partition() {
   ////////////////////////////////////////////////////////////////////////////////
   DistributedPartitionedGraph dist_p_graph = TIMED_SCOPE("Initial partitioning") {
     auto initial_partitioner = TIMED_SCOPE("Allocation") {
-      return factory::create_initial_partitioner(_input_ctx);
+      return selection::create_initial_partitioner(_input_ctx);
     };
 
     shm::Graph shm_graph = replicate_graph_everywhere(*graph);
@@ -137,7 +139,7 @@ DistributedPartitionedGraph KWayMultilevelPartitioner::partition() {
     SCOPED_TIMER("Uncoarsening");
 
     auto refiner_factory = TIMED_SCOPE("Allocation") {
-      return factory::create_refiner(_input_ctx);
+      return selection::create_refiner(_input_ctx);
     };
 
     auto refine = [&](DistributedPartitionedGraph &p_graph) {

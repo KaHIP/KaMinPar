@@ -7,10 +7,12 @@
  ******************************************************************************/
 #include "kaminpar-shm/partitioning/rb/rb_multilevel.h"
 
-#include "kaminpar-shm/factories.h"
+#include "kaminpar-shm/coarsening/coarsener.h"
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/subgraph_extractor.h"
 #include "kaminpar-shm/partitioning/catalog.h"
 #include "kaminpar-shm/partitioning/helper.h"
+#include "kaminpar-shm/refinement/refiner.h"
 
 #include "kaminpar-common/math.h"
 #include "kaminpar-common/timer.h"
@@ -71,7 +73,7 @@ PartitionedGraph RBMultilevelPartitioner::partition() {
 
   if (_input_ctx.partitioning.rb_enable_kway_toplevel_refinement) {
     SCOPED_TIMER("Toplevel Refinement");
-    auto refiner = factory::create_refiner(_input_ctx);
+    auto refiner = selection::create_refiner(_input_ctx);
     refiner->initialize(p_graph.graph());
     refiner->refine(p_graph, _input_ctx.partition);
   }
@@ -133,7 +135,7 @@ PartitionedGraph RBMultilevelPartitioner::bipartition(
       graph
   );
 
-  auto coarsener = factory::create_coarsener(_input_ctx, p_ctx);
+  auto coarsener = selection::create_coarsener(_input_ctx, p_ctx);
   coarsener->initialize(&graph);
 
   // Coarsening
@@ -149,7 +151,7 @@ PartitionedGraph RBMultilevelPartitioner::bipartition(
       _bipartitioner_pool.bipartition(c_graph, current_block, current_k, true);
 
   // Uncoarsening + Refinement
-  auto refiner = factory::create_refiner(_input_ctx);
+  auto refiner = selection::create_refiner(_input_ctx);
 
   while (!coarsener->empty()) {
     refiner->initialize(p_graph.graph());
@@ -171,7 +173,9 @@ constinit const PartitionerComponent rb_scheme{
          .minimum_weights = component::MinimumWeights::SUPPORTED,
          .restricted_communities = false},
     .power_of_two_blocks_only = true,
-    .create = [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
+    .create = [](const Graph &graph,
+                 const Context &ctx,
+                 const PreviousPartition *) -> std::unique_ptr<Partitioner> {
       return std::make_unique<RBMultilevelPartitioner>(graph, ctx);
     },
 };

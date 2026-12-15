@@ -9,8 +9,6 @@
 
 #include <utility>
 
-#include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
-
 namespace kaminpar::shm {
 
 InitialMultiRefiner::InitialMultiRefiner(
@@ -36,37 +34,6 @@ bool InitialMultiRefiner::refine(PartitionedGraph &p_graph, const PartitionConte
   }
 
   return found_improvement;
-}
-
-namespace {
-
-std::unique_ptr<InitialRefiner> create_initial_refiner(
-    const InitialRefinementContext &r_ctx, const InitialRefinementAlgorithm algorithm
-) {
-  return component::lookup(initial_refiner_components(), algorithm).create(r_ctx);
-}
-
-} // namespace
-
-std::unique_ptr<InitialRefiner> create_initial_refiner(const InitialRefinementContext &r_ctx) {
-  if (r_ctx.algorithms.empty()) {
-    return initial_noop_component.create(r_ctx);
-  }
-
-  if (r_ctx.algorithms.size() == 1) {
-    return create_initial_refiner(r_ctx, r_ctx.algorithms.front());
-  }
-
-  std::unordered_map<InitialRefinementAlgorithm, std::unique_ptr<InitialRefiner>> refiners;
-  for (const InitialRefinementAlgorithm algorithm : r_ctx.algorithms) {
-    if (refiners.contains(algorithm)) {
-      continue;
-    }
-
-    refiners[algorithm] = create_initial_refiner(r_ctx, algorithm);
-  }
-
-  return std::make_unique<InitialMultiRefiner>(std::move(refiners), r_ctx.algorithms);
 }
 
 } // namespace kaminpar::shm

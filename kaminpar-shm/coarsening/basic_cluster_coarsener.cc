@@ -7,9 +7,8 @@
  ******************************************************************************/
 #include "kaminpar-shm/coarsening/basic_cluster_coarsener.h"
 
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
-#include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/datastructures/static_array.h"
@@ -27,7 +26,7 @@ BasicClusterCoarsener::BasicClusterCoarsener(
     const CoarseningContext &config,
     const PartitionContext &p_ctx,
     int num_threads,
-    std::unique_ptr<Clusterer> clusterer
+    SelectedClusterer clusterer
 )
     : AbstractClusterCoarsener(config, p_ctx, num_threads, std::move(clusterer)) {}
 
@@ -59,7 +58,7 @@ constinit const CoarseningComponent basic_cluster_coarsener_component{
             .minimum_weights = component::MinimumWeights::SUPPORTED,
             .restricted_communities = true,
         },
-    .make = factory::make_cluster_coarsener<BasicClusterCoarsener>,
+    .make = cluster_coarsener_factory<BasicClusterCoarsener>,
 };
 
 } // namespace kaminpar::shm

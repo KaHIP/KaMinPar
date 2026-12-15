@@ -21,7 +21,7 @@ public:
       const CoarseningContext &config,
       const PartitionContext &p_ctx,
       int num_threads,
-      std::unique_ptr<Clusterer> clusterer
+      SelectedClusterer clusterer
   );
 
   OverlayClusterCoarsener(const OverlayClusterCoarsener &) = delete;

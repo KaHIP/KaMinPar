@@ -4,7 +4,6 @@
  */
 #pragma once
 
-#include <memory>
 #include <span>
 #include <string_view>
 
@@ -20,7 +19,7 @@ struct InitialRefinerComponent {
   InitialRefinementAlgorithm id;
   std::string_view name;
   component::Capabilities capabilities;
-  std::unique_ptr<InitialRefiner> (*create)(const InitialRefinementContext &);
+  component::Factory<InitialRefiner, const InitialRefinementContext &> create;
 };
 
 extern const InitialRefinerComponent initial_noop_component;

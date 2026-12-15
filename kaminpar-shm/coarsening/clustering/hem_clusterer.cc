@@ -10,7 +10,7 @@
 
 #include <tbb/parallel_for.h>
 
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
 #include "kaminpar-shm/graph/graph.h"
 
 #include "kaminpar-common/assert.h"

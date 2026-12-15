@@ -13,12 +13,12 @@
 #include <limits>
 #include <optional>
 
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction_preprocessing.h"
 #include "kaminpar-shm/coarsening/contraction/sparsification_cluster_contraction.h"
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/graph.h"
-#include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"
@@ -52,7 +52,7 @@ SparsificationClusterCoarsener::SparsificationClusterCoarsener(
     const CoarseningContext &config,
     const PartitionContext &p_ctx,
     int num_threads,
-    std::unique_ptr<Clusterer> clusterer
+    SelectedClusterer clusterer
 )
     : AbstractClusterCoarsener(config, p_ctx, num_threads, std::move(clusterer)),
       _s_ctx(config.sparsification_clustering) {}
@@ -81,7 +81,7 @@ bool SparsificationClusterCoarsener::coarsen() {
 
   START_HEAP_PROFILER("Contract graph");
   auto coarsened = TIMED_SCOPE("Contract graph") {
-    return contract_clustering(
+    return selection::contract_clustering(
         current(), std::move(clustering), _c_ctx.contraction, _contraction_m_ctx
     );
   };
@@ -278,7 +278,7 @@ constinit const CoarseningComponent sparsification_cluster_coarsener_component{
             .minimum_weights = component::MinimumWeights::SUPPORTED,
             .restricted_communities = false,
         },
-    .make = factory::make_cluster_coarsener<SparsificationClusterCoarsener>,
+    .make = cluster_coarsener_factory<SparsificationClusterCoarsener>,
 };
 
 } // namespace kaminpar::shm

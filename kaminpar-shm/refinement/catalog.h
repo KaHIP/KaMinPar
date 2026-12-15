@@ -5,7 +5,6 @@
 #pragma once
 
 #include <array>
-#include <memory>
 #include <span>
 #include <string_view>
 
@@ -28,14 +27,13 @@ struct RefinerComponent {
   std::string_view name;
   std::array<std::string_view, 1> aliases;
   component::Capabilities capabilities;
-  std::unique_ptr<Refiner> (*make)(RefinerInputs);
+  component::Factory<Refiner, RefinerInputs> make;
   // Some presets intentionally run this stage only on levels with a supported representation.
   bool skip_unsupported_storage = false;
   void (*print_config)(const RefinementContext &, std::ostream &) = nullptr;
 };
 
 std::span<const RefinerComponent> refiner_components();
-std::unique_ptr<Refiner> make_refiner(const RefinerComponent &component, RefinerInputs inputs);
 
 extern const RefinerComponent noop_refiner_component;
 extern const RefinerComponent overload_refiner_component;

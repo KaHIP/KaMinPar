@@ -10,6 +10,7 @@
  ******************************************************************************/
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_pool_bipartitioner.h"
 
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/metrics.h"
 
@@ -58,21 +59,8 @@ void InitialPoolBipartitioner::BipartitionerStatistics::reset() {
 
 InitialPoolBipartitioner::InitialPoolBipartitioner(const InitialPoolPartitionerContext &pool_ctx)
     : _pool_ctx(pool_ctx),
-      _refiner(create_initial_refiner(pool_ctx.refinement)) {
-  const auto entries = initial_bipartitioner_components();
-  for (const auto algorithm : selected_initial_bipartitioners(pool_ctx)) {
-    const auto &entry = component::lookup(entries, algorithm);
-    if (std::find(_bipartitioner_names.begin(), _bipartitioner_names.end(), entry.name) !=
-        _bipartitioner_names.end()) {
-      throw std::invalid_argument("Duplicate initial bipartitioner: " + std::string(entry.name));
-    }
-    _bipartitioners.push_back(entry.create(pool_ctx));
-    _bipartitioner_names.push_back(entry.name);
-  }
-  if (_bipartitioners.empty()) {
-    throw std::invalid_argument("The initial bipartitioner pool needs at least one algorithm");
-  }
-
+      _bipartitioners(selection::create_initial_bipartitioners(pool_ctx)),
+      _refiner(selection::create_initial_refiner(pool_ctx.refinement)) {
   _running_statistics.resize(_bipartitioners.size());
   _statistics.per_bipartitioner.resize(_bipartitioners.size());
 }
@@ -82,13 +70,19 @@ void InitialPoolBipartitioner::set_num_repetitions(const int num_repetitions) {
 }
 
 void InitialPoolBipartitioner::init(const Graph &graph, const PartitionContext &p_ctx) {
+  if (!graph.is_csr()) {
+    throw std::invalid_argument("The initial bipartitioner pool requires a CSR graph");
+  }
+  for (const auto &candidate : _bipartitioners) {
+    component::require_capabilities(candidate.component, graph, p_ctx);
+  }
+
   _graph = &graph;
   _p_ctx = &p_ctx;
-
   const CSRGraph &csr = graph.csr_graph();
   _refiner->init(csr);
-  for (auto &bipartitioner : _bipartitioners) {
-    bipartitioner->init(csr, *_p_ctx);
+  for (auto &candidate : _bipartitioners) {
+    candidate.worker->init(csr, p_ctx);
   }
 
   if (_current_partition.size() < _graph->n()) {
@@ -183,7 +177,7 @@ void InitialPoolBipartitioner::print_statistics() {
     const std::size_t num_runs = stats.num_feasible_partitions + stats.num_infeasible_partitions;
     num_runs_total += num_runs;
 
-    LOG << logger::CYAN << "- " << _bipartitioner_names[i];
+    LOG << logger::CYAN << "- " << _bipartitioners[i].component.name;
     LOG << logger::CYAN << "  * num=" << num_runs                            //
         << " num_feasible_partitions=" << stats.num_feasible_partitions      //
         << " num_infeasible_partitions=" << stats.num_infeasible_partitions; //
@@ -192,7 +186,7 @@ void InitialPoolBipartitioner::print_statistics() {
         << " cut_std_dev=" << std::sqrt(stats.cut_variance);
   }
 
-  LOG << logger::CYAN << "Winner: " << _bipartitioner_names[_best_bipartitioner];
+  LOG << logger::CYAN << "Winner: " << _bipartitioners[_best_bipartitioner].component.name;
   LOG << logger::CYAN << " * cut=" << _best_cut << " imbalance=" << _best_imbalance
       << " feasible=" << _best_feasible;
   LOG << logger::CYAN << "# of runs: " << num_runs_total << " of "
@@ -203,10 +197,10 @@ void InitialPoolBipartitioner::print_statistics() {
 }
 
 void InitialPoolBipartitioner::run_bipartitioner(const std::size_t i) {
-  DBG << "Running " << _bipartitioner_names[i] << " on a graph with n=" << _graph->n()
+  DBG << "Running " << _bipartitioners[i].component.name << " on a graph with n=" << _graph->n()
       << " and m=" << _graph->m();
 
-  const auto weights = _bipartitioners[i]->bipartition(_current_partition.view());
+  const auto weights = _bipartitioners[i].worker->bipartition(_current_partition.view());
   std::copy(weights.begin(), weights.end(), _current_block_weights.begin());
   PartitionedGraph p_graph(
       *_graph,

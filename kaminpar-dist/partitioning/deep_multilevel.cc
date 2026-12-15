@@ -14,16 +14,18 @@
 #include "kaminpar-mpi/datatype.h"
 
 #include "kaminpar-dist/catalog.h"
-#include "kaminpar-dist/graph/distributed_graph.h"
-#include "kaminpar-dist/graph/distributed_partitioned_graph.h"
+#include "kaminpar-dist/component_selection.h"
 #include "kaminpar-dist/debug.h"
 #include "kaminpar-dist/dkaminpar.h"
-#include "kaminpar-dist/factories.h"
+#include "kaminpar-dist/graph/distributed_graph.h"
+#include "kaminpar-dist/graph/distributed_partitioned_graph.h"
 #include "kaminpar-dist/graph/replicator.h"
 #include "kaminpar-dist/graph/subgraph_extractor.h"
+#include "kaminpar-dist/initial_partitioning/initial_partitioner.h"
 #include "kaminpar-dist/logger.h"
 #include "kaminpar-dist/metrics.h"
 #include "kaminpar-dist/partitioning/utilities.h"
+#include "kaminpar-dist/refinement/refiner.h"
 #include "kaminpar-dist/timer.h"
 
 #include "kaminpar-shm/graph/graph.h"
@@ -45,7 +47,7 @@ DeepMultilevelPartitioner::DeepMultilevelPartitioner(
 )
     : _input_graph(input_graph),
       _input_ctx(input_ctx) {
-  _coarseners.emplace(factory::create_coarsener(_input_ctx));
+  _coarseners.emplace(selection::create_coarsener(_input_ctx));
   _coarseners.top()->initialize(&_input_graph);
 }
 
@@ -91,7 +93,7 @@ DistributedPartitionedGraph DeepMultilevelPartitioner::partition() {
       LOG;
 
       _replicated_graphs.push_back(replicate_graph(*graph, num_replications));
-      _coarseners.emplace(factory::create_coarsener(_input_ctx));
+      _coarseners.emplace(selection::create_coarsener(_input_ctx));
       _coarseners.top()->initialize(&_replicated_graphs.back());
 
       graph = &_replicated_graphs.back();
@@ -127,7 +129,7 @@ DistributedPartitionedGraph DeepMultilevelPartitioner::partition() {
   START_HEAP_PROFILER("Initial partitioning");
   auto initial_partitioner = TIMED_SCOPE("Allocation") {
     SCOPED_HEAP_PROFILER("Allocation");
-    return factory::create_initial_partitioner(_input_ctx);
+    return selection::create_initial_partitioner(_input_ctx);
   };
 
   shm::Graph shm_graph = replicate_graph_everywhere(*graph);
@@ -183,7 +185,7 @@ DistributedPartitionedGraph DeepMultilevelPartitioner::partition() {
   START_HEAP_PROFILER("Uncoarsening");
   auto refiner_factory = TIMED_SCOPE("Allocation") {
     SCOPED_HEAP_PROFILER("Allocation");
-    return factory::create_refiner(_input_ctx);
+    return selection::create_refiner(_input_ctx);
   };
 
   auto run_refinement = [&](DistributedPartitionedGraph &p_graph,
