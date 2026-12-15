@@ -35,7 +35,6 @@ struct RefinerComponent {
 };
 
 std::span<const RefinerComponent> refiner_components();
-std::unique_ptr<Refiner> make_refiner(const RefinerComponent &component, RefinerInputs inputs);
 
 extern const RefinerComponent noop_refiner_component;
 extern const RefinerComponent overload_refiner_component;

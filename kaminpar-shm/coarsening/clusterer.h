@@ -11,11 +11,17 @@
 
 #include "kaminpar-shm/kaminpar.h"
 
+#include "kaminpar-common/component_instance.h"
+
 namespace kaminpar {
 template <typename T> class StaticArray;
 } // namespace kaminpar
 
 namespace kaminpar::shm {
+
+struct ClusteringComponent;
+class Clusterer;
+using SelectedClusterer = component::Instance<ClusteringComponent, Clusterer>;
 
 class Clusterer {
 public:

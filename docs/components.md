@@ -1,7 +1,15 @@
 # Partitioning components
 
-KaMinPar uses a catalog for each component family to select algorithms and
-check their requirements.
+Each component family has a catalog of algorithm IDs, constructors and
+capabilities. Use the shared-memory or distributed `component_selection.h`
+entry points to construct a configured algorithm, including children of another
+algorithm. The selectors check prerequisites known at construction, such as a
+power-of-two block count or a previous partition for a deep V-cycle pass.
+
+A reusable worker checks its capabilities against the graph and constraints of
+the current invocation. For example, the shared-memory initial bipartitioners
+receive the bounds for their two-way subproblem, and a distributed refiner binds
+to the graph at each level.
 
 Storage describes the input graph at a stage. Use `Storage::ANY` when the
 component accepts every graph representation supported by the framework. For

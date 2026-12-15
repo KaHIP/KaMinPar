@@ -16,13 +16,14 @@
 namespace kaminpar::shm {
 
 class Partitioner;
+struct PreviousPartition;
 
 struct PartitionerComponent {
   PartitioningMode id;
   std::string_view name;
   component::Capabilities capabilities;
   bool power_of_two_blocks_only;
-  std::unique_ptr<Partitioner> (*create)(const Graph &, const Context &);
+  std::unique_ptr<Partitioner> (*create)(const Graph &, const Context &, const PreviousPartition *);
 };
 
 extern const PartitionerComponent deep_scheme;

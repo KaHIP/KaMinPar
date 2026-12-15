@@ -27,7 +27,7 @@ public:
       const CoarseningContext &config,
       const PartitionContext &p_ctx,
       int num_threads,
-      std::unique_ptr<Clusterer> clusterer
+      SelectedClusterer clusterer
   );
 
   void initialize_impl(const Graph *graph) override;
@@ -67,7 +67,7 @@ protected:
   std::span<const NodeID> _input_communities;
   std::vector<StaticArray<NodeID>> _communities_hierarchy;
 
-  std::unique_ptr<Clusterer> _clustering_algorithm;
+  SelectedClusterer _clustering_algorithm;
 
   contraction::MemoryContext _contraction_m_ctx{};
 };

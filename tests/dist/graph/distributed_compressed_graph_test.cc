@@ -8,8 +8,9 @@
 
 #include "tests/dist/distributed_graph_factories.h"
 
-#include "kaminpar-dist/graph/distributed_compressed_graph.h"
+#include "kaminpar-dist/component_selection.h"
 #include "kaminpar-dist/dkaminpar.h"
+#include "kaminpar-dist/graph/distributed_compressed_graph.h"
 #include "kaminpar-dist/graph/synchronization.h"
 
 #include "kaminpar-common/graph_compression/compressed_neighborhoods_builder.h"
@@ -94,6 +95,24 @@ template <typename T>
   }
 
   return compressed_graph;
+}
+
+TEST(DistributedCompressedGraphTest, RefinerSelectionChecksStorageWhenBindingEachLevel) {
+  DistributedGraph csr = testing::make_path(8);
+  DistributedGraph compressed(
+      std::make_unique<DistributedCompressedGraph>(compress(csr.csr_graph()))
+  );
+  auto ctx = create_default_context();
+  ctx.partition.setup(csr.csr_graph(), 2, 0.1);
+  ctx.refinement.algorithms = {RefinementAlgorithm::NOOP, RefinementAlgorithm::JET_REFINER};
+  auto factory = selection::create_refiner(ctx);
+  DistributedPartitionedGraph csr_partition(&csr, 2, StaticArray<BlockID>(csr.total_n()));
+  DistributedPartitionedGraph compressed_partition(
+      &compressed, 2, StaticArray<BlockID>(compressed.total_n())
+  );
+  EXPECT_NO_THROW(factory->create(csr_partition, ctx.partition));
+  EXPECT_THROW(factory->create(compressed_partition, ctx.partition), std::invalid_argument);
+  EXPECT_NO_THROW(factory->create(csr_partition, ctx.partition));
 }
 
 static void test_compressed_graph_size(const DistributedCSRGraph &graph) {

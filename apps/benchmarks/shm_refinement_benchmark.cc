@@ -19,9 +19,9 @@
 
 #include "kaminpar-io/kaminpar_io.h"
 
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/context.h"
 #include "kaminpar-shm/graph/partitioned_graph.h"
-#include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/metrics.h"
 
@@ -122,7 +122,7 @@ int main(int argc, char *argv[]) {
   print_statistics();
   LOG;
 
-  std::unique_ptr<Refiner> refiner = factory::create_refiner(ctx);
+  std::unique_ptr<Refiner> refiner = selection::create_refiner(ctx);
 
   ENABLE_HEAP_PROFILER();
   GLOBAL_TIMER.reset();

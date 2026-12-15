@@ -9,12 +9,13 @@
 
 #include <vector>
 
+#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/coarsening/clusterer.h"
 #include "kaminpar-dist/coarsening/coarsener.h"
 #include "kaminpar-dist/coarsening/contraction.h"
+#include "kaminpar-dist/dkaminpar.h"
 #include "kaminpar-dist/graph/distributed_graph.h"
 #include "kaminpar-dist/graph/distributed_partitioned_graph.h"
-#include "kaminpar-dist/dkaminpar.h"
 
 namespace kaminpar::dist {
 
@@ -23,7 +24,7 @@ public:
   GlobalClusterCoarsener(
       const CoarseningContext &config,
       const PartitionContext &partition,
-      std::unique_ptr<Clusterer> clusterer
+      SelectedClusterer clusterer
   );
 
   void initialize(const DistributedGraph *graph) final;
@@ -45,7 +46,7 @@ private:
   const PartitionContext &_partition;
 
   const DistributedGraph *_input_graph = nullptr;
-  std::unique_ptr<Clusterer> _clusterer;
+  SelectedClusterer _clusterer;
   std::vector<std::unique_ptr<CoarseGraph>> _graph_hierarchy;
 };
 

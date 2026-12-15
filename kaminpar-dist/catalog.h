@@ -12,6 +12,7 @@
 #include "kaminpar-dist/dkaminpar.h"
 
 #include "kaminpar-common/component.h"
+#include "kaminpar-common/component_instance.h"
 #include "kaminpar-common/datastructures/static_array.h"
 
 namespace kaminpar::dist {
@@ -19,6 +20,8 @@ namespace kaminpar::dist {
 class Coarsener;
 class CoarseGraph;
 class Clusterer;
+struct ClusteringComponent;
+using SelectedClusterer = component::Instance<ClusteringComponent, Clusterer>;
 class Partitioner;
 class InitialPartitioner;
 class GlobalRefinerFactory;
@@ -27,7 +30,7 @@ struct CoarsenerComponent {
   std::string_view name;
   component::Capabilities capabilities;
   std::unique_ptr<Coarsener> (*make)(
-      const CoarseningContext &, const PartitionContext &, std::unique_ptr<Clusterer>
+      const CoarseningContext &, const PartitionContext &, SelectedClusterer
   );
 };
 

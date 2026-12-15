@@ -25,16 +25,15 @@ namespace kaminpar::shm {
 
 class DeepMultilevelPartitioner : public Partitioner {
 public:
-  DeepMultilevelPartitioner(const Graph &input_graph, const Context &input_ctx);
+  DeepMultilevelPartitioner(
+      const Graph &input_graph, const Context &input_ctx, const PreviousPartition *previous
+  );
 
   DeepMultilevelPartitioner(const DeepMultilevelPartitioner &) = delete;
   DeepMultilevelPartitioner &operator=(const DeepMultilevelPartitioner &) = delete;
 
   DeepMultilevelPartitioner(DeepMultilevelPartitioner &&) = delete;
   DeepMultilevelPartitioner &operator=(DeepMultilevelPartitioner &&) = delete;
-
-  void
-  use_communities(std::span<const NodeID> communities, const PartitionContext &community_p_ctx);
 
   PartitionedGraph partition() final;
 

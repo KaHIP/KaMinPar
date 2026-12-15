@@ -8,7 +8,7 @@
 #include "kaminpar-dist/coarsening/global_cluster_coarsener.h"
 
 #include "kaminpar-dist/catalog.h"
-#include "kaminpar-dist/coarsening/contraction/global_cluster_contraction.h"
+#include "kaminpar-dist/component_selection.h"
 #include "kaminpar-dist/graph/distributed_graph.h"
 #include "kaminpar-dist/graph/distributed_partitioned_graph.h"
 #include "kaminpar-dist/logger.h"
@@ -24,15 +24,14 @@ SET_DEBUG(false);
 }
 
 GlobalClusterCoarsener::GlobalClusterCoarsener(
-    const CoarseningContext &config,
-    const PartitionContext &partition,
-    std::unique_ptr<Clusterer> clusterer
+    const CoarseningContext &config, const PartitionContext &partition, SelectedClusterer clusterer
 )
     : _config(config),
       _partition(partition),
       _clusterer(std::move(clusterer)) {}
 
 void GlobalClusterCoarsener::initialize(const DistributedGraph *graph) {
+  component::require_storage(global_coarsener_component, graph->storage());
   _input_graph = graph;
   _graph_hierarchy.clear();
 }
@@ -43,10 +42,11 @@ bool GlobalClusterCoarsener::coarsen() {
   const DistributedGraph &graph = current();
 
   StaticArray<GlobalNodeID> clustering(graph.total_n(), static_array::noinit);
-  _clusterer->set_max_cluster_weight(max_cluster_weight());
-  _clusterer->cluster(clustering, graph);
+  auto &clusterer = _clusterer.bind({.storage = graph.storage()});
+  clusterer.set_max_cluster_weight(max_cluster_weight());
+  clusterer.cluster(clustering, graph);
 
-  auto coarse_graph = global_contraction_component.contract(graph, clustering, _config);
+  auto coarse_graph = selection::contract_clustering(graph, clustering, _config);
   KASSERT(
       debug::validate_graph(coarse_graph->get()),
       "invalid graph after global cluster contraction",
@@ -118,7 +118,7 @@ constinit const CoarsenerComponent global_coarsener_component{
          .restricted_communities = false},
     .make = [](const CoarseningContext &config,
                const PartitionContext &partition,
-               std::unique_ptr<Clusterer> clusterer) -> std::unique_ptr<Coarsener> {
+               SelectedClusterer clusterer) -> std::unique_ptr<Coarsener> {
       return std::make_unique<GlobalClusterCoarsener>(config, partition, std::move(clusterer));
     },
 };

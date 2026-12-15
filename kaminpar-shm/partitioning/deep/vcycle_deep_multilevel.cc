@@ -7,9 +7,9 @@
  ******************************************************************************/
 #include "kaminpar-shm/partitioning/deep/vcycle_deep_multilevel.h"
 
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/partitioning/catalog.h"
-#include "kaminpar-shm/partitioning/deep/deep_multilevel.h"
 #include "kaminpar-shm/partitioning/partition_utils.h"
 
 namespace kaminpar::shm {
@@ -92,19 +92,17 @@ PartitionedGraph VcycleDeepMultilevelPartitioner::partition() {
       DBG << "w(" << b << "): max: " << ctx.partition.max_block_weight(b);
     }
 
-    if (communities.empty()) {
-      ctx.partitioning.deep_initial_partitioning_mode =
-          DeepInitialPartitioningMode::ASYNCHRONOUS_PARALLEL;
-    } else {
+    auto partitioner = [&] {
+      if (communities.empty()) {
+        ctx.partitioning.deep_initial_partitioning_mode =
+            DeepInitialPartitioningMode::ASYNCHRONOUS_PARALLEL;
+        return selection::create_partitioner(_input_graph, ctx);
+      }
       ctx.partitioning.deep_initial_partitioning_mode = DeepInitialPartitioningMode::COMMUNITIES;
-    }
-
-    DeepMultilevelPartitioner partitioner(_input_graph, ctx);
-    partitioner.enable_metrics_output();
-    if (i > 0) {
-      partitioner.use_communities(communities, prev_p_ctx);
-    }
-    PartitionedGraph p_graph = partitioner.partition();
+      return selection::create_deep_partitioner(_input_graph, ctx, {communities, prev_p_ctx});
+    }();
+    partitioner->enable_metrics_output();
+    PartitionedGraph p_graph = partitioner->partition();
 
     DBG << "Block weights: ";
     for (const BlockID b : p_graph.blocks()) {
@@ -159,7 +157,9 @@ constinit const PartitionerComponent vcycle_scheme{
          .minimum_weights = component::MinimumWeights::SUPPORTED,
          .restricted_communities = true},
     .power_of_two_blocks_only = false,
-    .create = [](const Graph &graph, const Context &ctx) -> std::unique_ptr<Partitioner> {
+    .create = [](const Graph &graph,
+                 const Context &ctx,
+                 const PreviousPartition *) -> std::unique_ptr<Partitioner> {
       return std::make_unique<VcycleDeepMultilevelPartitioner>(graph, ctx);
     },
 };

@@ -11,8 +11,8 @@
 #include <algorithm>
 
 #include "kaminpar-shm/coarsening/components.h"
-#include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"
@@ -31,7 +31,7 @@ AbstractClusterCoarsener::AbstractClusterCoarsener(
     const CoarseningContext &config,
     const PartitionContext &p_ctx,
     int num_threads,
-    std::unique_ptr<Clusterer> clusterer
+    SelectedClusterer clusterer
 )
     : Coarsener(config.algorithm),
       _num_threads(num_threads),
@@ -67,7 +67,7 @@ void AbstractClusterCoarsener::release_allocated_memory() {
   SCOPED_HEAP_PROFILER("Deallocation");
   SCOPED_TIMER("Deallocation");
 
-  _clustering_algorithm.reset();
+  _clustering_algorithm.worker.reset();
 
   _contraction_m_ctx.free();
 }
@@ -107,14 +107,18 @@ void AbstractClusterCoarsener::compute_clustering_for_current_graph(
 
   DBG << "Coarsening graph with " << prev_n << " nodes";
 
+  auto &clusterer = _clustering_algorithm.bind({
+      .storage = current().storage(),
+      .minimum_weights = _p_ctx.has_min_block_weights(),
+      .restricted_communities = !_input_communities.empty(),
+  });
+
   START_HEAP_PROFILER("Label Propagation");
   START_TIMER("Label Propagation");
 
-  if (!_input_communities.empty()) {
-    _clustering_algorithm->set_communities(current_communities());
-  }
+  clusterer.set_communities(current_communities());
 
-  _clustering_algorithm->set_max_cluster_weight(
+  clusterer.set_max_cluster_weight(
       compute_max_cluster_weight<NodeWeight>(_c_ctx, _p_ctx, prev_n, total_node_weight)
   );
 
@@ -141,10 +145,10 @@ void AbstractClusterCoarsener::compute_clustering_for_current_graph(
     }
 
     DBG << "Desired cluster count: " << desired_cluster_count;
-    _clustering_algorithm->set_desired_cluster_count(desired_cluster_count);
+    clusterer.set_desired_cluster_count(desired_cluster_count);
   }
 
-  _clustering_algorithm->compute_clustering(clustering, current(), free_allocated_memory);
+  clusterer.compute_clustering(clustering, current(), free_allocated_memory);
   STOP_TIMER();
   STOP_HEAP_PROFILER();
 }
@@ -176,7 +180,9 @@ void AbstractClusterCoarsener::contract_current_graph_and_push(StaticArray<NodeI
   START_TIMER("Contract graph");
 
   push_level(
-      contract_clustering(current(), std::move(clustering), _c_ctx.contraction, _contraction_m_ctx)
+      selection::contract_clustering(
+          current(), std::move(clustering), _c_ctx.contraction, _contraction_m_ctx
+      )
   );
 
   STOP_TIMER();

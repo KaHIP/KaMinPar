@@ -11,11 +11,11 @@
 #include <cmath>
 #include <optional>
 
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/context.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h" // IWYU pragma: export
 #include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/graph/partitioned_graph.h"
-#include "kaminpar-shm/factories.h"
-#include "kaminpar-shm/graph/compressed_graph_builder.h" // IWYU pragma: export
 #include "kaminpar-shm/graph/permutator.h"
 #include "kaminpar-shm/metrics.h"
 
@@ -454,7 +454,7 @@ EdgeWeight KaMinPar::compute_partition(std::span<BlockID> partition) try {
 
   // Perform actual partitioning
   PartitionedGraph p_graph = [&] {
-    auto partitioner = factory::create_partitioner(*_graph_ptr, _ctx);
+    auto partitioner = selection::create_partitioner(*_graph_ptr, _ctx);
     if (_output_level >= OutputLevel::DEBUG) {
       partitioner->enable_metrics_output();
     }

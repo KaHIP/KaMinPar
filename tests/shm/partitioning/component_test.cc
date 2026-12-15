@@ -8,8 +8,8 @@
 
 #include "tests/shm/graph_factories.h"
 
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/context.h"
-#include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_pool_bipartitioner.h"
@@ -58,11 +58,11 @@ TEST(PartitioningComponentsTest, BuiltinNamesResolveToTheConstructedScheme) {
     SCOPED_TRACE(scheme.name);
     ctx.partitioning.mode = names.at(std::string(scheme.name));
     EXPECT_EQ(ctx.partitioning.mode, scheme.id);
-    ASSERT_NE(factory::create_partitioner(graph, ctx), nullptr);
+    ASSERT_NE(selection::create_partitioner(graph, ctx), nullptr);
   }
   ctx.partition.setup(graph, 3, 0.1);
   EXPECT_THROW(
-      factory::create_partitioner(graph, ctx, PartitioningMode::RB), std::invalid_argument
+      selection::create_partitioner(graph, ctx, PartitioningMode::RB), std::invalid_argument
   );
 }
 
@@ -79,6 +79,20 @@ TEST(PartitioningComponentsTest, InitialPortfolioUsesLegacySwitchesOrExplicitMem
   EXPECT_EQ(selected_initial_bipartitioners(pool), pool.algorithms);
   pool.algorithms.push_back(Algorithm::RANDOM);
   EXPECT_THROW((void)InitialPoolBipartitioner(pool), std::invalid_argument);
+}
+
+TEST(PartitioningComponentsTest, ReusedInitialPortfolioChecksTheCurrentSubproblem) {
+  const Graph graph = make_grid_graph(4, 4);
+  const Graph compressed = compress(graph.csr_graph());
+  auto config = create_default_context().initial_partitioning.pool;
+  config.algorithms = {InitialBipartitioningAlgorithm::RANDOM};
+  InitialPoolBipartitioner pool(config);
+  PartitionContext partition;
+  partition.setup(graph, 2, 0.1);
+  EXPECT_NO_THROW(pool.init(graph, partition));
+  EXPECT_THROW(pool.init(compressed, partition), std::invalid_argument);
+  partition.setup_min_block_weights({1, 1});
+  EXPECT_THROW(pool.init(graph, partition), std::invalid_argument);
 }
 
 TEST(PartitioningComponentsTest, EachInitialAlgorithmBuildsABipartition) {
@@ -143,12 +157,13 @@ TEST(PartitioningComponentsTest, OwnedBipartitionSurvivesCompressedWorkspaceReus
 
 TEST(PartitioningComponentsTest, InitialRefinerNamesAndSequentialFlowDefaults) {
   auto config = create_default_context().initial_partitioning;
-  for (const auto *refinement : {&config.pool.refinement, &config.refinement}) {
+  for (auto *refinement : {&config.pool.refinement, &config.refinement}) {
     EXPECT_TRUE(refinement->twoway_flow.run_sequentially);
     EXPECT_FALSE(refinement->twoway_flow.scheduler.parallel);
     for (const auto &entry : initial_refiner_components()) {
       EXPECT_EQ(get_initial_refinement_algorithms().at(std::string(entry.name)), entry.id);
-      EXPECT_NE(entry.create(*refinement), nullptr);
+      refinement->algorithms = {entry.id};
+      EXPECT_NE(selection::create_initial_refiner(*refinement), nullptr);
     }
   }
 }
@@ -165,7 +180,7 @@ TEST(PartitioningComponentsTest, ReplicatedDeepPartitionSurvivesWorkerReuseInASm
     for (const bool lazy : {true, false}) {
       SCOPED_TRACE(lazy);
       ctx.partitioning.use_lazy_subgraph_memory = lazy;
-      const auto result = factory::create_partitioner(graph, ctx)->partition();
+      const auto result = selection::create_partitioner(graph, ctx)->partition();
       ASSERT_EQ(&result.graph(), &graph);
       ASSERT_EQ(result.k(), ctx.partition.k);
 
@@ -187,13 +202,13 @@ TEST(PartitioningComponentsTest, NestedInitialPrerequisitesAreCheckedBeforeConst
   auto ctx = create_default_context();
   ctx.partition.setup(graph, 3, 0.1);
   EXPECT_THROW(
-      factory::create_partitioner(graph, ctx, PartitioningMode::KWAY), std::invalid_argument
+      selection::create_partitioner(graph, ctx, PartitioningMode::KWAY), std::invalid_argument
   );
   ctx.partitioning.kway_initial_partitioning_mode = KwayInitialPartitioningMode::SEQUENTIAL;
-  EXPECT_NO_THROW(factory::create_partitioner(graph, ctx, PartitioningMode::KWAY));
+  EXPECT_NO_THROW(selection::create_partitioner(graph, ctx, PartitioningMode::KWAY));
   ctx.partitioning.deep_initial_partitioning_mode = DeepInitialPartitioningMode::COMMUNITIES;
   EXPECT_THROW(
-      factory::create_partitioner(graph, ctx, PartitioningMode::DEEP), std::invalid_argument
+      selection::create_partitioner(graph, ctx, PartitioningMode::DEEP), std::invalid_argument
   );
 }
 

@@ -10,10 +10,9 @@
 #include "tests/shm/graph_factories.h"
 #include "tests/shm/graph_helpers.h"
 
-#include "kaminpar-shm/factories.h"
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/metrics.h"
-#include "kaminpar-shm/partitioning/deep/deep_multilevel.h"
 #include "kaminpar-shm/refinement/balancer/multi_queue_overload_balancer.h"
 #include "kaminpar-shm/refinement/balancer/overload_balancer.h"
 #include "kaminpar-shm/refinement/catalog.h"
@@ -37,9 +36,8 @@ TEST(RefinerCapabilitiesTest, RestrictedVCycleAcceptsAMixedRefinementPipeline) {
     communities[u] = u / 8;
   }
   tbb::task_arena(1).execute([&] {
-    DeepMultilevelPartitioner partitioner(graph, ctx);
-    partitioner.use_communities(communities, community_ctx);
-    const auto result = partitioner.partition();
+    auto partitioner = selection::create_deep_partitioner(graph, ctx, {communities, community_ctx});
+    const auto result = partitioner->partition();
     for (NodeID u = 0; u < graph.n(); ++u) {
       EXPECT_EQ(result.block(u) / 2, communities[u]);
     }
@@ -53,7 +51,7 @@ TEST(RefinerCapabilitiesTest, OptedOutStageResumesWhenCommunitiesAreCleared) {
   ctx.partition.setup_min_block_weights({3, 1});
   auto stage = component::lookup(refiner_components(), RefinementAlgorithm::LABEL_PROPAGATION);
   stage.capabilities.restricted_communities = false;
-  auto refiner = make_refiner(stage, {ctx.refinement, ctx.partition, ctx.parallel});
+  auto refiner = selection::create_refiner(stage, {ctx.refinement, ctx.partition, ctx.parallel});
   auto result = make_p_graph(graph, 2, {0, 0, 1});
   const std::vector<NodeID> communities{0, 0, 0};
 
@@ -86,7 +84,7 @@ TEST(RefinerCapabilitiesTest, SkipsTwoWayFlowOnCompressedLevel) {
   EXPECT_FALSE(flow.capabilities.supports_storage(component::Storage::COMPRESSED));
   for (int pipeline_size = 1; pipeline_size <= 2; ++pipeline_size) {
     ctx.refinement.algorithms.resize(pipeline_size, RefinementAlgorithm::TWOWAY_FLOW);
-    auto refiner = factory::create_refiner(ctx);
+    auto refiner = selection::create_refiner(ctx);
     refiner->initialize(p_graph.graph());
     EXPECT_FALSE(refiner->refine(p_graph, ctx.partition));
   }
@@ -102,7 +100,7 @@ TEST(RefinerCapabilitiesTest, RejectsUnsupportedActiveMinimumBeforeCallingRefine
   auto partition = make_p_graph(graph, 2, std::vector<BlockID>(graph.n(), 0));
   auto entry = component::lookup(refiner_components(), RefinementAlgorithm::NOOP);
   entry.capabilities.minimum_weights = component::MinimumWeights::UNSUPPORTED;
-  auto refiner = make_refiner(entry, {ctx.refinement, ctx.partition, ctx.parallel});
+  auto refiner = selection::create_refiner(entry, {ctx.refinement, ctx.partition, ctx.parallel});
   refiner->initialize(partition.graph());
   EXPECT_NO_THROW(refiner->refine(partition, ctx.partition));
   ctx.partition.setup_min_block_weights({1, 1});
@@ -120,7 +118,7 @@ TEST(RefinerPreparationTest, LpStagesUseTheCurrentPartitionAfterPreparingEitherS
       Context ctx = create_default_context();
       ctx.parallel.num_threads = 1;
       ctx.refinement.algorithms = {algorithm};
-      auto refiner = factory::create_refiner(ctx);
+      auto refiner = selection::create_refiner(ctx);
       for (const Graph *graph : {&csr, &compressed, &csr}) {
         for (const BlockID source : {0u, 1u}) {
           const BlockID target = 1 - source;

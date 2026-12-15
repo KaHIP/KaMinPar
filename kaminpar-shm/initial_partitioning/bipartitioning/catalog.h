@@ -12,6 +12,7 @@
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/component.h"
+#include "kaminpar-common/component_instance.h"
 
 namespace kaminpar::shm {
 
@@ -24,6 +25,9 @@ struct InitialBipartitionerComponent {
   bool InitialPoolPartitionerContext::*enabled_in_default_portfolio;
   std::unique_ptr<InitialFlatBipartitioner> (*create)(const InitialPoolPartitionerContext &);
 };
+
+using InitialBipartitionerCandidate =
+    component::Instance<InitialBipartitionerComponent, InitialFlatBipartitioner>;
 
 extern const InitialBipartitionerComponent bfs_alternating_component;
 extern const InitialBipartitionerComponent bfs_lighter_block_component;

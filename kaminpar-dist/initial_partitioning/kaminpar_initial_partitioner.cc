@@ -10,8 +10,8 @@
 #include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/logger.h"
 
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/graph.h"
-#include "kaminpar-shm/factories.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/datastructures/scalable_vector.h"
@@ -60,7 +60,7 @@ shm::PartitionedGraph KaMinParInitialPartitioner::initial_partition(
       ENABLE_TIMERS();
     }
   } restore{was_quiet};
-  return shm::factory::create_partitioner(graph, shm_ctx)->partition();
+  return shm::selection::create_partitioner(graph, shm_ctx)->partition();
 }
 
 constinit const InitialPartitionerComponent kaminpar_initial_partitioner_component{

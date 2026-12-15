@@ -21,13 +21,13 @@
 
 #include "kaminpar-mpi/wrapper.h"
 
+#include "kaminpar-dist/component_selection.h"
 #include "kaminpar-dist/context_io.h"
+#include "kaminpar-dist/graph/csr_import.h"
 #include "kaminpar-dist/graph/distributed_compressed_graph.h"
 #include "kaminpar-dist/graph/distributed_csr_graph.h"
 #include "kaminpar-dist/graph/distributed_graph.h"
 #include "kaminpar-dist/graph/ghost_node_mapper.h"
-#include "kaminpar-dist/factories.h"
-#include "kaminpar-dist/graph/csr_import.h"
 #include "kaminpar-dist/graph/rearrangement.h"
 #include "kaminpar-dist/graph/synchronization.h"
 #include "kaminpar-dist/heap_profiler.h"
@@ -567,7 +567,7 @@ GlobalEdgeWeight dKaMinPar::compute_partition(const std::span<BlockID> partition
   }
   auto p_graph = [&] {
     try {
-      auto partitioner = factory::create_partitioner(_ctx, graph);
+      auto partitioner = selection::create_partitioner(_ctx, graph);
       if (_output_level >= OutputLevel::DEBUG) {
         partitioner->enable_graph_stats_output();
       }

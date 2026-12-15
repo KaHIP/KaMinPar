@@ -3,6 +3,7 @@
 #include "tests/shm/matchers.h"
 
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/permutator.h"
 #include "kaminpar-shm/graph/subgraph_extractor.h"
 
@@ -24,7 +25,7 @@ TEST(ClusterContractionTest, ContractingToSingleNodeWorks) {
   for (const NodeID cluster : {0, 1, 2, 3}) {
     StaticArray<NodeID> clustering =
         static_array::create<NodeID>({cluster, cluster, cluster, cluster});
-    auto coarsened = contract_clustering(
+    auto coarsened = selection::contract_clustering(
         graph,
         std::move(clustering),
         {
@@ -51,7 +52,7 @@ TEST(ClusterContractionTest, ContractingToSingletonsWorks) {
   graph.csr_graph().update_total_node_weight();
 
   StaticArray<NodeID> clustering = static_array::create<NodeID>({0, 1, 2, 3});
-  auto coarsened = contract_clustering(
+  auto coarsened = selection::contract_clustering(
       graph,
       std::move(clustering),
       {
@@ -81,7 +82,7 @@ TEST(ClusterContractionTest, ContractingAllNodesButOneWorks) {
   // |  |
   // 2--3
   StaticArray<NodeID> clustering = static_array::create<NodeID>({0, 1, 1, 1});
-  auto coarsened = contract_clustering(
+  auto coarsened = selection::contract_clustering(
       graph,
       std::move(clustering),
       {
@@ -112,7 +113,7 @@ TEST(ClusterContractionTest, ContractingGridHorizontallyWorks) {
   graph.csr_graph().update_total_node_weight();
 
   StaticArray<NodeID> clustering = static_array::create<NodeID>({0, 1, 2, 3, 0, 1, 2, 3});
-  auto coarsened = contract_clustering(
+  auto coarsened = selection::contract_clustering(
       graph,
       std::move(clustering),
       {
@@ -147,7 +148,7 @@ TEST(ClusterContractionTest, ContractingGridVerticallyWorks) {
   graph.csr_graph().update_total_node_weight();
 
   StaticArray<NodeID> clustering = static_array::create<NodeID>({0, 0, 2, 2, 4, 4, 6, 6});
-  auto coarsened = contract_clustering(
+  auto coarsened = selection::contract_clustering(
       graph,
       std::move(clustering),
       {
