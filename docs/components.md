@@ -1,15 +1,15 @@
 # Partitioning components
 
-Each component family has a catalog of algorithm IDs, constructors and
-capabilities. Use the shared-memory or distributed `component_selection.h`
-entry points to construct a configured algorithm, including children of another
-algorithm. The selectors check prerequisites known at construction, such as a
-power-of-two block count or a previous partition for a deep V-cycle pass.
+Use a family's `catalog.h` to look up algorithm IDs, names and capabilities.
+Only the selectors can invoke the catalog's factories. Include the shared-memory
+or distributed `component_selection.h` and the interface of the component you
+want to construct. The selectors check prerequisites known at construction,
+such as a power-of-two block count or a previous partition for a deep V-cycle pass.
 
-A reusable worker checks its capabilities against the graph and constraints of
-the current invocation. For example, the shared-memory initial bipartitioners
-receive the bounds for their two-way subproblem, and a distributed refiner binds
-to the graph at each level.
+Bind a reusable worker to the inputs of each invocation. `bind(graph)` checks
+the current graph representation. `bind(graph, partition)` also checks minimum
+block weights for the current subproblem. `bind(graph, partition, communities)`
+additionally checks whether the worker can respect a nonempty community assignment.
 
 Storage describes the input graph at a stage. Use `Storage::ANY` when the
 component accepts every graph representation supported by the framework. For

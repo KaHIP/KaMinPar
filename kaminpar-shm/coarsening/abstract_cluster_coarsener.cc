@@ -10,7 +10,7 @@
 
 #include <algorithm>
 
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/kaminpar.h"
@@ -107,16 +107,13 @@ void AbstractClusterCoarsener::compute_clustering_for_current_graph(
 
   DBG << "Coarsening graph with " << prev_n << " nodes";
 
-  auto &clusterer = _clustering_algorithm.bind({
-      .storage = current().storage(),
-      .minimum_weights = _p_ctx.has_min_block_weights(),
-      .restricted_communities = !_input_communities.empty(),
-  });
+  const auto communities = current_communities();
+  auto &clusterer = _clustering_algorithm.bind(current(), _p_ctx, communities);
 
   START_HEAP_PROFILER("Label Propagation");
   START_TIMER("Label Propagation");
 
-  clusterer.set_communities(current_communities());
+  clusterer.set_communities(communities);
 
   clusterer.set_max_cluster_weight(
       compute_max_cluster_weight<NodeWeight>(_c_ctx, _p_ctx, prev_n, total_node_weight)

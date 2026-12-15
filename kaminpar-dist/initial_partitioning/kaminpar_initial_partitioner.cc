@@ -13,6 +13,7 @@
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/kaminpar.h"
+#include "kaminpar-shm/partitioning/partitioner.h"
 
 #include "kaminpar-common/datastructures/scalable_vector.h"
 #include "kaminpar-common/datastructures/static_array.h"

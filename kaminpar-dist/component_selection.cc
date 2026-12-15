@@ -8,13 +8,19 @@
 #include "kaminpar-dist/component_selection.h"
 
 #include <memory>
+#include <utility>
 
 #include "kaminpar-dist/catalog.h"
+#include "kaminpar-dist/coarsening/clusterer.h"
+#include "kaminpar-dist/coarsening/coarsener.h"
 #include "kaminpar-dist/coarsening/contraction.h"
 #include "kaminpar-dist/dkaminpar.h"
 #include "kaminpar-dist/graph/distributed_graph.h"
+#include "kaminpar-dist/initial_partitioning/initial_partitioner.h"
+#include "kaminpar-dist/partitioning/partitioner.h"
 #include "kaminpar-dist/refinement/balancer/node_balancer.h"
 #include "kaminpar-dist/refinement/multi_refiner.h"
+#include "kaminpar-dist/refinement/refiner.h"
 
 // Gain caches
 #include "kaminpar-dist/refinement/gains/on_the_fly_gain_cache.h"
@@ -26,11 +32,17 @@
 
 namespace kaminpar::dist::selection {
 
+struct FactoryAccess {
+  template <typename... Args> static auto invoke(const auto &factory, Args &&...args) {
+    return factory._create(std::forward<Args>(args)...);
+  }
+};
+
 std::unique_ptr<Partitioner>
 create_partitioner(const Context &ctx, const DistributedGraph &graph, const PartitioningMode mode) {
   const auto &scheme = component::lookup(partitioner_components(), mode);
   component::require_storage(scheme, graph.storage());
-  return scheme.make(ctx, graph);
+  return FactoryAccess::invoke(scheme.make, ctx, graph);
 }
 
 std::unique_ptr<Partitioner> create_partitioner(const Context &ctx, const DistributedGraph &graph) {
@@ -44,13 +56,11 @@ public:
   CheckedInitialPartitioner(
       const InitialPartitionerComponent &entry, const InitialPartitioningContext &config
   )
-      : _selected{entry, entry.make(config)} {}
+      : _selected{entry, FactoryAccess::invoke(entry.make, config)} {}
 
   shm::PartitionedGraph
   initial_partition(const shm::Graph &graph, const shm::PartitionContext &partition) final {
-    return _selected
-        .bind({.storage = graph.storage(), .minimum_weights = partition.has_min_block_weights()})
-        .initial_partition(graph, partition);
+    return _selected.bind(graph, partition).initial_partition(graph, partition);
   }
 
 private:
@@ -66,7 +76,7 @@ public:
 
   std::unique_ptr<GlobalRefiner>
   create(DistributedPartitionedGraph &graph, const PartitionContext &partition) final {
-    return _selected.bind({.storage = graph.graph().storage()}).create(graph, partition);
+    return _selected.bind(graph.graph()).create(graph, partition);
   }
 
 private:
@@ -89,7 +99,7 @@ std::unique_ptr<InitialPartitioner> create_initial_partitioner(const Context &ct
 std::unique_ptr<GlobalRefinerFactory>
 create_refiner(const Context &ctx, const RefinementAlgorithm algorithm) {
   const auto &entry = component::lookup(refiner_components(), algorithm);
-  return std::make_unique<CheckedRefinerFactory>(entry, entry.make(ctx));
+  return std::make_unique<CheckedRefinerFactory>(entry, FactoryAccess::invoke(entry.make, ctx));
 }
 
 std::unique_ptr<GlobalRefinerFactory> create_refiner(const Context &ctx) {
@@ -153,7 +163,9 @@ create_refiner_with_decoupled_gain_cache<LazyCompactHashingGainCache<Distributed
 #endif // KAMINPAR_EXPERIMENTAL
 
 std::unique_ptr<Coarsener> create_coarsener(const Context &ctx) {
-  return global_coarsener_component.make(ctx.coarsening, ctx.partition, create_clusterer(ctx));
+  return FactoryAccess::invoke(
+      global_coarsener_component.make, ctx.coarsening, ctx.partition, create_clusterer(ctx)
+  );
 }
 
 SelectedClusterer create_clusterer(
@@ -162,7 +174,7 @@ SelectedClusterer create_clusterer(
     const ClusteringAlgorithm algorithm
 ) {
   const auto &entry = component::lookup(clustering_components(), algorithm);
-  return {entry, entry.make(config, parallel)};
+  return {entry, FactoryAccess::invoke(entry.make, config, parallel)};
 }
 
 SelectedClusterer create_clusterer(const Context &ctx) {
@@ -175,7 +187,7 @@ std::unique_ptr<CoarseGraph> contract_clustering(
     const CoarseningContext &config
 ) {
   component::require_storage(global_contraction_component, graph.storage());
-  return global_contraction_component.contract(graph, clustering, config);
+  return FactoryAccess::invoke(global_contraction_component.contract, graph, clustering, config);
 }
 
 } // namespace kaminpar::dist::selection

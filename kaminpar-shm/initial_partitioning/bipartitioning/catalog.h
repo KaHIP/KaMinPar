@@ -5,14 +5,12 @@
 #pragma once
 
 #include <iosfwd>
-#include <memory>
 #include <span>
 #include <string_view>
 
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/component.h"
-#include "kaminpar-common/component_instance.h"
 
 namespace kaminpar::shm {
 
@@ -23,11 +21,8 @@ struct InitialBipartitionerComponent {
   std::string_view name;
   component::Capabilities capabilities;
   bool InitialPoolPartitionerContext::*enabled_in_default_portfolio;
-  std::unique_ptr<InitialFlatBipartitioner> (*create)(const InitialPoolPartitionerContext &);
+  component::Factory<InitialFlatBipartitioner, const InitialPoolPartitionerContext &> create;
 };
-
-using InitialBipartitionerCandidate =
-    component::Instance<InitialBipartitionerComponent, InitialFlatBipartitioner>;
 
 extern const InitialBipartitionerComponent bfs_alternating_component;
 extern const InitialBipartitionerComponent bfs_lighter_block_component;

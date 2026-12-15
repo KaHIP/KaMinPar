@@ -1,8 +1,8 @@
 /**
- * @file kaminpar-shm/coarsening/components.cc
+ * @file kaminpar-shm/coarsening/catalog.cc
  * @brief Registers shared-memory coarseners, clusterers and contraction kernels.
  */
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
 
 #include "kaminpar-shm/coarsening/clusterer.h"
 // Clusterings

@@ -4,7 +4,7 @@
  */
 #include "kaminpar-shm/coarsening/coarsener.h"
 
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
 
 #include "kaminpar-common/component_instance.h"
 

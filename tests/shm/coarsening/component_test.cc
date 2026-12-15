@@ -6,7 +6,8 @@
 
 #include "tests/shm/graph_factories.h"
 
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
+#include "kaminpar-shm/coarsening/coarsener.h"
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/context.h"
 #include "kaminpar-shm/graph/compressed_graph_builder.h"

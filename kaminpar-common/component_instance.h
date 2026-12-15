@@ -34,17 +34,9 @@ template <typename Entry> void require_communities(const Entry &entry, const boo
   }
 }
 
-struct Requirements {
-  Storage storage;
-  bool minimum_weights = false;
-  bool restricted_communities = false;
-};
-
-template <typename Entry>
-void require_capabilities(const Entry &entry, const Requirements required) {
-  require_storage(entry, required.storage);
-  require_minimum_weights(entry, required.minimum_weights);
-  require_communities(entry, required.restricted_communities);
+void require_capabilities(const auto &entry, const auto &graph, const auto &partition) {
+  require_storage(entry, graph.storage());
+  require_minimum_weights(entry, partition.has_min_block_weights());
 }
 
 // Bind a reused implementation to the requirements of its current invocation.
@@ -52,9 +44,20 @@ template <typename Entry, typename Worker> struct Instance {
   const Entry &component;
   std::unique_ptr<Worker> worker;
 
-  Worker &bind(const Requirements required) const {
-    require_capabilities(component, required);
+  Worker &bind(const auto &graph) const {
+    require_storage(component, graph.storage());
     return *worker;
+  }
+
+  Worker &bind(const auto &graph, const auto &partition) const {
+    require_capabilities(component, graph, partition);
+    return *worker;
+  }
+
+  Worker &bind(const auto &graph, const auto &partition, const auto &communities) const {
+    auto &bound = bind(graph, partition);
+    require_communities(component, !communities.empty());
+    return bound;
   }
 };
 

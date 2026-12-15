@@ -5,6 +5,7 @@
 
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/partitioning/deep/vcycle_deep_multilevel.h"
+#include "kaminpar-shm/partitioning/partitioner.h"
 
 namespace kaminpar::shm::testing {
 

@@ -5,7 +5,6 @@
  */
 #pragma once
 
-#include <memory>
 #include <span>
 #include <string_view>
 
@@ -23,7 +22,7 @@ struct PartitionerComponent {
   std::string_view name;
   component::Capabilities capabilities;
   bool power_of_two_blocks_only;
-  std::unique_ptr<Partitioner> (*create)(const Graph &, const Context &, const PreviousPartition *);
+  component::Factory<Partitioner, const Graph &, const Context &, const PreviousPartition *> create;
 };
 
 extern const PartitionerComponent deep_scheme;

@@ -13,10 +13,12 @@
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/metrics.h"
+#include "kaminpar-shm/partitioning/partitioner.h"
 #include "kaminpar-shm/refinement/balancer/multi_queue_overload_balancer.h"
 #include "kaminpar-shm/refinement/balancer/overload_balancer.h"
 #include "kaminpar-shm/refinement/catalog.h"
 #include "kaminpar-shm/refinement/jet/jet_refiner.h"
+#include "kaminpar-shm/refinement/refiner.h"
 
 namespace kaminpar::shm::testing {
 namespace {

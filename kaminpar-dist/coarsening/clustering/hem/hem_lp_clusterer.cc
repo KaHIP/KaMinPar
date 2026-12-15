@@ -30,16 +30,16 @@ void HEMLPClusterer::set_max_cluster_weight(const GlobalNodeWeight weight) {
 
 void HEMLPClusterer::cluster(StaticArray<GlobalNodeID> &clustering, const DistributedGraph &graph) {
   if (_fallback) {
-    _lp.bind({.storage = graph.storage()}).cluster(clustering, graph);
+    _lp.bind(graph).cluster(clustering, graph);
     return;
   }
 
-  _hem.bind({.storage = graph.storage()}).cluster(clustering, graph);
+  _hem.bind(graph).cluster(clustering, graph);
   // Switch to label propagation if matching shrinks the graph by less than 10%.
   const GlobalNodeID new_size = compute_size_after_matching_contraction(clustering, graph);
   if (1.0 * new_size / graph.global_n() > 0.9) {
     _fallback = true;
-    _lp.bind({.storage = graph.storage()}).cluster(clustering, graph);
+    _lp.bind(graph).cluster(clustering, graph);
   }
 }
 

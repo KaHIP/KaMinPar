@@ -13,7 +13,7 @@
 #include <limits>
 #include <optional>
 
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction_preprocessing.h"
 #include "kaminpar-shm/coarsening/contraction/sparsification_cluster_contraction.h"
@@ -278,7 +278,7 @@ constinit const CoarseningComponent sparsification_cluster_coarsener_component{
             .minimum_weights = component::MinimumWeights::SUPPORTED,
             .restricted_communities = false,
         },
-    .make = selection::make_cluster_coarsener<SparsificationClusterCoarsener>,
+    .make = cluster_coarsener_factory<SparsificationClusterCoarsener>,
 };
 
 } // namespace kaminpar::shm

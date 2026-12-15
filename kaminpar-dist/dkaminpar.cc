@@ -33,6 +33,7 @@
 #include "kaminpar-dist/heap_profiler.h"
 #include "kaminpar-dist/logger.h"
 #include "kaminpar-dist/metrics.h"
+#include "kaminpar-dist/partitioning/partitioner.h"
 #include "kaminpar-dist/timer.h"
 
 #include "kaminpar-shm/kaminpar.h"

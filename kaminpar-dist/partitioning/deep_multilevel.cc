@@ -21,9 +21,11 @@
 #include "kaminpar-dist/graph/distributed_partitioned_graph.h"
 #include "kaminpar-dist/graph/replicator.h"
 #include "kaminpar-dist/graph/subgraph_extractor.h"
+#include "kaminpar-dist/initial_partitioning/initial_partitioner.h"
 #include "kaminpar-dist/logger.h"
 #include "kaminpar-dist/metrics.h"
 #include "kaminpar-dist/partitioning/utilities.h"
+#include "kaminpar-dist/refinement/refiner.h"
 #include "kaminpar-dist/timer.h"
 
 #include "kaminpar-shm/graph/graph.h"

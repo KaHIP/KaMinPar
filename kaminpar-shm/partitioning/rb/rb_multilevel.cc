@@ -7,10 +7,12 @@
  ******************************************************************************/
 #include "kaminpar-shm/partitioning/rb/rb_multilevel.h"
 
+#include "kaminpar-shm/coarsening/coarsener.h"
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/subgraph_extractor.h"
 #include "kaminpar-shm/partitioning/catalog.h"
 #include "kaminpar-shm/partitioning/helper.h"
+#include "kaminpar-shm/refinement/refiner.h"
 
 #include "kaminpar-common/math.h"
 #include "kaminpar-common/timer.h"

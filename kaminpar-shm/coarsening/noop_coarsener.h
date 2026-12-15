@@ -7,8 +7,8 @@
  ******************************************************************************/
 #pragma once
 
+#include "kaminpar-shm/coarsening/catalog.h"
 #include "kaminpar-shm/coarsening/coarsener.h"
-#include "kaminpar-shm/coarsening/components.h"
 #include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"

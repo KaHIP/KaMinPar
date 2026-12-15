@@ -9,20 +9,32 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
+#include "kaminpar-shm/coarsening/clusterer.h"
+#include "kaminpar-shm/coarsening/coarsener.h"
+#include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_flat_bipartitioner.h"
 #include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
 #include "kaminpar-shm/initial_partitioning/refinement/initial_refiner.h"
 #include "kaminpar-shm/partitioning/catalog.h"
+#include "kaminpar-shm/partitioning/partitioner.h"
 #include "kaminpar-shm/refinement/catalog.h"
 #include "kaminpar-shm/refinement/multi_refiner.h"
+#include "kaminpar-shm/refinement/refiner.h"
 
 #include "kaminpar-common/logger.h"
 #include "kaminpar-common/math.h"
 
 namespace kaminpar::shm::selection {
+
+struct FactoryAccess {
+  template <typename... Args> static auto invoke(const auto &factory, Args &&...args) {
+    return factory._create(std::forward<Args>(args)...);
+  }
+};
 
 namespace {
 
@@ -33,18 +45,12 @@ std::unique_ptr<Partitioner> create_partitioner(
     const PreviousPartition *previous
 ) {
   SCOPED_HEAP_PROFILER("Create partitioner");
-  component::require_capabilities(
-      scheme,
-      {
-          .storage = graph.storage(),
-          .minimum_weights = ctx.partition.has_min_block_weights(),
-          .restricted_communities = previous != nullptr,
-      }
-  );
+  component::require_capabilities(scheme, graph, ctx.partition);
+  component::require_communities(scheme, previous != nullptr);
   if (scheme.power_of_two_blocks_only && !math::is_power_of_2(ctx.partition.k)) {
     throw std::invalid_argument(std::string(scheme.name) + " requires k to be a power of two");
   }
-  return scheme.create(graph, ctx, previous);
+  return FactoryAccess::invoke(scheme.create, graph, ctx, previous);
 }
 
 } // namespace
@@ -128,18 +134,18 @@ std::unique_ptr<CoarseGraph> contract_clustering(
 ) {
   const auto &selected = component::lookup(contraction_components(), con_ctx.algorithm);
   component::require_storage(selected, graph.storage());
-  return selected.contract(graph, std::move(clustering), con_ctx, m_ctx);
+  return FactoryAccess::invoke(selected.contract, graph, std::move(clustering), con_ctx, m_ctx);
 }
 
 SelectedClusterer create_clusterer(const ClusterCoarseningContext &config) {
   const auto &entry = component::lookup(clustering_components(), config.algorithm);
-  return {entry, entry.make(config)};
+  return {entry, FactoryAccess::invoke(entry.make, config)};
 }
 
 std::unique_ptr<Coarsener> create_coarsener(const Context &ctx, const PartitionContext &p_ctx) {
   const auto &coarsener = component::lookup(coarsening_components(), ctx.coarsening.algorithm);
   component::require_minimum_weights(coarsener, p_ctx.has_min_block_weights());
-  return coarsener.make(ctx.coarsening, p_ctx, ctx.parallel.num_threads);
+  return FactoryAccess::invoke(coarsener.make, ctx.coarsening, p_ctx, ctx.parallel.num_threads);
 }
 
 std::unique_ptr<Coarsener> create_coarsener(const Context &ctx) {
@@ -206,7 +212,7 @@ private:
 } // namespace
 
 std::unique_ptr<Refiner> create_refiner(const RefinerComponent &entry, RefinerInputs inputs) {
-  return std::make_unique<CheckedRefiner>(entry, entry.make(inputs));
+  return std::make_unique<CheckedRefiner>(entry, FactoryAccess::invoke(entry.make, inputs));
 }
 
 namespace {
@@ -254,12 +260,7 @@ public:
   }
 
   bool refine(PartitionedGraph &graph, const PartitionContext &partition) final {
-    return _selected
-        .bind(
-            {.storage = graph.graph().storage(),
-             .minimum_weights = partition.has_min_block_weights()}
-        )
-        .refine(graph, partition);
+    return _selected.bind(graph.graph(), partition).refine(graph, partition);
   }
 
   std::optional<EdgeWeight> last_edge_cut() const final {
@@ -275,7 +276,7 @@ std::unique_ptr<InitialRefiner> create_initial_refiner(
 ) {
   const auto &entry = component::lookup(initial_refiner_components(), algorithm);
   component::require_storage(entry, component::Storage::CSR);
-  auto worker = entry.create(r_ctx);
+  auto worker = FactoryAccess::invoke(entry.create, r_ctx);
   // Initial refinement always receives CSR. Only lower bounds can vary between calls.
   if (entry.capabilities.minimum_weights == component::MinimumWeights::UNSUPPORTED) {
     return std::make_unique<CheckedInitialRefiner>(entry, std::move(worker));
@@ -317,7 +318,7 @@ create_initial_bipartitioners(const InitialPoolPartitionerContext &config) {
       throw std::invalid_argument("Duplicate initial bipartitioner: " + std::string(entry.name));
     }
     component::require_storage(entry, component::Storage::CSR);
-    candidates.push_back({entry, entry.create(config)});
+    candidates.push_back({entry, FactoryAccess::invoke(entry.create, config)});
   }
   if (candidates.empty()) {
     throw std::invalid_argument("The initial bipartitioner pool needs at least one algorithm");

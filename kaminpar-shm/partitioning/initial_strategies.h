@@ -8,12 +8,11 @@
 #include <span>
 #include <string_view>
 
-#include "kaminpar-shm/graph/partitioned_graph.h"
-
-#include "kaminpar-common/component.h"
+#include "kaminpar-shm/kaminpar.h"
 
 namespace kaminpar::shm {
 
+class PartitionedGraph;
 class DeepMultilevelPartitioner;
 class KWayMultilevelPartitioner;
 

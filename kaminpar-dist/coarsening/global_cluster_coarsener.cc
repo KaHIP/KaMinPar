@@ -42,7 +42,7 @@ bool GlobalClusterCoarsener::coarsen() {
   const DistributedGraph &graph = current();
 
   StaticArray<GlobalNodeID> clustering(graph.total_n(), static_array::noinit);
-  auto &clusterer = _clusterer.bind({.storage = graph.storage()});
+  auto &clusterer = _clusterer.bind(graph);
   clusterer.set_max_cluster_weight(max_cluster_weight());
   clusterer.cluster(clustering, graph);
 

@@ -73,11 +73,8 @@ void InitialPoolBipartitioner::init(const Graph &graph, const PartitionContext &
   if (!graph.is_csr()) {
     throw std::invalid_argument("The initial bipartitioner pool requires a CSR graph");
   }
-  const component::Requirements required{
-      .storage = graph.storage(), .minimum_weights = p_ctx.has_min_block_weights()
-  };
   for (const auto &candidate : _bipartitioners) {
-    component::require_capabilities(candidate.component, required);
+    component::require_capabilities(candidate.component, graph, p_ctx);
   }
 
   _graph = &graph;

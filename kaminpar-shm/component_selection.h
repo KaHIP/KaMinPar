@@ -7,22 +7,39 @@
  ******************************************************************************/
 #pragma once
 
-#include "kaminpar-shm/coarsening/clusterer.h"
-#include "kaminpar-shm/coarsening/coarsener.h"
-#include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
+#include <memory>
+#include <vector>
+
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/partitioning/initial_strategies.h"
-#include "kaminpar-shm/partitioning/partitioner.h"
-#include "kaminpar-shm/refinement/refiner.h"
+
+#include "kaminpar-common/component_instance.h"
+
+namespace kaminpar {
+template <typename T> class StaticArray;
+} // namespace kaminpar
 
 namespace kaminpar::shm {
+class Partitioner;
+struct PreviousPartition;
+class Coarsener;
 class CoarseGraph;
+class Clusterer;
+struct ClusteringComponent;
+using SelectedClusterer = component::Instance<ClusteringComponent, Clusterer>;
+
 namespace contraction {
 struct MemoryContext;
 }
+
+class Refiner;
 struct RefinerComponent;
 struct RefinerInputs;
 class InitialRefiner;
+class InitialFlatBipartitioner;
+struct InitialBipartitionerComponent;
+using InitialBipartitionerCandidate =
+    component::Instance<InitialBipartitionerComponent, InitialFlatBipartitioner>;
 } // namespace kaminpar::shm
 
 namespace kaminpar::shm::selection {
@@ -50,15 +67,6 @@ std::unique_ptr<CoarseGraph> contract_clustering(
 );
 
 SelectedClusterer create_clusterer(const ClusterCoarseningContext &ctx);
-
-template <typename CoarsenerType>
-std::unique_ptr<Coarsener> make_cluster_coarsener(
-    const CoarseningContext &config, const PartitionContext &partition, const int threads
-) {
-  return std::make_unique<CoarsenerType>(
-      config, partition, threads, create_clusterer(config.clustering)
-  );
-}
 
 std::unique_ptr<Coarsener> create_coarsener(const Context &ctx, const PartitionContext &p_ctx);
 

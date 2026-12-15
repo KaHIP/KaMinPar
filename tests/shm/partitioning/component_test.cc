@@ -2,8 +2,9 @@
  * @file tests/shm/partitioning/component_test.cc
  * @brief Tests the partitioning catalogs and initial strategy prerequisites.
  */
-#include <gtest/gtest.h>
+#include <type_traits>
 
+#include <gtest/gtest.h>
 #include <tbb/task_arena.h>
 
 #include "tests/shm/graph_factories.h"
@@ -12,13 +13,22 @@
 #include "kaminpar-shm/context.h"
 #include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
+#include "kaminpar-shm/initial_partitioning/bipartitioning/initial_flat_bipartitioner.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_pool_bipartitioner.h"
 #include "kaminpar-shm/initial_partitioning/initial_bipartitioner_worker_pool.h"
 #include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
+#include "kaminpar-shm/initial_partitioning/refinement/initial_refiner.h"
 #include "kaminpar-shm/partitioning/catalog.h"
+#include "kaminpar-shm/partitioning/partitioner.h"
 #include "kaminpar-shm/refinement/catalog.h"
 
 namespace kaminpar::shm::testing {
+
+static_assert(!std::is_invocable_v<
+              decltype(PartitionerComponent::create),
+              const Graph &,
+              const Context &,
+              const PreviousPartition *>);
 
 TEST(PartitioningComponentsTest, StorageCapabilitiesDistinguishAnyFromAnExplicitMask) {
   using component::Storage;
@@ -93,6 +103,28 @@ TEST(PartitioningComponentsTest, ReusedInitialPortfolioChecksTheCurrentSubproble
   EXPECT_THROW(pool.init(compressed, partition), std::invalid_argument);
   partition.setup_min_block_weights({1, 1});
   EXPECT_THROW(pool.init(graph, partition), std::invalid_argument);
+}
+
+TEST(PartitioningComponentsTest, BindingRechecksTheInputsOfEachInvocation) {
+  const Graph graph = make_grid_graph(4, 4);
+  const Graph compressed = compress(graph.csr_graph());
+  auto config = create_default_context().initial_partitioning.pool;
+  config.algorithms = {InitialBipartitioningAlgorithm::RANDOM};
+  const auto candidates = selection::create_initial_bipartitioners(config);
+  ASSERT_EQ(candidates.size(), 1u);
+  const auto &candidate = candidates.front();
+
+  PartitionContext partition;
+  partition.setup(graph, 2, 0.1);
+  std::vector<NodeID> communities(graph.n(), 0);
+  EXPECT_THROW(candidate.bind(compressed), std::invalid_argument);
+  EXPECT_THROW(candidate.bind(graph, partition, communities), std::invalid_argument);
+  communities.clear();
+  EXPECT_EQ(&candidate.bind(graph, partition, communities), candidate.worker.get());
+  partition.setup_min_block_weights({1, 1});
+  EXPECT_THROW(candidate.bind(graph, partition), std::invalid_argument);
+  EXPECT_THROW(candidate.bind(graph, partition, communities), std::invalid_argument);
+  EXPECT_EQ(&candidate.bind(graph), candidate.worker.get());
 }
 
 TEST(PartitioningComponentsTest, EachInitialAlgorithmBuildsABipartition) {

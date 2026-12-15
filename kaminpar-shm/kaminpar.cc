@@ -18,6 +18,7 @@
 #include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/graph/permutator.h"
 #include "kaminpar-shm/metrics.h"
+#include "kaminpar-shm/partitioning/partitioner.h"
 
 #include "kaminpar-common/console_io.h"
 #include "kaminpar-common/heap_profiler.h"

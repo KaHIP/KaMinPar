@@ -24,6 +24,7 @@
 #include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 #include "kaminpar-shm/metrics.h"
+#include "kaminpar-shm/refinement/refiner.h"
 
 #include "kaminpar-common/console_io.h"
 #include "kaminpar-common/datastructures/static_array.h"

@@ -12,6 +12,7 @@
 #include "kaminpar-dist/dkaminpar.h"
 #include "kaminpar-dist/graph/distributed_compressed_graph.h"
 #include "kaminpar-dist/graph/synchronization.h"
+#include "kaminpar-dist/refinement/refiner.h"
 
 #include "kaminpar-common/graph_compression/compressed_neighborhoods_builder.h"
 

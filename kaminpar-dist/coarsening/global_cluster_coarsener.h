@@ -9,10 +9,10 @@
 
 #include <vector>
 
-#include "kaminpar-dist/catalog.h"
 #include "kaminpar-dist/coarsening/clusterer.h"
 #include "kaminpar-dist/coarsening/coarsener.h"
 #include "kaminpar-dist/coarsening/contraction.h"
+#include "kaminpar-dist/component_selection.h"
 #include "kaminpar-dist/dkaminpar.h"
 #include "kaminpar-dist/graph/distributed_graph.h"
 #include "kaminpar-dist/graph/distributed_partitioned_graph.h"

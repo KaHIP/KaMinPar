@@ -11,10 +11,9 @@
 #include <algorithm>
 
 #include "kaminpar-shm/coarsening/abstract_cluster_coarsener.h"
-#include "kaminpar-shm/coarsening/components.h"
+#include "kaminpar-shm/coarsening/catalog.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction_preprocessing.h"
-#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"
@@ -165,7 +164,7 @@ constinit const CoarseningComponent overlay_cluster_coarsener_component{
             .minimum_weights = component::MinimumWeights::SUPPORTED,
             .restricted_communities = true,
         },
-    .make = selection::make_cluster_coarsener<OverlayClusterCoarsener>,
+    .make = cluster_coarsener_factory<OverlayClusterCoarsener>,
 };
 
 } // namespace kaminpar::shm

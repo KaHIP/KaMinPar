@@ -13,8 +13,8 @@
 #include <algorithm>
 #include <memory>
 
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/csr_graph.h"
-#include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_flat_bipartitioner.h"
 #include "kaminpar-shm/initial_partitioning/refinement/initial_refiner.h"
 

@@ -11,15 +11,27 @@
 #include <span>
 #include <vector>
 
+#include "kaminpar-shm/coarsening/catalog.h"
 #include "kaminpar-shm/coarsening/clusterer.h"
 #include "kaminpar-shm/coarsening/coarsener.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
+#include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/partitioned_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/datastructures/static_array.h"
 
 namespace kaminpar::shm {
+
+template <typename CoarsenerType>
+inline constexpr CoarseningComponent::Factory cluster_coarsener_factory =
+    [](const CoarseningContext &config,
+       const PartitionContext &partition,
+       const int threads) -> std::unique_ptr<Coarsener> {
+  return std::make_unique<CoarsenerType>(
+      config, partition, threads, selection::create_clusterer(config.clustering)
+  );
+};
 
 class AbstractClusterCoarsener : public Coarsener {
 public:

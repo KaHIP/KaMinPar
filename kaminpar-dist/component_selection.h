@@ -9,13 +9,24 @@
 
 #include <memory>
 
-#include "kaminpar-dist/catalog.h"
-#include "kaminpar-dist/coarsening/clusterer.h"
-#include "kaminpar-dist/coarsening/coarsener.h"
 #include "kaminpar-dist/dkaminpar.h"
-#include "kaminpar-dist/initial_partitioning/initial_partitioner.h"
-#include "kaminpar-dist/partitioning/partitioner.h"
-#include "kaminpar-dist/refinement/refiner.h"
+
+#include "kaminpar-common/component_instance.h"
+
+namespace kaminpar {
+template <typename T> class StaticArray;
+} // namespace kaminpar
+
+namespace kaminpar::dist {
+class Partitioner;
+class InitialPartitioner;
+class GlobalRefinerFactory;
+class Coarsener;
+class CoarseGraph;
+class Clusterer;
+struct ClusteringComponent;
+using SelectedClusterer = component::Instance<ClusteringComponent, Clusterer>;
+} // namespace kaminpar::dist
 
 namespace kaminpar::dist::selection {
 
