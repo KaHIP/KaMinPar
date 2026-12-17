@@ -429,9 +429,11 @@ struct InitialPoolPartitionerContext {
 
   double repetition_multiplier = 1.0;
 
-  int min_num_repetitions = 10;
-  int min_num_non_adaptive_repetitions = 5;
-  int max_num_repetitions = 50;
+  // Zero selects the automatic budget for the requested number of blocks.
+  // Explicit bounds retain the fixed-budget behavior of earlier releases.
+  int min_num_repetitions = 0;
+  int min_num_non_adaptive_repetitions = 0;
+  int max_num_repetitions = 0;
   int num_seed_iterations = 1;
 
   bool use_adaptive_bipartitioner_selection = true;
@@ -686,7 +688,6 @@ Context create_terapart_context();
 Context create_terapart_eco_context();
 Context create_terapart_largek_context();
 
-Context create_largek_context();
 Context create_largek_fast_context();
 Context create_largek_eco_context();
 Context create_largek_strong_context();

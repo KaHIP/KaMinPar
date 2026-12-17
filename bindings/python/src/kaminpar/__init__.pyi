@@ -78,11 +78,6 @@ def terapart_largek_context() -> Context:
     Retrieve the context for memory-efficient large-k partitioning.
     """
 
-def largek_context() -> Context:
-    """
-    Retrieve the default context for large-k partitioning.
-    """
-
 def largek_fast_context() -> Context:
     """
     Retrieve the fast context for large-k partitioning.

@@ -61,8 +61,11 @@ void InitialPoolBipartitioner::BipartitionerStatistics::reset() {
   num_infeasible_partitions = 0;
 }
 
-InitialPoolBipartitioner::InitialPoolBipartitioner(const InitialPoolPartitionerContext &pool_ctx)
+InitialPoolBipartitioner::InitialPoolBipartitioner(
+    const InitialPoolPartitionerContext &pool_ctx, const BlockID final_k
+)
     : _pool_ctx(pool_ctx),
+      _limits(initial_pool_repetition_limits(pool_ctx, final_k)),
       _bipartitioners(selection::create_initial_bipartitioners(pool_ctx)),
       _refiner(selection::create_initial_refiner(pool_ctx.refinement)) {
   _running_statistics.resize(_bipartitioners.size());
@@ -70,7 +73,7 @@ InitialPoolBipartitioner::InitialPoolBipartitioner(const InitialPoolPartitionerC
 }
 
 void InitialPoolBipartitioner::set_num_repetitions(const int num_repetitions) {
-  _num_repetitions = num_repetitions;
+  _num_repetitions = std::clamp(num_repetitions, _limits.min, _limits.max);
 }
 
 void InitialPoolBipartitioner::init(const Graph &graph, const PartitionContext &p_ctx) {
@@ -108,13 +111,11 @@ void InitialPoolBipartitioner::reset() {
 
 PartitionedGraph InitialPoolBipartitioner::bipartition(Workers *workers) {
   KASSERT(_best.partition.size() >= _graph->n());
-  const int num_repetitions =
-      std::clamp(_num_repetitions, _pool_ctx.min_num_repetitions, _pool_ctx.max_num_repetitions);
+  const int num_repetitions = _num_repetitions;
 
-  const int independent =
-      _pool_ctx.use_adaptive_bipartitioner_selection
-          ? std::min(num_repetitions, _pool_ctx.min_num_non_adaptive_repetitions)
-          : num_repetitions;
+  const int independent = _pool_ctx.use_adaptive_bipartitioner_selection
+                              ? std::min(num_repetitions, _limits.non_adaptive)
+                              : num_repetitions;
   // Only split expensive pools. A tiny contracted graph is cheaper to solve locally.
   constexpr EdgeID kMinArcsForParallelTrials = 1024;
   const auto &refiners = _pool_ctx.refinement.algorithms;
@@ -196,10 +197,7 @@ void InitialPoolBipartitioner::print_statistics() {
   LOG << logger::CYAN << " * cut=" << _best.cut << " imbalance=" << _best.imbalance
       << " feasible=" << _best.feasible;
   LOG << logger::CYAN << "# of runs: " << num_runs_total << " of "
-      << _bipartitioners.size() *
-             std::clamp(
-                 _num_repetitions, _pool_ctx.min_num_repetitions, _pool_ctx.max_num_repetitions
-             );
+      << _bipartitioners.size() * _num_repetitions;
 }
 
 InitialPoolBipartitioner &

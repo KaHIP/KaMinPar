@@ -35,7 +35,6 @@ def test_context():
             "terapart",
             "terapart-eco",
             "terapart-largek",
-            "largek",
             "largek-fast",
             "largek-eco",
             "largek-strong",
@@ -43,6 +42,10 @@ def test_context():
     )
 
     assert type(kaminpar.context_by_name("default")) is kaminpar.Context
+    assert "largek" not in context_names
+    assert not hasattr(kaminpar, "largek_context")
+    with pytest.raises(ValueError):
+        kaminpar.context_by_name("largek")
     with pytest.raises(ValueError):
         kaminpar.context_by_name("invalid_context_name")
 
@@ -55,7 +58,6 @@ def test_context():
     assert type(kaminpar.terapart_eco_context()) is kaminpar.Context
     assert type(kaminpar.terapart_largek_context()) is kaminpar.Context
 
-    assert type(kaminpar.largek_context()) is kaminpar.Context
     assert type(kaminpar.largek_fast_context()) is kaminpar.Context
     assert type(kaminpar.largek_eco_context()) is kaminpar.Context
     assert type(kaminpar.largek_strong_context()) is kaminpar.Context

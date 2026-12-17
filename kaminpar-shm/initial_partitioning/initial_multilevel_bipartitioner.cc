@@ -49,7 +49,7 @@ InitialMultilevelBipartitioner::InitialMultilevelBipartitioner(
     : _input_partition(partition),
       _i_ctx(config),
       _coarsener(std::make_unique<InitialCoarsener>(_i_ctx.coarsening)),
-      _bipartitioner(std::make_unique<InitialPoolBipartitioner>(_i_ctx.pool)),
+      _bipartitioner(std::make_unique<InitialPoolBipartitioner>(_i_ctx.pool, partition.k)),
       _refiner(selection::create_initial_refiner(_i_ctx.refinement)) {}
 
 // Note: `graph` is the `current_block`-th block-induced subgraph of some graph which is already

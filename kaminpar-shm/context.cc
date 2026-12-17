@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
+#include <stdexcept>
 
 #include "kaminpar-shm/coarsening/catalog.h"
 #include "kaminpar-shm/graph/compressed_graph.h"
@@ -28,6 +29,32 @@ namespace kaminpar::shm {
 //
 // Context setup
 //
+
+InitialPoolRepetitionLimits
+initial_pool_repetition_limits(const InitialPoolPartitionerContext &pool, const BlockID k) {
+  InitialPoolRepetitionLimits limits{10, 50, 5};
+  const int min = pool.min_num_repetitions;
+  const int max = pool.max_num_repetitions;
+  if (min || max) {
+    // Keep the historical defaults for a missing bound, respecting the supplied one.
+    limits.min = min ? min : std::min(limits.min, max);
+    limits.max = max ? max : std::max(limits.max, min);
+  } else {
+    // Halve the extra work above four rounds for every 256 additional blocks.
+    const double weight = std::exp2(-static_cast<double>(k) / 256.0);
+    const double min_rounds = std::lerp(4.0, limits.min, weight);
+    limits.min = std::lround(min_rounds);
+    limits.max = std::lround(std::lerp(4.0, limits.max, weight));
+    limits.non_adaptive = std::lround(min_rounds / 2);
+  }
+  if (pool.min_num_non_adaptive_repetitions) {
+    limits.non_adaptive = pool.min_num_non_adaptive_repetitions;
+  }
+  if (limits.min < 1 || limits.max < limits.min || limits.non_adaptive < 1) {
+    throw std::invalid_argument("Invalid initial bipartitioner repetition limits");
+  }
+  return limits;
+}
 
 void PartitionContext::setup(
     const Graph &graph, const BlockID k, const double epsilon, const bool relax_max_block_weights
@@ -448,6 +475,13 @@ std::ostream &operator<<(std::ostream &out, const Context &ctx) {
 
   cio::print_delimiter("Initial Partitioning", '-');
   out << ctx.initial_partitioning;
+  const auto limits =
+      initial_pool_repetition_limits(ctx.initial_partitioning.pool, ctx.partition.k);
+  out << "Pool repetitions:             " << limits.min << " to " << limits.max;
+  if (ctx.initial_partitioning.pool.use_adaptive_bipartitioner_selection) {
+    out << " (first " << std::min(limits.max, limits.non_adaptive) << " non-adaptive)";
+  }
+  out << "\n";
 
   cio::print_delimiter("Refinement", '-');
   out << ctx.refinement;

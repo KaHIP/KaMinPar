@@ -79,11 +79,6 @@ PYBIND11_MODULE(kaminpar_python, m) {
   );
 
   m.def(
-      "largek_context",
-      &create_largek_context,
-      "Create the default context for large-k partitioning"
-  );
-  m.def(
       "largek_fast_context",
       &create_largek_fast_context,
       "Create the fast context for large-k partitioning"
