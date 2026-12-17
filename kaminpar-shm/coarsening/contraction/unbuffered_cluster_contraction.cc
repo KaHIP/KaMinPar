@@ -8,7 +8,6 @@
 #include "kaminpar-shm/coarsening/contraction/unbuffered_cluster_contraction.h"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
 #include <bit>
 #include <cstring>
@@ -23,6 +22,7 @@
 
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction_preprocessing.h"
+#include "kaminpar-shm/coarsening/contraction/neighborhoods_buffer.h"
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/datastructures/concurrent_fast_reset_array.h"
@@ -148,94 +148,6 @@ KAMINPAR_INLINE void for_each_collected_edge(FlatContractionMap<kCapacity> &map,
   map.for_each_entry(std::forward<Visitor>(visit));
 }
 
-class NeighborhoodsBuffer {
-  static constexpr NodeID kMaxNumNodes = 4096;
-  static constexpr EdgeID kMaxNumEdges = 32768;
-
-public:
-  [[nodiscard]] static bool exceeds_capacity(const NodeID degree) {
-    return degree >= kMaxNumEdges;
-  }
-
-  NeighborhoodsBuffer(
-      EdgeID *nodes,
-      NodeID *edges,
-      NodeWeight *node_weights,
-      EdgeWeight *edge_weights,
-      NodeID *remapping
-  )
-      : _nodes(nodes),
-        _edges(edges),
-        _node_weights(node_weights),
-        _edge_weights(edge_weights),
-        _remapping(remapping),
-        _num_buffered_nodes(0),
-        _num_buffered_edges(0) {
-    _node_buffer[0] = 0;
-  }
-
-  [[nodiscard]] NodeID num_buffered_nodes() const {
-    return _num_buffered_nodes;
-  }
-
-  [[nodiscard]] NodeID num_buffered_edges() const {
-    return _num_buffered_edges;
-  }
-
-  [[nodiscard]] bool overfills(const NodeID degree) const {
-    return _num_buffered_nodes + 1 >= kMaxNumNodes || _num_buffered_edges + degree >= kMaxNumEdges;
-  }
-
-  template <typename Lambda>
-  void add(const NodeID c_u, const NodeID degree, const NodeWeight weight, Lambda &&it) {
-    _remapping_buffer[_num_buffered_nodes] = c_u;
-    _node_buffer[_num_buffered_nodes + 1] = degree + _node_buffer[_num_buffered_nodes];
-    _node_weight_buffer[_num_buffered_nodes] = weight;
-    _num_buffered_nodes += 1;
-
-    it([this](const auto c_v, const auto weight) {
-      _edge_buffer[_num_buffered_edges] = c_v;
-      _edge_weight_buffer[_num_buffered_edges] = weight;
-      _num_buffered_edges += 1;
-    });
-  }
-
-  void flush(const NodeID c_u, const EdgeID e) {
-    const std::size_t buffered_edge_weights_size = _num_buffered_edges * sizeof(EdgeWeight);
-    std::memcpy(_edge_weights + e, _edge_weight_buffer.data(), buffered_edge_weights_size);
-
-    const std::size_t buffered_edges_size = _num_buffered_edges * sizeof(NodeID);
-    std::memcpy(_edges + e, _edge_buffer.data(), buffered_edges_size);
-
-    const std::size_t buffered_node_weights_size = _num_buffered_nodes * sizeof(NodeWeight);
-    std::memcpy(_node_weights + c_u, _node_weight_buffer.data(), buffered_node_weights_size);
-
-    for (NodeID i = 0; i < _num_buffered_nodes; ++i) {
-      _remapping[_remapping_buffer[i]] = c_u + i;
-      _nodes[c_u + i] = _node_buffer[i] + e;
-    }
-
-    _num_buffered_nodes = 0;
-    _num_buffered_edges = 0;
-    _node_buffer[0] = 0;
-  }
-
-private:
-  EdgeID *_nodes;
-  NodeID *_edges;
-  NodeWeight *_node_weights;
-  EdgeWeight *_edge_weights;
-  NodeID *_remapping;
-
-  NodeID _num_buffered_nodes;
-  EdgeID _num_buffered_edges;
-  std::array<NodeID, kMaxNumNodes> _remapping_buffer;
-  std::array<EdgeID, kMaxNumNodes> _node_buffer;
-  std::array<NodeWeight, kMaxNumNodes> _node_weight_buffer;
-  std::array<NodeID, kMaxNumEdges> _edge_buffer;
-  std::array<EdgeWeight, kMaxNumEdges> _edge_weight_buffer;
-};
-
 template <typename Graph>
 std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
     const Graph &graph,
@@ -285,12 +197,15 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
 
   StaticArray<NodeID> remapping(c_n, static_array::noinit);
   NodeID *remapping_ptr = remapping.data();
+  const auto remap = [&](const NodeID c_u, const NodeID new_c_u) {
+    remapping_ptr[c_u] = new_c_u;
+  };
   const auto write_neighbourhood = [&](const NodeID c_u,
                                        const NodeWeight c_u_weight,
                                        const NodeID new_c_u,
                                        EdgeID edge,
                                        auto &map) {
-    remapping_ptr[c_u] = new_c_u;
+    remap(c_u, new_c_u);
 
     c_nodes[new_c_u] = edge;
     c_node_weights[new_c_u] = c_u_weight;
@@ -348,7 +263,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
       const auto [new_c_u, edge] =
           atomic_fetch_next_coarse_node_info(num_buffered_nodes + 1, num_buffered_edges + degree);
 
-      neighborhood_buffer.flush(new_c_u, edge);
+      neighborhood_buffer.flush(new_c_u, edge, remap);
       write_neighbourhood(
           c_u, c_u_weight, new_c_u + num_buffered_nodes, edge + num_buffered_edges, edge_collector
       );
@@ -371,7 +286,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
     const EdgeID num_buffered_edges = neighborhood_buffer.num_buffered_edges();
     auto [new_c_u, edge] =
         atomic_fetch_next_coarse_node_info(num_buffered_nodes, num_buffered_edges);
-    neighborhood_buffer.flush(new_c_u, edge);
+    neighborhood_buffer.flush(new_c_u, edge, remap);
   };
 
   // To aggregate the edges of a coarse node for the growing hash tables and single-phase
@@ -399,9 +314,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
   };
 
   tbb::enumerable_thread_specific<NeighborhoodsBuffer> neighborhoods_buffer_ets{[&] {
-    return NeighborhoodsBuffer(
-        c_nodes.data(), c_edges, c_node_weights.data(), c_edge_weights, remapping_ptr
-    );
+    return NeighborhoodsBuffer(c_nodes.data(), c_edges, c_node_weights.data(), c_edge_weights);
   }};
 
   START_TIMER("Aggregate coarse edges");

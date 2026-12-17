@@ -10,8 +10,6 @@
 
 #include "kaminpar-shm/kaminpar.h"
 
-#include "kaminpar-common/datastructures/compact_static_array.h"
-
 namespace kaminpar::shm::contraction {
 
 class NeighborhoodsBuffer {
@@ -27,14 +25,12 @@ public:
       EdgeID *nodes,
       NodeID *edges,
       NodeWeight *node_weights,
-      EdgeWeight *edge_weights,
-      CompactStaticArray<NodeID> &remapping
+      EdgeWeight *edge_weights
   )
       : _nodes(nodes),
         _edges(edges),
         _node_weights(node_weights),
         _edge_weights(edge_weights),
-        _remapping(remapping),
         _num_buffered_nodes(0),
         _num_buffered_edges(0) {
     _node_buffer[0] = 0;
@@ -66,7 +62,7 @@ public:
     });
   }
 
-  void flush(const NodeID c_u, const EdgeID e) {
+  void flush(const NodeID c_u, const EdgeID e, const auto &remap) {
     const std::size_t buffered_edge_weights_size = _num_buffered_edges * sizeof(EdgeWeight);
     std::memcpy(_edge_weights + e, _edge_weight_buffer.data(), buffered_edge_weights_size);
 
@@ -77,7 +73,7 @@ public:
     std::memcpy(_node_weights + c_u, _node_weight_buffer.data(), buffered_node_weights_size);
 
     for (NodeID i = 0; i < _num_buffered_nodes; ++i) {
-      _remapping.write(_remapping_buffer[i], c_u + i);
+      remap(_remapping_buffer[i], c_u + i);
       _nodes[c_u + i] = _node_buffer[i] + e;
     }
 
@@ -91,7 +87,6 @@ private:
   NodeID *_edges;
   NodeWeight *_node_weights;
   EdgeWeight *_edge_weights;
-  CompactStaticArray<NodeID> &_remapping;
 
   NodeID _num_buffered_nodes;
   EdgeID _num_buffered_edges;
