@@ -10,6 +10,10 @@
  ******************************************************************************/
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_pool_bipartitioner.h"
 
+#include <tbb/parallel_for.h>
+#include <tbb/partitioner.h>
+#include <tbb/task_arena.h>
+
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/metrics.h"
@@ -102,7 +106,7 @@ void InitialPoolBipartitioner::reset() {
   _best.reset();
 }
 
-PartitionedGraph InitialPoolBipartitioner::bipartition() {
+PartitionedGraph InitialPoolBipartitioner::bipartition(Workers *workers) {
   KASSERT(_best.partition.size() >= _graph->n());
   const int num_repetitions =
       std::clamp(_num_repetitions, _pool_ctx.min_num_repetitions, _pool_ctx.max_num_repetitions);
@@ -111,12 +115,26 @@ PartitionedGraph InitialPoolBipartitioner::bipartition() {
       _pool_ctx.use_adaptive_bipartitioner_selection
           ? std::min(num_repetitions, _pool_ctx.min_num_non_adaptive_repetitions)
           : num_repetitions;
-
-  for (int round = 0; round < num_repetitions; ++round) {
-    for (std::size_t i = 0; i < _bipartitioners.size(); ++i) {
-      if (round < independent || likely_to_improve(i)) {
-        evaluate(i, round, _current);
-        record(_current, _best);
+  // Only split expensive pools. A tiny contracted graph is cheaper to solve locally.
+  constexpr EdgeID kMinArcsForParallelTrials = 1024;
+  const auto &refiners = _pool_ctx.refinement.algorithms;
+  const bool parallel = workers && independent > 1 && _bipartitioners.size() > 1 &&
+                        _graph->m() >= kMinArcsForParallelTrials && refiners.size() == 1 &&
+                        refiners.front() == InitialRefinementAlgorithm::TWOWAY_SIMPLE_FM &&
+                        tbb::this_task_arena::max_concurrency() > 1;
+  if (parallel) {
+    // The parent can hold views into thread-local subgraph storage. While waiting it
+    // must not steal an unrelated extraction that would reuse those buffers.
+    tbb::this_task_arena::isolate([&] {
+      run_parallel_trials(*workers, independent, num_repetitions);
+    });
+  } else {
+    for (int round = 0; round < num_repetitions; ++round) {
+      for (std::size_t i = 0; i < _bipartitioners.size(); ++i) {
+        if (round < independent || likely_to_improve(i)) {
+          evaluate(i, round, _current);
+          record(_current, _best);
+        }
       }
     }
   }
@@ -182,6 +200,51 @@ void InitialPoolBipartitioner::print_statistics() {
              std::clamp(
                  _num_repetitions, _pool_ctx.min_num_repetitions, _pool_ctx.max_num_repetitions
              );
+}
+
+InitialPoolBipartitioner &
+InitialPoolBipartitioner::prepare_worker(Workers &workers, const std::size_t i) const {
+  // Keep the refiner, bipartitioner and their random streams on the executing thread.
+  auto &worker = workers.local();
+  worker._graph = _graph;
+  worker._p_ctx = _p_ctx;
+  worker._refiner->init(_graph->csr_graph());
+  worker._bipartitioners[i].worker->init(_graph->csr_graph(), *_p_ctx);
+  return worker;
+}
+
+void InitialPoolBipartitioner::run_parallel_trials(
+    Workers &workers, const int independent, const int repetitions
+) {
+  _pending.resize(_bipartitioners.size());
+  tbb::parallel_for(
+      std::size_t{0},
+      _pending.size(),
+      [&](const std::size_t i) {
+        auto &worker = prepare_worker(workers, i);
+        // Each task is the sole writer of the statistics and best trial for its algorithm.
+        _pending[i].reset();
+        for (int round = 0; round < independent; ++round) {
+          worker.evaluate(i, round, worker._current);
+          record(worker._current, _pending[i]);
+        }
+      },
+      tbb::simple_partitioner{}
+  );
+  for (auto &trial : _pending) {
+    if (trial.score() < _best.score()) {
+      std::swap(_best, trial);
+    }
+  }
+
+  for (int round = independent; round < repetitions; ++round) {
+    for (std::size_t i = 0; i < _bipartitioners.size(); ++i) {
+      if (likely_to_improve(i)) {
+        evaluate(i, round, _current);
+        record(_current, _best);
+      }
+    }
+  }
 }
 
 void InitialPoolBipartitioner::evaluate(const std::size_t i, const int round, Trial &trial) {

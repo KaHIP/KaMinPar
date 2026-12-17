@@ -16,6 +16,8 @@
 #include <tuple>
 #include <vector>
 
+#include <tbb/enumerable_thread_specific.h>
+
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/csr_graph.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_flat_bipartitioner.h"
@@ -27,6 +29,8 @@ namespace kaminpar::shm {
 
 class InitialPoolBipartitioner {
 public:
+  using Workers = tbb::enumerable_thread_specific<InitialPoolBipartitioner>;
+
   struct RunningVariance {
     [[nodiscard]] std::pair<double, double> get() const;
     void reset();
@@ -65,7 +69,9 @@ public:
 
   void reset();
 
-  PartitionedGraph bipartition();
+  // Optional per-thread workers must use the same portfolio and refinement
+  // configuration as this pool. The result always borrows this pool's buffers.
+  PartitionedGraph bipartition(Workers *workers = nullptr);
 
   [[nodiscard]] const Statistics &statistics() const {
     return _statistics;
@@ -93,6 +99,10 @@ private:
     }
   };
 
+  void run_parallel_trials(Workers &workers, int independent, int repetitions);
+
+  InitialPoolBipartitioner &prepare_worker(Workers &workers, std::size_t i) const;
+
   void evaluate(std::size_t i, int round, Trial &trial);
 
   void record(Trial &trial, Trial &best);
@@ -111,6 +121,7 @@ private:
 
   Trial _best;
   Trial _current;
+  std::vector<Trial> _pending;
 
   std::vector<InitialBipartitionerCandidate> _bipartitioners;
 

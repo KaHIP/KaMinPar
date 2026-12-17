@@ -153,6 +153,27 @@ TEST(PartitioningComponentsTest, EachInitialAlgorithmBuildsABipartition) {
   }
 }
 
+TEST(PartitioningComponentsTest, ParallelTrialsRespectTheArcThreshold) {
+  auto config = create_default_context().initial_partitioning.pool;
+  InitialPoolBipartitioner::Workers workers([&] { return InitialPoolBipartitioner(config); });
+  tbb::task_arena(4).execute([&] {
+    InitialPoolBipartitioner pool(config);
+    pool.set_num_repetitions(10);
+    for (const NodeID n : {512, 513, 512}) {
+      workers.clear();
+      const Graph graph = make_path_graph(n);
+      ASSERT_EQ(graph.m(), 2 * (n - 1));
+      PartitionContext partition;
+      partition.setup(graph, 2, 0.1);
+      pool.init(graph, partition);
+      const auto result = pool.bipartition(&workers);
+      EXPECT_EQ(!workers.empty(), graph.m() >= 1024);
+      EXPECT_EQ(metrics::edge_cut_seq(result), pool.statistics().best_cut);
+      EXPECT_TRUE(metrics::is_feasible(result, partition));
+    }
+  });
+}
+
 TEST(PartitioningComponentsTest, OwnedBipartitionSurvivesCompressedWorkspaceReuse) {
   GraphBuilder builder;
   constexpr NodeID n = 64;
