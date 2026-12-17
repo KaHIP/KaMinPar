@@ -6,12 +6,44 @@
  ******************************************************************************/
 #pragma once
 
+#include <algorithm>
+#include <limits>
 #include <span>
 
 #include "kaminpar-shm/algorithms/label_propagation/active_set.h"
 #include "kaminpar-shm/graph/partitioned_graph.h"
 
 namespace kaminpar::shm::lp {
+
+// During balanced LP, every incoming move respects the destination capacity. Thus
+// U[b] = max(initial weight, capacity) bounds each block even for an overloaded input.
+// Moves conserve total weight, so no block can fall below U[b] minus the total slack.
+[[nodiscard]] inline bool
+minimums_implied_by_capacity(const PartitionedGraph &p_graph, const PartitionContext &p_ctx) {
+  if (!p_ctx.has_min_block_weights()) {
+    return true;
+  }
+
+  constexpr BlockWeight kMax = std::numeric_limits<BlockWeight>::max();
+  BlockWeight slack = 0;
+  BlockWeight limit = kMax;
+  for (const BlockID b : p_graph.blocks()) {
+    const BlockWeight weight = p_graph.block_weight(b);
+    const BlockWeight upper = std::max(weight, p_ctx.max_block_weight(b));
+    const BlockWeight lower = p_ctx.min_block_weight(b);
+    if (lower > 0) {
+      limit = std::min(limit, upper - lower);
+    }
+
+    // Every positive lower bound makes the limit strictly smaller than kMax.
+    // Saturation is therefore exact even if the sum of capacities would overflow.
+    slack += std::min(upper - weight, kMax - slack);
+    if (slack > limit) {
+      return false;
+    }
+  }
+  return true;
+}
 
 class BalancedState {
 public:
@@ -24,6 +56,7 @@ public:
     _p_graph = &p_graph;
     _p_ctx = &p_ctx;
     _communities = communities;
+    _check_source_minimum = !minimums_implied_by_capacity(p_graph, p_ctx);
     if (activate_all) {
       _active.reset(p_graph.n());
     } else {
@@ -63,9 +96,9 @@ public:
       const BlockID to,
       const NodeWeight u_weight
   ) {
-    if (from == to || !_p_graph->move_block_weight(
-                          from, to, u_weight, max_cluster_weight(to), min_cluster_weight(from)
-                      )) {
+    const BlockWeight minimum = _check_source_minimum ? min_cluster_weight(from) : 0;
+    if (from == to ||
+        !_p_graph->move_block_weight(from, to, u_weight, max_cluster_weight(to), minimum)) {
       return false;
     }
 
@@ -91,6 +124,7 @@ public:
 private:
   PartitionedGraph *_p_graph = nullptr;
   const PartitionContext *_p_ctx = nullptr;
+  bool _check_source_minimum = true;
   std::span<const NodeID> _communities;
   ActiveSet _active;
 };

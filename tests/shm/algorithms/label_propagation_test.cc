@@ -15,6 +15,7 @@
 #include "kaminpar-shm/algorithms/label_propagation/active_set.h"
 #include "kaminpar-shm/algorithms/label_propagation/balanced_node_processor.h"
 #include "kaminpar-shm/algorithms/label_propagation/balanced_selector.h"
+#include "kaminpar-shm/algorithms/label_propagation/balanced_state.h"
 #include "kaminpar-shm/algorithms/label_propagation/clustering_selector.h"
 #include "kaminpar-shm/algorithms/label_propagation/neighborhood_ratings.h"
 #include "kaminpar-shm/algorithms/label_propagation/parallel_rating_map.h"
@@ -22,8 +23,8 @@
 #include "kaminpar-shm/algorithms/label_propagation/rating_map.h"
 #include "kaminpar-shm/algorithms/label_propagation/rating_map_pool.h"
 #include "kaminpar-shm/algorithms/label_propagation/uniform_tie_set.h"
-#include "kaminpar-shm/graph/graph.h"
 #include "kaminpar-shm/graph/compressed_graph_builder.h"
+#include "kaminpar-shm/graph/graph.h"
 
 #include "kaminpar-common/datastructures/fixed_size_sparse_map.h"
 
@@ -771,6 +772,43 @@ TEST(ClusteringSelectorTest, RejectsClustersFromOtherCommunities) {
   EXPECT_EQ(selection.cluster, 0);
   EXPECT_EQ(selection.favored_cluster, 0);
   EXPECT_EQ(selector.select_favored_cluster(0, ratings, Random::instance(), favored_ties), 0);
+}
+
+TEST(BalancedStateTest, RecognizesTightMinimumsImpliedByDestinationCapacity) {
+  Graph graph = make_path_graph(8);
+  PartitionedGraph p_graph = make_p_graph(graph, 3, {0, 0, 0, 0, 1, 1, 2, 2});
+  PartitionContext ctx;
+  ctx.setup(graph, {4, 3, 3});
+  ctx.setup_min_block_weights({2, 1, 1});
+  EXPECT_TRUE(lp::minimums_implied_by_capacity(p_graph, ctx));
+
+  lp::BalancedState state;
+  state.reset(p_graph, ctx, {});
+  EXPECT_TRUE(state.commit(graph.csr_graph(), 0, 0, 1, 1));
+  EXPECT_TRUE(state.commit(graph.csr_graph(), 1, 0, 2, 1));
+  EXPECT_EQ(p_graph.block_weight(0), ctx.min_block_weight(0));
+  EXPECT_FALSE(state.commit(graph.csr_graph(), 2, 0, 2, 1));
+
+  ctx.setup_min_block_weights({2, 1, 2});
+  EXPECT_FALSE(lp::minimums_implied_by_capacity(p_graph, ctx));
+  state.reset(p_graph, ctx, {});
+  EXPECT_TRUE(state.commit(graph.csr_graph(), 6, 2, 0, 1));
+  EXPECT_FALSE(state.commit(graph.csr_graph(), 7, 2, 0, 1));
+}
+
+TEST(BalancedStateTest, AccountsForInitiallyOverloadedDestinations) {
+  Graph graph = make_path_graph(6);
+  PartitionedGraph p_graph = make_p_graph(graph, 3, {0, 0, 1, 1, 1, 2});
+  PartitionContext ctx;
+  ctx.setup(graph, {2, 2, 3});
+  ctx.setup_min_block_weights({1, 1, 1});
+  // Block 1 starts one unit above its limit. Block 2 can accept both nodes of block 0.
+  EXPECT_FALSE(lp::minimums_implied_by_capacity(p_graph, ctx));
+  lp::BalancedState state;
+  state.reset(p_graph, ctx, {});
+  EXPECT_TRUE(state.commit(graph.csr_graph(), 0, 0, 2, 1));
+  EXPECT_FALSE(state.commit(graph.csr_graph(), 1, 0, 2, 1));
+  EXPECT_EQ(p_graph.block_weight(0), 1);
 }
 
 TEST(BalancedSelectorTest, SelectsAndCommitsTheStrongestFeasibleBlock) {
