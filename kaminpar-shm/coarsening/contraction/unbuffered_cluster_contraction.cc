@@ -18,6 +18,8 @@
 
 #include <tbb/concurrent_vector.h>
 #include <tbb/enumerable_thread_specific.h>
+#include <tbb/global_control.h>
+#include <tbb/task_arena.h>
 
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction_preprocessing.h"
@@ -467,6 +469,23 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
     constexpr NodeID kDegreeThreshold = kMaxHashCapacity / 3;
     using EdgeCollector = FlatContractionMap<kMaxHashCapacity>;
     const bool direct = c_n <= kMaxHashCapacity;
+
+    // A few neighborhoods can contain more input arcs than an entire worker's
+    // share, even when they collapse to just a handful of distinct neighbors.
+    // Defer those to the parallel second phase before scanning any edges. Only
+    // inspect degrees when the cluster size and maximum degree allow this.
+    constexpr EdgeID kMinVolume = 4 * kMaxHashCapacity;
+    const auto workers =
+        num_fine_edges > kMinVolume
+            ? std::min<std::size_t>(
+                  tbb::this_task_arena::max_concurrency(),
+                  tbb::global_control::active_value(tbb::global_control::max_allowed_parallelism)
+              )
+            : 1;
+    const EdgeID volume_limit = std::max<EdgeID>(kMinVolume, num_fine_edges / workers);
+    const auto skip_check_up_to =
+        workers > 1 ? volume_limit / std::max<NodeID>(graph.max_degree(), 1) : graph.n();
+
     tbb::enumerable_thread_specific<EdgeCollector> edge_collector_ets{[c_n] {
       return EdgeCollector(c_n);
     }};
@@ -492,6 +511,9 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
           upper_bound_degree += graph.degree(u);
           c_u_weight += graph.node_weight(u);
         }
+        if (upper_bound_degree > volume_limit) [[unlikely]] {
+          return std::nullopt;
+        }
         if (upper_bound_degree == 0) [[unlikely]] {
           return c_u_weight;
         }
@@ -501,8 +523,19 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
             kMaxHashCapacity
         );
         local_edge_collector.set_capacity(target_cap);
-      } else if (!direct) {
-        local_edge_collector.set_capacity(kMaxHashCapacity);
+      } else {
+        if (cluster_size > skip_check_up_to) {
+          EdgeID volume = 0;
+          for (NodeID i = bucket_start; i < bucket_end; ++i) {
+            volume += graph.degree(buckets_ptr[i]);
+            if (volume > volume_limit) {
+              return std::nullopt;
+            }
+          }
+        }
+        if (!direct) {
+          local_edge_collector.set_capacity(kMaxHashCapacity);
+        }
       }
 
       bool second_phase_node = false;
