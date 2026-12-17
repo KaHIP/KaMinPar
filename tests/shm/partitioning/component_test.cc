@@ -18,6 +18,7 @@
 #include "kaminpar-shm/initial_partitioning/initial_bipartitioner_worker_pool.h"
 #include "kaminpar-shm/initial_partitioning/refinement/catalog.h"
 #include "kaminpar-shm/initial_partitioning/refinement/initial_refiner.h"
+#include "kaminpar-shm/metrics.h"
 #include "kaminpar-shm/partitioning/catalog.h"
 #include "kaminpar-shm/partitioning/partitioner.h"
 #include "kaminpar-shm/refinement/catalog.h"
@@ -140,6 +141,11 @@ TEST(PartitioningComponentsTest, EachInitialAlgorithmBuildsABipartition) {
     bipartitioner.set_num_repetitions(1);
     bipartitioner.init(graph, partition);
     const auto result = bipartitioner.bipartition();
+    const auto &stats = bipartitioner.statistics();
+    EXPECT_EQ(stats.best_bipartitioner, 0u);
+    EXPECT_EQ(stats.best_cut, metrics::edge_cut_seq(result));
+    EXPECT_EQ(stats.best_feasible, metrics::is_feasible(result, partition));
+    EXPECT_DOUBLE_EQ(stats.best_imbalance, metrics::imbalance(result));
     EXPECT_EQ(result.block_weight(0) + result.block_weight(1), graph.total_node_weight());
     for (const NodeID u : graph.csr_graph().nodes()) {
       EXPECT_LT(result.block(u), 2u);
