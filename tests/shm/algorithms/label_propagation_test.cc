@@ -17,6 +17,7 @@
 #include "kaminpar-shm/algorithms/label_propagation/balanced_selector.h"
 #include "kaminpar-shm/algorithms/label_propagation/balanced_state.h"
 #include "kaminpar-shm/algorithms/label_propagation/clustering_selector.h"
+#include "kaminpar-shm/algorithms/label_propagation/clustering_state.h"
 #include "kaminpar-shm/algorithms/label_propagation/neighborhood_ratings.h"
 #include "kaminpar-shm/algorithms/label_propagation/parallel_rating_map.h"
 #include "kaminpar-shm/algorithms/label_propagation/positive_gain_selector.h"
@@ -162,6 +163,35 @@ TEST(ClusteringStateViewTest, MutationsAreVisibleInTheOwningState) {
   EXPECT_EQ(state.cluster(0), 1);
   EXPECT_EQ(state.cluster_weight(0), 0);
   EXPECT_EQ(state.cluster_weight(1), 2);
+}
+
+TEST(ClusteringStateViewTest, ActivatesNeighborsOnEitherSideOfTheHubThreshold) {
+  lp::ClusteringState state;
+  state.set_max_cluster_weight(2);
+  for (const NodeID degree : {255, 256, 257}) {
+    SCOPED_TRACE(degree);
+    const Graph graph = make_star_graph(degree);
+    const auto &csr = graph.csr_graph();
+    ASSERT_EQ(csr.max_degree(), degree);
+    StaticArray<NodeID> clustering(graph.n(), static_array::noinit);
+    const auto check = [&]<bool kParallel, bool kTrack>() {
+      state.reset(clustering, csr);
+      auto view = state.view();
+      view.deactivate(0);
+      view.deactivate(1);
+      view.deactivate(degree);
+      const auto result = view.commit<kParallel, kTrack>(csr, 0, 0, 1, 1);
+      EXPECT_TRUE(result.moved);
+      EXPECT_FALSE(view.is_active(0));
+      EXPECT_EQ(view.is_active(1), kTrack);
+      EXPECT_TRUE(view.is_active(2));
+      EXPECT_EQ(view.is_active(degree), kTrack);
+    };
+    check.operator()<false, true>();
+    check.operator()<true, true>();
+    check.operator()<false, false>();
+    check.operator()<true, false>();
+  }
 }
 
 TEST(NeighborhoodRatingsTest, AccumulatesRatingsByLabel) {

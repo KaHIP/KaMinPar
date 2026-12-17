@@ -101,10 +101,21 @@ public:
 
     move_node(u, to);
     if constexpr (kActivateNeighbors) {
-      if constexpr (kParallelActivate) {
-        _active.activate_neighbors_parallel(graph, u, [](const NodeID) { return true; });
+      const auto activate = [&](auto accept) {
+        if constexpr (kParallelActivate) {
+          _active.activate_neighbors_parallel(graph, u, accept);
+        } else {
+          _active.activate_neighbors(graph, u, accept);
+        }
+      };
+
+      // When many moves share a hub, avoid writing its already active flag from
+      // different workers. Keep the store-only loop on low-degree graphs.
+      constexpr NodeID kHubDegree = 256;
+      if (graph.max_degree() >= kHubDegree) {
+        activate([this](const NodeID v) { return !_active.contains(v); });
       } else {
-        _active.activate_neighbors(graph, u, [](const NodeID) { return true; });
+        activate([](const NodeID) { return true; });
       }
     }
     return {.moved = true, .emptied_cluster = cluster_weight(from) == 0};
