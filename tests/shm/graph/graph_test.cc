@@ -86,6 +86,25 @@ TEST_F(AWeightedGridGraph, InitialBlockWeightsAreCorrect) {
   EXPECT_EQ(p_graph.block_weight(3), 192);
 }
 
+TEST_F(AWeightedGridGraph, RecomputesBlockWeightsAcrossLocalBufferThreshold) {
+  constexpr BlockID threshold = PartitionedGraph::kDenseBlockWeightsThreshold;
+  for (const BlockID k : {BlockID{2}, BlockID{16}, threshold, threshold + 1}) {
+    SCOPED_TRACE(k);
+    const BlockID last = k - 1;
+    auto p_graph = make_p_graph(abstract_graph, k, {0, 0, 0, 0, last, last, last, last});
+    EXPECT_EQ(p_graph.block_weight(0), 15);
+    EXPECT_EQ(p_graph.block_weight(last), 240);
+
+    p_graph.set_block<false>(7, 0);
+    p_graph.recompute_block_weights();
+    EXPECT_EQ(p_graph.block_weight(0), 143);
+    EXPECT_EQ(p_graph.block_weight(last), 112);
+    for (BlockID b = 1; b < last; ++b) {
+      EXPECT_EQ(p_graph.block_weight(b), 0);
+    }
+  }
+}
+
 TEST_F(AWeightedGridGraph, BlockWeightsAreUpdatedOnNodeMove) {
   PartitionedGraph p_graph = make_p_graph(abstract_graph, 4, {0, 0, 1, 1, 2, 2, 3, 3});
 

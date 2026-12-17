@@ -44,6 +44,10 @@ void PartitionedGraph::reinit_dense_block_weights(const bool sequentially) {
 
     // Otherwise, aggregate in thread-local buffers and accumulate afterwards to avoid contention
     tbb::enumerable_thread_specific<StaticArray<BlockWeight>> block_weights_ets([&] {
+      // Avoid a CPU-count query and nested parallel loop per worker for small buffers.
+      if (k() <= kDenseBlockWeightsThreshold) {
+        return StaticArray<BlockWeight>(k(), static_array::seq);
+      }
       return StaticArray<BlockWeight>(k());
     });
 
