@@ -1,3 +1,10 @@
+#include <cstdint>
+#include <limits>
+#include <numeric>
+#include <vector>
+
+#include <tbb/task_arena.h>
+
 #include "tests/shm/graph_factories.h"
 #include "tests/shm/graph_helpers.h"
 #include "tests/shm/matchers.h"
@@ -72,6 +79,53 @@ TEST(ClusterContractionTest, ContractingToSingletonsWorks) {
   EXPECT_THAT(c_graph, HasEdgeWithWeightedEndpoints(1, 3));
   EXPECT_THAT(c_graph, HasEdgeWithWeightedEndpoints(2, 4));
   EXPECT_THAT(c_graph, HasEdgeWithWeightedEndpoints(3, 4));
+}
+
+TEST(ClusterContractionTest, TwoPhaseDirectAddressingHandlesLargestKeyAndSecondPass) {
+  // At exactly 2^16 coarse vertices the last ID still fits in a 16-bit slot.
+  // The center also exceeds the degree limit of the first phase.
+  constexpr NodeID kLast = std::numeric_limits<std::uint16_t>::max();
+  constexpr NodeID kCenter = 1;
+  GraphBuilder builder(kLast + 1, 2 * kLast);
+  for (NodeID u = 0; u <= kLast; ++u) {
+    builder.new_node();
+    if (u == kCenter) {
+      for (NodeID v = 0; v <= kLast; ++v) {
+        if (v != kCenter) {
+          builder.new_edge(v, v == kLast ? 2 : 1);
+        }
+      }
+    } else {
+      builder.new_edge(kCenter, u == kLast ? 2 : 1);
+    }
+  }
+  Graph graph = builder.build();
+  tbb::task_arena(1).execute([&] {
+    StaticArray<NodeID> clustering(graph.n());
+    std::iota(clustering.begin(), clustering.end(), 0);
+    auto coarsened = selection::contract_clustering(
+        graph,
+        std::move(clustering),
+        {
+            .algorithm = ContractionAlgorithm::UNBUFFERED,
+            .unbuffered_implementation = ContractionImplementation::TWO_PHASE,
+            .edge_buffer_fill_fraction = 1,
+        }
+    );
+    const auto &coarse = coarsened->get().csr_graph();
+    ASSERT_EQ(coarse.n(), graph.n());
+    ASSERT_EQ(coarse.m(), graph.m());
+    std::vector<BlockID> ids(coarse.n()), mapping(graph.n());
+    std::iota(ids.begin(), ids.end(), 0);
+    coarsened->project_up(ids, mapping);
+    EXPECT_EQ(coarse.degree(mapping[kCenter]), kLast);
+    EXPECT_EQ(coarse.degree(mapping[kLast]), 1);
+    coarse.adjacent_nodes(mapping[kLast], [&](const NodeID v, const EdgeWeight w) {
+      EXPECT_EQ(v, mapping[kCenter]);
+      EXPECT_EQ(w, 2);
+    });
+    EXPECT_EQ(coarse.total_edge_weight(), graph.total_edge_weight());
+  });
 }
 
 TEST(ClusterContractionTest, ContractingAllNodesButOneWorks) {
