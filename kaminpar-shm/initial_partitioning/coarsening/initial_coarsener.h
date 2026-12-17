@@ -116,8 +116,9 @@ private:
 
   void perform_label_propagation(NodeWeight max_cluster_weight);
 
-  void interleaved_handle_node(NodeID c_u, NodeWeight c_u_weight);
+  void cluster_two_hop_singletons(NodeWeight max_cluster_weight);
 
+  void interleaved_handle_node(NodeID c_u, NodeWeight c_u_weight);
 
   const CSRGraph *_current_graph;
   SequentialGraphHierarchy _hierarchy;

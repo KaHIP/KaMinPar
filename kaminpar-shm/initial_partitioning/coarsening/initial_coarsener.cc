@@ -55,12 +55,18 @@ bool InitialCoarsener::coarsen(const NodeWeight max_cluster_weight) {
   if (!_precomputed_clustering) {
     perform_label_propagation(max_cluster_weight);
   }
+
+  const auto converged = [&] {
+    const NodeID n = _current_graph->n();
+    return 1.0 - 1.0 * (n - _current_num_moves) / n <= _c_ctx.convergence_threshold;
+  };
+  if (converged() && max_cluster_weight > 1 && _current_graph->m() > 0) {
+    cluster_two_hop_singletons(max_cluster_weight);
+  }
   _timings.lp_ms += timer.elapsed();
 
-  const NodeID c_n = _current_graph->n() - _current_num_moves;
-  const bool converged = (1.0 - 1.0 * c_n / _current_graph->n()) <= _c_ctx.convergence_threshold;
-
-  if (!converged) {
+  const bool shrink = !converged();
+  if (shrink) {
     _interleaved_max_cluster_weight = max_cluster_weight;
 
     auto [c_graph, c_mapping] = contract_current_clustering();
@@ -70,7 +76,44 @@ bool InitialCoarsener::coarsen(const NodeWeight max_cluster_weight) {
   }
 
   _timings.total_ms += timer.elapsed();
-  return !converged;
+  return shrink;
+}
+
+void InitialCoarsener::cluster_two_hop_singletons(const NodeWeight max_cluster_weight) {
+  // When heavy hubs are full, their light neighbors cannot join them directly.
+  // Group remaining singletons by their strongest neighbor, reusing scratch
+  // space that contraction clears before computing the coarse mapping.
+  auto &representative = _leader_node_mapping;
+  std::fill_n(representative.begin(), _current_graph->n(), kInvalidNodeID);
+  for (const NodeID u : _current_graph->nodes()) {
+    auto &cluster = _clustering[u];
+    if (cluster.locked || cluster.leader != u || cluster.weight >= max_cluster_weight) {
+      continue;
+    }
+
+    NodeID hub = kInvalidNodeID;
+    EdgeWeight strongest = 0;
+    _current_graph->adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
+      if (weight > strongest || (weight == strongest && v < hub)) {
+        hub = v;
+        strongest = weight;
+      }
+    });
+    if (hub == kInvalidNodeID) {
+      continue;
+    }
+
+    NodeID &leader = representative[hub];
+    if (leader == kInvalidNodeID ||
+        _clustering[leader].weight > max_cluster_weight - cluster.weight) {
+      leader = u;
+    } else {
+      cluster.leader = leader;
+      _clustering[leader].weight += cluster.weight;
+      _clustering[leader].locked = true;
+      ++_current_num_moves;
+    }
+  }
 }
 
 PartitionedGraph InitialCoarsener::uncoarsen(PartitionedGraph &&c_p_graph) {

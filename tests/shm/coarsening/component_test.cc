@@ -11,8 +11,59 @@
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/context.h"
 #include "kaminpar-shm/graph/compressed_graph_builder.h"
+#include "kaminpar-shm/initial_partitioning/coarsening/initial_coarsener.h"
+#include "kaminpar-shm/metrics.h"
 
 namespace kaminpar::shm::testing {
+
+TEST(CoarseningComponentsTest, GroupsSingletonsByStrongestNeighborWhenDirectMergesStall) {
+  // Both hubs are full. Each leaf prefers one of the hubs, alternating by ID.
+  GraphBuilder builder;
+  for (NodeID u = 0; u < 24; ++u) {
+    builder.new_node();
+    builder.new_edge(24, u % 2 == 0 ? 5 : 1);
+    builder.new_edge(25, u % 2 == 1 ? 5 : 1);
+  }
+  for (NodeID hub = 0; hub < 2; ++hub) {
+    builder.new_node(4);
+    for (NodeID v = 0; v < 24; ++v) {
+      builder.new_edge(v, v % 2 == hub ? 5 : 1);
+    }
+  }
+  builder.new_node();
+  builder.new_node();
+  const auto graph = builder.build();
+  InitialCoarseningContext config;
+  InitialCoarsener coarsener(config);
+  coarsener.init(graph);
+  EXPECT_FALSE(coarsener.coarsen(1));
+
+  for (const NodeWeight limit : {4, 2, 4}) {
+    coarsener.init(graph);
+    ASSERT_TRUE(coarsener.coarsen(limit));
+    const Graph &coarse = coarsener.current();
+    EXPECT_EQ(coarse.n(), 24 / limit + 4);
+    EXPECT_EQ(coarse.m(), 4 * (24 / limit));
+    EXPECT_EQ(coarse.total_node_weight(), graph.total_node_weight());
+    EXPECT_EQ(coarse.max_node_weight(), 4);
+    EXPECT_FALSE(coarsener.coarsen(limit));
+
+    StaticArray<BlockID> labels(coarse.n(), static_array::seq);
+    for (const NodeID u : coarse.csr_graph().nodes()) {
+      labels[u] = u % 2;
+    }
+    PartitionedGraph partition(coarse, 2, std::move(labels), {}, partitioned_graph::seq);
+    const auto cut = metrics::edge_cut_seq(partition);
+    const auto weight = partition.block_weight(0);
+    const auto projected = coarsener.uncoarsen(std::move(partition));
+    EXPECT_EQ(&projected.graph(), &graph);
+    EXPECT_EQ(metrics::edge_cut_seq(projected), cut);
+    EXPECT_EQ(projected.block_weight(0), weight);
+    for (NodeID u = 0; u < 24; ++u) {
+      EXPECT_EQ(projected.block(u), u % 2);
+    }
+  }
+}
 
 TEST(CoarseningComponentsTest, LegacyAliasesSelectTheSameComponents) {
   const auto algorithms = get_coarsening_algorithms();
