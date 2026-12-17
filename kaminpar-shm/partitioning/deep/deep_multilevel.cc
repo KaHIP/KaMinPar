@@ -132,8 +132,6 @@ const Graph *DeepMultilevelPartitioner::coarsen() {
         partitioning::compute_k_for_n(c_graph->n(), _input_ctx) < _input_ctx.partition.k) {
       search_subgraph_memory_size = false;
 
-      _last_initial_partitioning_level = _coarsener->level() - 1;
-
       _subgraph_memory_n = prev_c_graph_n;
       _subgraph_memory_m = prev_c_graph_m;
 
@@ -509,7 +507,8 @@ void DeepMultilevelPartitioner::extend_partition(PartitionedGraph &p_graph, cons
     );
   }
 
-  if (_last_initial_partitioning_level == _coarsener->level()) {
+  // The finest level can still require a second extension to the requested block count.
+  if (p_graph.k() == _input_ctx.partition.k) {
     SCOPED_TIMER("Deallocation");
     _subgraph_memory.free();
     _extraction_mem_pool_ets.clear();

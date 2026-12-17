@@ -6,6 +6,7 @@
 #include <limits>
 #include <numeric>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -293,6 +294,33 @@ TEST(PartitioningComponentsTest, OwnedExtensionSurvivesParallelTrialWorkerReuse)
       EXPECT_EQ(first.block(u), saved[u]);
     }
   });
+}
+
+TEST(PartitioningComponentsTest, EagerExtractionSurvivesTwoExtensionsOnTheFinestLevel) {
+  const Graph graph = make_grid_graph(16, 16);
+  const CSRGraph &csr = graph.csr_graph();
+  auto ctx = create_default_context();
+  ctx.coarsening.contraction_limit = 64;
+  ctx.partitioning.use_lazy_subgraph_memory = false;
+  // The finest level first extends to n / 64 = 4 blocks, then to the requested seven.
+  KaMinPar partitioner(1, std::move(ctx));
+  partitioner.set_output_level(OutputLevel::QUIET);
+  partitioner.copy_graph(csr.raw_nodes().view(), csr.raw_edges().view());
+  std::vector<BlockID> labels(graph.n());
+  const EdgeWeight cut = partitioner.compute_partition(7, 0.1, labels);
+
+  EdgeWeight crossing_arcs = 0;
+  std::vector<NodeID> sizes(7);
+  for (const NodeID u : csr.nodes()) {
+    ASSERT_LT(labels[u], sizes.size());
+    ++sizes[labels[u]];
+    csr.adjacent_nodes(u, [&](const NodeID v) { crossing_arcs += labels[u] != labels[v]; });
+  }
+  EXPECT_EQ(2 * cut, crossing_arcs);
+  for (const NodeID size : sizes) {
+    EXPECT_GT(size, 0u);
+    EXPECT_LE(size, 40u);
+  }
 }
 
 TEST(PartitioningComponentsTest, OwnedBipartitionSurvivesCompressedWorkspaceReuse) {

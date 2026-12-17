@@ -72,7 +72,6 @@ private:
   std::unique_ptr<Coarsener> _coarsener = nullptr;
   std::unique_ptr<Refiner> _refiner = nullptr;
 
-  std::size_t _last_initial_partitioning_level = 0;
   NodeID _subgraph_memory_n = 0;
   NodeID _subgraph_memory_n_weights = 0;
   EdgeID _subgraph_memory_m = 0;
