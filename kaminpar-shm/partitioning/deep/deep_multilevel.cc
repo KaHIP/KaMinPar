@@ -61,7 +61,9 @@ DeepMultilevelPartitioner::DeepMultilevelPartitioner(
       _current_p_ctx(input_ctx.partition),
       _coarsener(selection::create_coarsener(input_ctx)),
       _refiner(selection::create_refiner(input_ctx)),
-      _bipartitioner_pool(_input_ctx.partition, _input_ctx.initial_partitioning) {
+      _bipartitioner_pool(
+          _input_ctx.partition, _input_ctx.initial_partitioning, _input_ctx.parallel.num_threads > 1
+      ) {
   _coarsener->initialize(&_input_graph);
   _refiner->set_output_level(Refiner::OutputLevel::INFO);
   _refiner->set_output_prefix("   ");

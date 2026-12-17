@@ -83,9 +83,14 @@ public:
    * The maximum block weights of the bipartition are computed based on the `ctx.partition` context
    * and the information passed to `initialize()`.
    *
+   * @param timings Optional accumulator for the phase timings.
+   * @param workers Optional trial workers shared across concurrent block extensions.
    * @return A partitioned graph with two blocks.
    */
-  PartitionedGraph partition(InitialPartitionerTimings *timings = nullptr);
+  PartitionedGraph partition(
+      InitialPartitionerTimings *timings = nullptr,
+      InitialPoolBipartitioner::Workers *workers = nullptr
+  );
 
   const PartitionContext &p_ctx() const;
 

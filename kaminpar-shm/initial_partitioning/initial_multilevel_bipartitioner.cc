@@ -79,7 +79,9 @@ void InitialMultilevelBipartitioner::initialize(
       << _p_ctx.perfectly_balanced_block_weight(1) << ", reps: " << num_bipartition_repetitions;
 }
 
-PartitionedGraph InitialMultilevelBipartitioner::partition(InitialPartitionerTimings *timings) {
+PartitionedGraph InitialMultilevelBipartitioner::partition(
+    InitialPartitionerTimings *timings, InitialPoolBipartitioner::Workers *workers
+) {
   timer::LocalTimer timer;
 
   timer.reset();
@@ -90,7 +92,7 @@ PartitionedGraph InitialMultilevelBipartitioner::partition(InitialPartitionerTim
 
   timer.reset();
   _bipartitioner->init(c_graph, _p_ctx);
-  PartitionedGraph p_graph = _bipartitioner->bipartition();
+  PartitionedGraph p_graph = _bipartitioner->bipartition(workers);
 
   if (_i_ctx.refine_pool_partition) {
     _refiner->init(p_graph.graph().csr_graph());

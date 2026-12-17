@@ -4,10 +4,12 @@
  */
 #include <algorithm>
 #include <limits>
+#include <numeric>
 #include <type_traits>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <tbb/parallel_for.h>
 #include <tbb/task_arena.h>
 
 #include "tests/shm/graph_factories.h"
@@ -156,6 +158,53 @@ TEST(PartitioningComponentsTest, EachInitialAlgorithmBuildsABipartition) {
   }
 }
 
+TEST(PartitioningComponentsTest, ParallelTrialsPreserveCutsAndAdaptiveStatistics) {
+  const Graph large = make_grid_graph(40, 40);
+  const Graph small = make_grid_graph(12, 12);
+  auto config = create_default_context().initial_partitioning.pool;
+  config.min_num_repetitions = 1;
+  config.max_num_repetitions = 10;
+  config.min_num_non_adaptive_repetitions = 5;
+  InitialPoolBipartitioner::Workers workers([&] { return InitialPoolBipartitioner(config); });
+
+  tbb::task_arena(4).execute([&] {
+    tbb::parallel_for(0, 4, [&](const int) {
+      InitialPoolBipartitioner pool(config);
+      for (const int rounds : {5, 1, 10}) {
+        const Graph &graph = rounds == 1 ? small : large;
+        PartitionContext partition;
+        partition.setup(graph, 2, 0.1);
+        pool.set_num_repetitions(rounds);
+        pool.init(graph, partition);
+        const auto result = pool.bipartition(&workers);
+        const auto &stats = pool.statistics();
+        ASSERT_TRUE(stats.best_feasible);
+        EXPECT_TRUE(metrics::is_feasible(result, partition));
+        EXPECT_EQ(metrics::edge_cut_seq(result), stats.best_cut);
+        EXPECT_DOUBLE_EQ(metrics::imbalance(result), stats.best_imbalance);
+        EXPECT_EQ(stats.per_bipartitioner.size(), selected_initial_bipartitioners(config).size());
+        EdgeWeight best = std::numeric_limits<EdgeWeight>::max();
+        for (const auto &algorithm : stats.per_bipartitioner) {
+          const auto trials =
+              algorithm.num_feasible_partitions + algorithm.num_infeasible_partitions;
+          EXPECT_GE(trials, static_cast<std::size_t>(std::min(rounds, 5)));
+          EXPECT_LE(trials, static_cast<std::size_t>(rounds));
+          EXPECT_EQ(algorithm.num_feasible_partitions, algorithm.cuts.size());
+          if (!algorithm.cuts.empty()) {
+            const auto &cuts = algorithm.cuts;
+            best = std::min(best, *std::min_element(cuts.begin(), cuts.end()));
+            EXPECT_DOUBLE_EQ(
+                algorithm.cut_mean, std::accumulate(cuts.begin(), cuts.end(), 0.0) / cuts.size()
+            );
+          }
+        }
+        EXPECT_EQ(stats.best_cut, best);
+      }
+    });
+  });
+  EXPECT_FALSE(workers.empty());
+}
+
 TEST(PartitioningComponentsTest, ParallelTrialsRespectTheArcThreshold) {
   auto config = create_default_context().initial_partitioning.pool;
   InitialPoolBipartitioner::Workers workers([&] { return InitialPoolBipartitioner(config); });
@@ -221,6 +270,29 @@ TEST(PartitioningComponentsTest, ParallelTrialsReplayAdaptiveAdmissionsInOrder) 
     }
   });
   EXPECT_FALSE(workers.empty());
+}
+
+TEST(PartitioningComponentsTest, OwnedExtensionSurvivesParallelTrialWorkerReuse) {
+  const Graph input = make_grid_graph(40, 40);
+  const Graph block = make_grid_graph(20, 40);
+  auto ctx = create_default_context();
+  ctx.partition.setup(input, 4, 0.1);
+  ctx.initial_partitioning.coarsening.contraction_limit = block.n();
+  InitialBipartitionerWorkerPool pool(ctx.partition, ctx.initial_partitioning, true);
+
+  tbb::task_arena(4).execute([&] {
+    const auto first = pool.bipartition(&block, 0, 2, true);
+    const auto labels = first.raw_partition().view();
+    const std::vector<BlockID> saved(labels.begin(), labels.end());
+    {
+      const auto second = pool.bipartition(&block, 1, 2, false);
+      EXPECT_EQ(second.block_weight(0) + second.block_weight(1), block.total_node_weight());
+    }
+    pool.free();
+    for (const NodeID u : block.csr_graph().nodes()) {
+      EXPECT_EQ(first.block(u), saved[u]);
+    }
+  });
 }
 
 TEST(PartitioningComponentsTest, OwnedBipartitionSurvivesCompressedWorkspaceReuse) {
