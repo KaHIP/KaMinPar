@@ -113,6 +113,8 @@ kaminpar_add_shm_test(test_shm_isolated_nodes_min_block_weights shm/graph/isolat
 kaminpar_add_shm_test(test_shm_gain_caches shm/refinement/gain_cache_test.cc)
 kaminpar_add_shm_test(test_shm_jet_balancer shm/refinement/jet_balancer_test.cc)
 kaminpar_add_shm_test(test_shm_jet_refiner shm/refinement/jet_refiner_test.cc)
+kaminpar_add_shm_test(test_shm_relay_refiner shm/refinement/relay_refiner_test.cc)
+kaminpar_add_shm_test(test_shm_relay_polish shm/refinement/relay_polish_test.cc)
 kaminpar_add_shm_test(test_shm_compact_gain_query shm/refinement/compact_gain_query_test.cc)
 kaminpar_add_shm_test(test_shm_fm_correctness shm/refinement/fm_correctness_test.cc)
 kaminpar_add_shm_test(test_shm_refinement_min_block_weights shm/refinement/min_block_weights_test.cc)
@@ -327,6 +329,19 @@ if(KAMINPAR_BUILD_APPS)
         set_tests_properties(shm_cli_vcycle_${bounds}_weights PROPERTIES
             PASS_REGULAR_EXPRESSION "RESULT cut=[^\n]* k=4")
     endforeach()
+    add_test(NAME shm_cli_relay_plus_config
+        COMMAND KaMinParApp -P relay-plus --dump-config)
+    set_tests_properties(shm_cli_relay_plus_config PROPERTIES
+        PASS_REGULAR_EXPRESSION "r-relay-polish=true")
+    add_test(NAME shm_cli_relay_plus_disable_polish
+        COMMAND KaMinParApp -P relay-plus --r-relay-polish=false --dump-config)
+    set_tests_properties(shm_cli_relay_plus_disable_polish PROPERTIES
+        PASS_REGULAR_EXPRESSION "r-relay-polish=false")
+    add_test(NAME shm_cli_relay_plus_partition
+        COMMAND KaMinParApp -G "${CMAKE_CURRENT_SOURCE_DIR}/io/rgg16.metis"
+            -P relay-plus -k 4 --no-empty-blocks -t 1 -v)
+    set_tests_properties(shm_cli_relay_plus_partition PROPERTIES
+        PASS_REGULAR_EXPRESSION "RESULT cut=[^\n]* feasible=1 k=4")
     add_test(NAME shm_cli_component_choices
         COMMAND "${CMAKE_COMMAND}" "-DAPP=$<TARGET_FILE:KaMinParApp>"
             "-DHELP_CHOICES=unbuffered-naive"

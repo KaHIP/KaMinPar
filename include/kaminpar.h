@@ -211,6 +211,7 @@ enum class RefinementAlgorithm {
   UNCONSTRAINED_FM,
   TWOWAY_FLOW,
   JET,
+  RELAY,
 };
 
 struct LabelPropagationRefinementContext {
@@ -361,6 +362,18 @@ struct JetRefinementContext {
   JetBalancingAlgorithm balancing_algorithm = JetBalancingAlgorithm::JET;
 };
 
+struct RelayRefinementContext {
+  static constexpr std::size_t kMaxHops = 6;
+
+  std::size_t num_rounds = 4;
+  std::size_t num_seed_nodes = 32;
+  std::size_t max_prefix_length = 128;
+  std::size_t max_scattered_candidates = 2048;
+  std::size_t max_hops = kMaxHops;
+  bool final_only = false; // Restrict the entire stage to the finest graph at the requested k.
+  bool polish = false;     // Add a region or batch search on that graph for k <= 128.
+};
+
 struct RefinementContext {
   std::vector<RefinementAlgorithm> algorithms;
 
@@ -368,6 +381,7 @@ struct RefinementContext {
   KwayFMRefinementContext kway_fm;
   TwowayFlowRefinementContext twoway_flow;
   JetRefinementContext jet;
+  RelayRefinementContext relay;
 
   [[nodiscard]] bool includes_algorithm(const RefinementAlgorithm algorithm) const {
     return std::find(algorithms.begin(), algorithms.end(), algorithm) != algorithms.end();
@@ -676,6 +690,7 @@ Context create_default_context();
 Context create_fast_context();
 Context create_eco_context();
 Context create_strong_context();
+Context create_relay_plus_context();
 
 Context create_terapart_context();
 Context create_terapart_eco_context();

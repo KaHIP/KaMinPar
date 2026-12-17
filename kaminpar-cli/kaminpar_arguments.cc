@@ -485,6 +485,7 @@ CLI::Option_group *create_refinement_options(CLI::App *app, Context &ctx) {
   create_kway_fm_refinement_options(app, ctx);
   create_twoway_flow_refinement_options(app, ctx);
   create_jet_refinement_options(app, ctx);
+  create_relay_refinement_options(app, ctx);
 
   return refinement;
 }
@@ -893,6 +894,62 @@ CLI::Option_group *create_jet_refinement_options(CLI::App *app, Context &ctx) {
       ->capture_default_str();
 
   return jet;
+}
+
+CLI::Option_group *create_relay_refinement_options(CLI::App *app, Context &ctx) {
+  auto *relay = app->add_option_group("Refinement -> Relay");
+  relay
+      ->add_option(
+          "--r-relay-rounds",
+          ctx.refinement.relay.num_rounds,
+          "Maximum number of Relay rounds per level."
+      )
+      ->capture_default_str();
+  relay
+      ->add_option(
+          "--r-relay-seeds",
+          ctx.refinement.relay.num_seed_nodes,
+          "Maximum number of boundary seeds per block and round."
+      )
+      ->capture_default_str();
+  relay
+      ->add_option(
+          "--r-relay-length",
+          ctx.refinement.relay.max_prefix_length,
+          "Maximum number of vertices in one transfer."
+      )
+      ->capture_default_str();
+  relay
+      ->add_option(
+          "--r-relay-scatter",
+          ctx.refinement.relay.max_scattered_candidates,
+          "Scattered candidates per block. Use 0 for connected transfers only."
+      )
+      ->capture_default_str();
+  relay
+      ->add_option(
+          "--r-relay-hops",
+          ctx.refinement.relay.max_hops,
+          "Maximum number of transfers in a path or cycle. Use 1 for direct moves and 2 for pairs."
+      )
+      ->check(CLI::Range(std::size_t{1}, RelayRefinementContext::kMaxHops))
+      ->capture_default_str();
+  relay
+      ->add_flag(
+          "--r-relay-final-only",
+          ctx.refinement.relay.final_only,
+          "Run Relay only on the finest graph with the requested number of blocks."
+      )
+      ->default_str(ctx.refinement.relay.final_only ? "true" : "false");
+  relay
+      ->add_flag(
+          "--r-relay-polish",
+          ctx.refinement.relay.polish,
+          "After Relay, search regions or balanced batches on the finest full partition."
+      )
+      ->default_str(ctx.refinement.relay.polish ? "true" : "false");
+
+  return relay;
 }
 
 CLI::Option_group *create_debug_options(CLI::App *app, Context &ctx) {

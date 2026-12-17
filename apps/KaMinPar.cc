@@ -101,6 +101,7 @@ void setup_context(CLI::App &cli, ApplicationContext &app, Context &ctx) {
   - terapart: same as default, but use graph compression to reduce peak memory consumption
   - eco:      slower, but higher quality (unc. LP + unc. FM)
   - strong:   even slower, but even higher quality (unc. LP + unc. FM + Flow)
+  - relay-plus: strong with a smaller flow budget, balanced transfers and a final boundary search
   - largek:   tuned for k > 1024-ish)");
 
   // Mandatory

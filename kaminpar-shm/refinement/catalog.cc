@@ -17,6 +17,7 @@ std::span<const RefinerComponent> refiner_components() {
       ufm_refiner_component,
       flow_refiner_component,
       jet_refiner_component,
+      relay_refiner_component,
   };
   return components;
 }
