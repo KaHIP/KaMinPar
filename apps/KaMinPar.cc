@@ -97,11 +97,10 @@ void setup_context(CLI::App &cli, ApplicationContext &app, Context &ctx) {
       ->check(CLI::IsMember(get_preset_names()))
       ->description(R"(Use configuration preset:
   - fast:     fastest (especially for small graphs), but lowest quality
-  - default:  in-between
+  - default:  balances speed and quality, adapting initial partitioning to k
   - terapart: same as default, but use graph compression to reduce peak memory consumption
   - eco:      slower, but higher quality (unc. LP + unc. FM)
-  - strong:   even slower, but even higher quality (unc. LP + unc. FM + Flow)
-  - largek:   tuned for k > 1024-ish)");
+  - strong:   even slower, but even higher quality (unc. LP + unc. FM + Flow))");
 
   // Mandatory
   auto *mandatory = cli.add_option_group("Application")->require_option(1);

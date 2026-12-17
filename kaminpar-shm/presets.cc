@@ -27,7 +27,6 @@ constexpr std::pair<std::string_view, Context (*)()> kPresets[] = {
     {"fm", create_eco_context},
     {"strong", create_strong_context},
     {"flow", create_strong_context},
-    {"largek", create_largek_context},
     {"largek-fast", create_largek_fast_context},
     {"largek-eco", create_largek_eco_context},
     {"largek-fm", create_largek_eco_context},
@@ -178,18 +177,18 @@ Context create_strong_context() {
   return ctx;
 }
 
-Context create_largek_context() {
-  Context ctx = create_default_context();
+namespace {
 
+void use_four_round_pool(Context &ctx) {
   ctx.initial_partitioning.pool.min_num_repetitions = 4;
   ctx.initial_partitioning.pool.min_num_non_adaptive_repetitions = 2;
   ctx.initial_partitioning.pool.max_num_repetitions = 4;
-
-  return ctx;
 }
 
+} // namespace
+
 Context create_largek_fast_context() {
-  Context ctx = create_largek_context();
+  Context ctx = create_default_context();
 
   ctx.initial_partitioning.pool.min_num_repetitions = 2;
   ctx.initial_partitioning.pool.min_num_non_adaptive_repetitions = 1;
@@ -207,7 +206,8 @@ Context create_largek_fast_context() {
 }
 
 Context create_largek_eco_context() {
-  Context ctx = create_largek_context();
+  Context ctx = create_default_context();
+  use_four_round_pool(ctx);
 
   ctx.refinement.algorithms = {
       RefinementAlgorithm::OVERLOAD_BALANCER,
@@ -224,7 +224,8 @@ Context create_largek_eco_context() {
 }
 
 Context create_largek_strong_context() {
-  Context ctx = create_largek_context();
+  Context ctx = create_default_context();
+  use_four_round_pool(ctx);
 
   ctx.refinement.algorithms = {
       RefinementAlgorithm::OVERLOAD_BALANCER,
@@ -288,7 +289,8 @@ Context create_terapart_eco_context() {
 }
 
 Context create_terapart_largek_context() {
-  Context ctx = terapartify_context(create_largek_context());
+  Context ctx = create_terapart_context();
+  use_four_round_pool(ctx);
   ctx.coarsening.clustering.forced_kc_level = true;
   return ctx;
 }
@@ -305,6 +307,10 @@ Context create_vcycle_context(const bool restrict_refinement) {
 Context create_esa21_smallk_context() {
   Context ctx = create_default_context();
 
+  ctx.initial_partitioning.pool.min_num_repetitions = 10;
+  ctx.initial_partitioning.pool.min_num_non_adaptive_repetitions = 5;
+  ctx.initial_partitioning.pool.max_num_repetitions = 50;
+
   ctx.coarsening.contraction.algorithm = ContractionAlgorithm::BUFFERED;
   ctx.coarsening.clustering.lp.rating_aggregation = LabelPropagationRatingAggregation::LOCAL;
 
@@ -313,11 +319,7 @@ Context create_esa21_smallk_context() {
 
 Context create_esa21_largek_context() {
   Context ctx = create_esa21_smallk_context();
-
-  ctx.initial_partitioning.pool.min_num_repetitions = 4;
-  ctx.initial_partitioning.pool.min_num_non_adaptive_repetitions = 2;
-  ctx.initial_partitioning.pool.max_num_repetitions = 4;
-
+  use_four_round_pool(ctx);
   return ctx;
 }
 

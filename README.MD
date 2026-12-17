@@ -173,7 +173,7 @@ To partition a graph in [Metis](docs/graph_file_format.md) format, run:
 
 ```shell
 # KaMinPar: shared-memory partitioning
-./build/apps/KaMinPar <graph filename> <number of blocks> [-P default|terapart|eco|strong|largek] [-t <nproc>] [-e <eps, e.g., 0.03 for 3%>] [-o <output partition>]
+./build/apps/KaMinPar <graph filename> <number of blocks> [-P default|terapart|eco|strong] [-t <nproc>] [-e <eps, e.g., 0.03 for 3%>] [-o <output partition>]
 
 # dKaMinPar: distributed partitioning
 mpirun -n <nproc> ./build/apps/dKaMinPar <graph filename> <number of blocks> [-P default|strong|xterapart] [-e <eps, e.g., 0.03 for 3%>] [-o <output partition>]
@@ -187,7 +187,11 @@ For shared-memory partitioning with `KaMinPar`, the main configuration presets a
 * `-P terapart`: same partition quality as `default`, but with reduced memory consumption (slightly slower).
 * `-P eco`: better quality than `default` through additional FM refinement at the cost of increased runtime.
 * `-P strong`: better quality than `eco` through additional flow refinement at the cost of increased runtime.
-* `-P largek`: faster for large values of k (e.g., k > 1024); reduces partition quality slightly for smaller k.
+
+These presets automatically reduce initial bipartitioning work as the requested number of blocks grows.
+The repetition bounds for each split decrease smoothly from 10–50 rounds to 4.
+Every additional 256 blocks halve the gap to four rounds before rounding.
+Setting either `--i-p-min-num-repetitions` or `--i-p-max-num-repetitions` to a positive value disables automatic scaling.
 
 For distributed-memory partitioning with `dKaMinPar`, the main configuration presets are:
 

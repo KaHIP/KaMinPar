@@ -429,8 +429,12 @@ The following algorithms can be used:
       ->capture_default_str();
 
   ip->add_option("--i-p-min-num-repetitions", ctx.initial_partitioning.pool.min_num_repetitions)
+      ->description("Minimum pool rounds. Leave both bounds at zero to tune them to k.")
+      ->check(CLI::NonNegativeNumber)
       ->capture_default_str();
   ip->add_option("--i-p-max-num-repetitions", ctx.initial_partitioning.pool.max_num_repetitions)
+      ->description("Maximum pool rounds. Leave both bounds at zero to tune them to k.")
+      ->check(CLI::NonNegativeNumber)
       ->capture_default_str();
   ip->add_option(
         "--i-p-num-seed-iterations",

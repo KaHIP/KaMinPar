@@ -17,6 +17,15 @@
 
 namespace kaminpar::shm {
 
+struct InitialPoolRepetitionLimits {
+  int min;
+  int max;
+  int non_adaptive;
+};
+
+InitialPoolRepetitionLimits
+initial_pool_repetition_limits(const InitialPoolPartitionerContext &pool, BlockID k);
+
 //
 // String to enum to string conversion
 //

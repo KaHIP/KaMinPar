@@ -19,6 +19,7 @@
 #include <tbb/enumerable_thread_specific.h>
 
 #include "kaminpar-shm/component_selection.h"
+#include "kaminpar-shm/context.h"
 #include "kaminpar-shm/graph/csr_graph.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_flat_bipartitioner.h"
 #include "kaminpar-shm/initial_partitioning/refinement/initial_refiner.h"
@@ -61,7 +62,7 @@ public:
     std::size_t num_imbalanced_partitions;
   };
 
-  InitialPoolBipartitioner(const InitialPoolPartitionerContext &pool_ctx);
+  InitialPoolBipartitioner(const InitialPoolPartitionerContext &pool_ctx, BlockID final_k = 2);
 
   void set_num_repetitions(int num_repetitions);
 
@@ -117,6 +118,7 @@ private:
   const PartitionContext *_p_ctx;
 
   const InitialPoolPartitionerContext &_pool_ctx;
+  const InitialPoolRepetitionLimits _limits;
   int _num_repetitions;
 
   Trial _best;

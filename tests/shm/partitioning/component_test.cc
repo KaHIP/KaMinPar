@@ -15,6 +15,7 @@
 
 #include "tests/shm/graph_factories.h"
 
+#include "kaminpar-shm/ckaminpar.h"
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/context.h"
 #include "kaminpar-shm/graph/compressed_graph_builder.h"
@@ -132,6 +133,99 @@ TEST(PartitioningComponentsTest, BindingRechecksTheInputsOfEachInvocation) {
   EXPECT_THROW(candidate.bind(graph, partition), std::invalid_argument);
   EXPECT_THROW(candidate.bind(graph, partition, communities), std::invalid_argument);
   EXPECT_EQ(&candidate.bind(graph), candidate.worker.get());
+}
+
+TEST(PartitioningComponentsTest, StandaloneLargeKPresetIsRemoved) {
+  EXPECT_FALSE(get_preset_names().contains("largek"));
+  EXPECT_THROW(create_context_by_preset_name("largek"), std::runtime_error);
+  EXPECT_EQ(kaminpar_create_context_by_preset_name("largek"), nullptr);
+}
+
+TEST(PartitioningComponentsTest, PoolBudgetsFollowTheRequestedBlockCount) {
+  for (const auto &ctx :
+       {create_default_context(),
+        create_eco_context(),
+        create_strong_context(),
+        create_terapart_context()}) {
+    const auto &pool = ctx.initial_partitioning.pool;
+    auto prev = initial_pool_repetition_limits(pool, 2);
+    EXPECT_EQ(prev.min, 10);
+    EXPECT_EQ(prev.max, 50);
+    EXPECT_EQ(prev.non_adaptive, 5);
+    for (BlockID k = 3; k <= 8192; ++k) {
+      const auto curr = initial_pool_repetition_limits(pool, k);
+      ASSERT_LE(curr.non_adaptive, curr.min);
+      ASSERT_LE(curr.min, curr.max);
+      ASSERT_LE(curr.min, prev.min);
+      ASSERT_LE(curr.max, prev.max);
+      ASSERT_LE(curr.non_adaptive, prev.non_adaptive);
+      ASSERT_LE(prev.min - curr.min, 1);
+      ASSERT_LE(prev.max - curr.max, 1);
+      ASSERT_LE(prev.non_adaptive - curr.non_adaptive, 1);
+      prev = curr;
+    }
+    const auto large = initial_pool_repetition_limits(pool, 1 << 20);
+    EXPECT_EQ(large.min, 4);
+    EXPECT_EQ(large.max, 4);
+    EXPECT_EQ(large.non_adaptive, 2);
+  }
+}
+
+TEST(PartitioningComponentsTest, FixedPoolBudgetsAndExplicitOverridesDoNotScale) {
+  for (const BlockID k : {2, 512, 1 << 20}) {
+    auto limits = [k](const Context &ctx) {
+      return initial_pool_repetition_limits(ctx.initial_partitioning.pool, k);
+    };
+    EXPECT_EQ(limits(create_fast_context()).max, 1);
+    EXPECT_EQ(limits(create_largek_fast_context()).max, 2);
+    for (const auto &fixed :
+         {create_largek_eco_context(),
+          create_largek_strong_context(),
+          create_terapart_largek_context(),
+          create_esa21_largek_context()}) {
+      EXPECT_EQ(limits(fixed).min, 4);
+      EXPECT_EQ(limits(fixed).max, 4);
+      EXPECT_EQ(limits(fixed).non_adaptive, 2);
+    }
+    EXPECT_EQ(limits(create_esa21_smallk_context()).min, 10);
+
+    auto ctx = create_default_context();
+    auto &pool = ctx.initial_partitioning.pool;
+    pool.max_num_repetitions = 3;
+    EXPECT_EQ(limits(ctx).min, 3);
+    pool.min_num_repetitions = 7;
+    EXPECT_THROW(limits(ctx), std::invalid_argument);
+    pool.max_num_repetitions = 0;
+    EXPECT_EQ(limits(ctx).max, 50);
+    pool.max_num_repetitions = 11;
+    pool.min_num_non_adaptive_repetitions = 6;
+    EXPECT_EQ(limits(ctx).min, 7);
+    EXPECT_EQ(limits(ctx).max, 11);
+    EXPECT_EQ(limits(ctx).non_adaptive, 6);
+  }
+}
+
+TEST(PartitioningComponentsTest, PoolClampsActualTrialsToTheFinalKBudget) {
+  const Graph graph = make_grid_graph(6, 6);
+  PartitionContext partition;
+  partition.setup(graph, 2, 0.1);
+  auto config = create_default_context().initial_partitioning.pool;
+  config.use_adaptive_bipartitioner_selection = false;
+  config.algorithms = {InitialBipartitioningAlgorithm::RANDOM};
+  for (const BlockID k : {2, 512, 1024, 1 << 20}) {
+    InitialPoolBipartitioner pool(config, k);
+    const auto limits = initial_pool_repetition_limits(config, k);
+    for (const int requested : {1, 9, 100}) {
+      pool.set_num_repetitions(requested);
+      pool.init(graph, partition);
+      pool.bipartition();
+      const auto &stats = pool.statistics().per_bipartitioner.front();
+      EXPECT_EQ(
+          stats.num_feasible_partitions + stats.num_infeasible_partitions,
+          static_cast<std::size_t>(std::clamp(requested, limits.min, limits.max))
+      );
+    }
+  }
 }
 
 TEST(PartitioningComponentsTest, EachInitialAlgorithmBuildsABipartition) {

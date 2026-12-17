@@ -53,9 +53,10 @@ public:
       : _partition(partition),
         _config(config) {
     if (parallelize_extension) {
-      _trial_workers = std::make_unique<InitialPoolBipartitioner::Workers>([&config] {
-        return InitialPoolBipartitioner(config.pool);
-      });
+      _trial_workers =
+          std::make_unique<InitialPoolBipartitioner::Workers>([&config, k = partition.k] {
+            return InitialPoolBipartitioner(config.pool, k);
+          });
     }
   }
 

@@ -58,11 +58,11 @@ extern "C" {
 typedef struct kaminpar_context_t kaminpar_context_t;
 typedef struct kaminpar_t kaminpar_t;
 
+// Returns NULL for an unknown preset name.
 kaminpar_context_t *kaminpar_create_context_by_preset_name(const char *name);
 kaminpar_context_t *kaminpar_create_default_context();
 kaminpar_context_t *kaminpar_create_strong_context();
 kaminpar_context_t *kaminpar_create_terapart_context();
-kaminpar_context_t *kaminpar_create_largek_context();
 kaminpar_context_t *kaminpar_create_vcycle_context(bool restrict_refinement);
 void kaminpar_context_free(kaminpar_context_t *ctx);
 

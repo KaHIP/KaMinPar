@@ -8,6 +8,7 @@
 #include "kaminpar-shm/ckaminpar.h"
 
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -27,9 +28,11 @@ struct kaminpar_t {
 };
 
 kaminpar_context_t *kaminpar_create_context_by_preset_name(const char *name) {
-  kaminpar_context_t *ctx = new kaminpar_context_t;
-  ctx->ctx = kaminpar::shm::create_context_by_preset_name(name);
-  return ctx;
+  try {
+    return new kaminpar_context_t{kaminpar::shm::create_context_by_preset_name(name)};
+  } catch (const std::runtime_error &) {
+    return nullptr;
+  }
 }
 
 kaminpar_context_t *kaminpar_create_default_context() {
@@ -47,12 +50,6 @@ kaminpar_context_t *kaminpar_create_strong_context() {
 kaminpar_context_t *kaminpar_create_terapart_context() {
   kaminpar_context_t *ctx = new kaminpar_context_t;
   ctx->ctx = kaminpar::shm::create_terapart_context();
-  return ctx;
-}
-
-kaminpar_context_t *kaminpar_create_largek_context() {
-  kaminpar_context_t *ctx = new kaminpar_context_t;
-  ctx->ctx = kaminpar::shm::create_largek_context();
   return ctx;
 }
 
