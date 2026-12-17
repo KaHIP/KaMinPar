@@ -10,6 +10,10 @@
  ******************************************************************************/
 #include "kaminpar-shm/initial_partitioning/bipartitioning/initial_pool_bipartitioner.h"
 
+#include <tbb/parallel_for.h>
+#include <tbb/partitioner.h>
+#include <tbb/task_arena.h>
+
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/initial_partitioning/bipartitioning/catalog.h"
 #include "kaminpar-shm/metrics.h"
@@ -85,11 +89,8 @@ void InitialPoolBipartitioner::init(const Graph &graph, const PartitionContext &
     candidate.worker->init(csr, p_ctx);
   }
 
-  if (_current_partition.size() < _graph->n()) {
-    _current_partition.resize(_graph->n(), static_array::seq);
-  }
-  if (_best_partition.size() < _graph->n()) {
-    _best_partition.resize(_graph->n(), static_array::seq);
+  if (_best.partition.size() < graph.n()) {
+    _best.partition.resize(graph.n(), static_array::seq);
   }
 
   reset();
@@ -102,26 +103,38 @@ void InitialPoolBipartitioner::reset() {
     _statistics.per_bipartitioner[i].reset();
   }
 
-  _best_feasible = false;
-  _best_cut = std::numeric_limits<EdgeWeight>::max();
-  _best_imbalance = 0.0;
+  _best.reset();
 }
 
-PartitionedGraph InitialPoolBipartitioner::bipartition() {
-  KASSERT(_current_partition.size() >= _graph->n());
-  KASSERT(_best_partition.size() >= _graph->n());
-
-  // Only perform more repetitions with bipartitioners that are somewhat
-  // likely to find a better partition than the current one ...
-
+PartitionedGraph InitialPoolBipartitioner::bipartition(Workers *workers) {
+  KASSERT(_best.partition.size() >= _graph->n());
   const int num_repetitions =
       std::clamp(_num_repetitions, _pool_ctx.min_num_repetitions, _pool_ctx.max_num_repetitions);
 
-  for (int repetition = 0; repetition < num_repetitions; ++repetition) {
-    for (std::size_t i = 0; i < _bipartitioners.size(); ++i) {
-      if (repetition < _pool_ctx.min_num_non_adaptive_repetitions ||
-          !_pool_ctx.use_adaptive_bipartitioner_selection || likely_to_improve(i)) {
-        run_bipartitioner(i);
+  const int independent =
+      _pool_ctx.use_adaptive_bipartitioner_selection
+          ? std::min(num_repetitions, _pool_ctx.min_num_non_adaptive_repetitions)
+          : num_repetitions;
+  // Only split expensive pools. A tiny contracted graph is cheaper to solve locally.
+  constexpr EdgeID kMinArcsForParallelTrials = 1024;
+  const auto &refiners = _pool_ctx.refinement.algorithms;
+  const bool parallel = workers && independent > 1 && _bipartitioners.size() > 1 &&
+                        _graph->m() >= kMinArcsForParallelTrials && refiners.size() == 1 &&
+                        refiners.front() == InitialRefinementAlgorithm::TWOWAY_SIMPLE_FM &&
+                        tbb::this_task_arena::max_concurrency() > 1;
+  if (parallel) {
+    // The parent can hold views into thread-local subgraph storage. While waiting it
+    // must not steal an unrelated extraction that would reuse those buffers.
+    tbb::this_task_arena::isolate([&] {
+      run_parallel_trials(*workers, independent, num_repetitions);
+    });
+  } else {
+    for (int round = 0; round < num_repetitions; ++round) {
+      for (std::size_t i = 0; i < _bipartitioners.size(); ++i) {
+        if (round < independent || likely_to_improve(i)) {
+          evaluate(i, round, _current);
+          record(_current, _best);
+        }
       }
     }
   }
@@ -131,17 +144,10 @@ PartitionedGraph InitialPoolBipartitioner::bipartition() {
     print_statistics();
   }
 
-  // To avoid copying the partition / block weights, we create non-owning views of
-  // our cached data structures; this assumes a lot about the calling code and is
-  // a bit dangerous, but yolo.
-  //
-  // (a) the lifespan of this object must be exceed the lifespan of the partitioned
-  // graph
-  // (b) this partitioner may not be used until the partitioned graph is destroyed
-  //
-  // @todo un-yolo-fy this
-  StaticArray<BlockID> best_partition_view(_graph->n(), _best_partition.data());
-  StaticArray<BlockWeight> best_block_weights_view(2, _best_block_weights.data());
+  // The result borrows the winning buffers. Keep this pool alive and do not
+  // reuse it until the caller has finished with the partition.
+  StaticArray<BlockID> best_partition_view(_graph->n(), _best.partition.data());
+  StaticArray<BlockWeight> best_block_weights_view(2, _best.weights.data());
   return {
       *_graph,
       2,
@@ -153,7 +159,7 @@ PartitionedGraph InitialPoolBipartitioner::bipartition() {
 
 bool InitialPoolBipartitioner::likely_to_improve(const std::size_t i) const {
   const auto [mean, variance] = _running_statistics[i].get();
-  const double rhs = (mean - static_cast<double>(_best_cut)) / 2;
+  const double rhs = (mean - static_cast<double>(_best.cut)) / 2;
   return variance > rhs * rhs;
 }
 
@@ -163,10 +169,10 @@ void InitialPoolBipartitioner::finalize_statistics() {
     _statistics.per_bipartitioner[i].cut_mean = mean;
     _statistics.per_bipartitioner[i].cut_variance = variance;
   }
-  _statistics.best_cut = _best_cut;
-  _statistics.best_feasible = _best_feasible;
-  _statistics.best_imbalance = _best_imbalance;
-  _statistics.best_bipartitioner = _best_bipartitioner;
+  _statistics.best_cut = _best.cut;
+  _statistics.best_feasible = _best.feasible;
+  _statistics.best_imbalance = _best.imbalance;
+  _statistics.best_bipartitioner = _best.algorithm;
 }
 
 void InitialPoolBipartitioner::print_statistics() {
@@ -186,9 +192,9 @@ void InitialPoolBipartitioner::print_statistics() {
         << " cut_std_dev=" << std::sqrt(stats.cut_variance);
   }
 
-  LOG << logger::CYAN << "Winner: " << _bipartitioners[_best_bipartitioner].component.name;
-  LOG << logger::CYAN << " * cut=" << _best_cut << " imbalance=" << _best_imbalance
-      << " feasible=" << _best_feasible;
+  LOG << logger::CYAN << "Winner: " << _bipartitioners[_best.algorithm].component.name;
+  LOG << logger::CYAN << " * cut=" << _best.cut << " imbalance=" << _best.imbalance
+      << " feasible=" << _best.feasible;
   LOG << logger::CYAN << "# of runs: " << num_runs_total << " of "
       << _bipartitioners.size() *
              std::clamp(
@@ -196,51 +202,119 @@ void InitialPoolBipartitioner::print_statistics() {
              );
 }
 
-void InitialPoolBipartitioner::run_bipartitioner(const std::size_t i) {
+InitialPoolBipartitioner &
+InitialPoolBipartitioner::prepare_worker(Workers &workers, const std::size_t i) const {
+  // Keep the refiner, bipartitioner and their random streams on the executing thread.
+  auto &worker = workers.local();
+  worker._graph = _graph;
+  worker._p_ctx = _p_ctx;
+  worker._refiner->init(_graph->csr_graph());
+  worker._bipartitioners[i].worker->init(_graph->csr_graph(), *_p_ctx);
+  return worker;
+}
+
+void InitialPoolBipartitioner::run_parallel_trials(
+    Workers &workers, const int independent, const int repetitions
+) {
+  _pending.resize(_bipartitioners.size());
+  tbb::parallel_for(
+      std::size_t{0},
+      _pending.size(),
+      [&](const std::size_t i) {
+        auto &worker = prepare_worker(workers, i);
+        // Each task is the sole writer of the statistics and best trial for its algorithm.
+        _pending[i].reset();
+        for (int round = 0; round < independent; ++round) {
+          worker.evaluate(i, round, worker._current);
+          record(worker._current, _pending[i]);
+        }
+      },
+      tbb::simple_partitioner{}
+  );
+  for (auto &trial : _pending) {
+    if (trial.score() < _best.score()) {
+      std::swap(_best, trial);
+    }
+  }
+
+  std::vector<std::size_t> active;
+  if (independent < repetitions) {
+    active.reserve(_pending.size());
+  }
+  for (int round = independent; round < repetitions; ++round) {
+    active.clear();
+    for (std::size_t i = 0; i < _pending.size(); ++i) {
+      if (likely_to_improve(i)) {
+        active.push_back(i);
+      }
+    }
+    if (active.empty()) {
+      break;
+    }
+    if (active.size() == 1) {
+      evaluate(active.front(), round, _current);
+      record(_current, _best);
+      continue;
+    }
+
+    // Only feasible trials contribute to variance. Their mean is at least the best
+    // feasible cut, so an improved incumbent can only shrink this round's active set.
+    tbb::parallel_for(
+        std::size_t{0},
+        active.size(),
+        [&](const std::size_t j) {
+          const std::size_t i = active[j];
+          prepare_worker(workers, i).evaluate(i, round, _pending[i]);
+        },
+        tbb::simple_partitioner{}
+    );
+    // Recheck in portfolio order. A pruned result must affect neither the winner
+    // nor the statistics used to decide the next round.
+    for (const std::size_t i : active) {
+      if (likely_to_improve(i)) {
+        record(_pending[i], _best);
+      }
+    }
+  }
+}
+
+void InitialPoolBipartitioner::evaluate(const std::size_t i, const int round, Trial &trial) {
   DBG << "Running " << _bipartitioners[i].component.name << " on a graph with n=" << _graph->n()
       << " and m=" << _graph->m();
 
-  const auto weights = _bipartitioners[i].worker->bipartition(_current_partition.view());
-  std::copy(weights.begin(), weights.end(), _current_block_weights.begin());
+  if (trial.partition.size() < _graph->n()) {
+    trial.partition.resize(_graph->n(), static_array::seq);
+  }
+  const auto weights = _bipartitioners[i].worker->bipartition(trial.partition.view());
+  std::copy(weights.begin(), weights.end(), trial.weights.begin());
   PartitionedGraph p_graph(
-      *_graph,
-      2,
-      std::move(_current_partition),
-      std::move(_current_block_weights),
-      partitioned_graph::seq
+      *_graph, 2, std::move(trial.partition), std::move(trial.weights), partitioned_graph::seq
   );
   _refiner->refine(p_graph, *_p_ctx);
 
   const auto cached_cut = _refiner->last_edge_cut();
-  const EdgeWeight current_cut = cached_cut ? *cached_cut : metrics::edge_cut_seq(p_graph);
-  const double current_imbalance = metrics::imbalance(p_graph);
-  const bool current_feasible = metrics::is_feasible(p_graph, *_p_ctx);
+  trial.cut = cached_cut ? *cached_cut : metrics::edge_cut_seq(p_graph);
+  trial.imbalance = metrics::imbalance(p_graph);
+  trial.feasible = metrics::is_feasible(p_graph, *_p_ctx);
+  trial.round = round;
+  trial.algorithm = i;
+  trial.partition = p_graph.take_raw_partition();
+  trial.weights = p_graph.take_raw_block_weights();
+}
 
-  _current_partition = p_graph.take_raw_partition();
-  _current_block_weights = p_graph.take_raw_block_weights();
-
-  // If the bipartition is feasible, track its stats
-  if (current_feasible) {
-    _statistics.per_bipartitioner[i].cuts.push_back(current_cut);
-    ++_statistics.per_bipartitioner[i].num_feasible_partitions;
-    _running_statistics[i].update(static_cast<double>(current_cut));
+void InitialPoolBipartitioner::record(Trial &trial, Trial &best) {
+  const std::size_t i = trial.algorithm;
+  auto &stats = _statistics.per_bipartitioner[i];
+  if (trial.feasible) {
+    stats.cuts.push_back(trial.cut);
+    ++stats.num_feasible_partitions;
+    _running_statistics[i].update(static_cast<double>(trial.cut));
   } else {
-    ++_statistics.per_bipartitioner[i].num_infeasible_partitions;
-  };
+    ++stats.num_infeasible_partitions;
+  }
 
-  // Consider best if it is feasible or the best partition is infeasible
-  if (_best_feasible <= current_feasible &&
-      (_best_feasible < current_feasible || current_cut < _best_cut ||
-       (current_cut == _best_cut && current_imbalance < _best_imbalance))) {
-    _best_cut = current_cut;
-    _best_imbalance = current_imbalance;
-    _best_feasible = current_feasible;
-
-    // ... the other _statistics.best_* are set during finalization
-    _best_bipartitioner = i;
-
-    std::swap(_current_partition, _best_partition);
-    std::swap(_current_block_weights, _best_block_weights);
+  if (trial.score() < best.score()) {
+    std::swap(best, trial);
   }
 }
 

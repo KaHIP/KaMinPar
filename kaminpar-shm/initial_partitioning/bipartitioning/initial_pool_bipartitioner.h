@@ -11,7 +11,12 @@
 #pragma once
 
 #include <algorithm>
+#include <limits>
 #include <memory>
+#include <tuple>
+#include <vector>
+
+#include <tbb/enumerable_thread_specific.h>
 
 #include "kaminpar-shm/component_selection.h"
 #include "kaminpar-shm/graph/csr_graph.h"
@@ -24,6 +29,8 @@ namespace kaminpar::shm {
 
 class InitialPoolBipartitioner {
 public:
+  using Workers = tbb::enumerable_thread_specific<InitialPoolBipartitioner>;
+
   struct RunningVariance {
     [[nodiscard]] std::pair<double, double> get() const;
     void reset();
@@ -62,10 +69,43 @@ public:
 
   void reset();
 
-  PartitionedGraph bipartition();
+  // Optional per-thread workers must use the same portfolio and refinement
+  // configuration as this pool. The result always borrows this pool's buffers.
+  PartitionedGraph bipartition(Workers *workers = nullptr);
+
+  [[nodiscard]] const Statistics &statistics() const {
+    return _statistics;
+  }
 
 private:
-  void run_bipartitioner(std::size_t i);
+  struct Trial {
+    StaticArray<BlockID> partition{0, static_array::small, static_array::seq};
+    StaticArray<BlockWeight> weights{2, static_array::small, static_array::seq};
+    EdgeWeight cut = std::numeric_limits<EdgeWeight>::max();
+    double imbalance = std::numeric_limits<double>::max();
+    bool feasible = false;
+    int round = 0;
+    std::size_t algorithm = 0;
+
+    // Break ties by the order in which the sequential pool would have seen the trials.
+    [[nodiscard]] auto score() const {
+      return std::tuple{!feasible, cut, imbalance, round, algorithm};
+    }
+
+    void reset() {
+      feasible = false;
+      cut = std::numeric_limits<EdgeWeight>::max();
+      imbalance = std::numeric_limits<double>::max();
+    }
+  };
+
+  void run_parallel_trials(Workers &workers, int independent, int repetitions);
+
+  InitialPoolBipartitioner &prepare_worker(Workers &workers, std::size_t i) const;
+
+  void evaluate(std::size_t i, int round, Trial &trial);
+
+  void record(Trial &trial, Trial &best);
 
   [[nodiscard]] bool likely_to_improve(std::size_t i) const;
 
@@ -79,16 +119,9 @@ private:
   const InitialPoolPartitionerContext &_pool_ctx;
   int _num_repetitions;
 
-  StaticArray<BlockID> _best_partition{0, static_array::small, static_array::seq};
-  StaticArray<BlockID> _current_partition{0, static_array::small, static_array::seq};
-
-  StaticArray<BlockWeight> _best_block_weights{2, static_array::small, static_array::seq};
-  StaticArray<BlockWeight> _current_block_weights{2, static_array::small, static_array::seq};
-
-  EdgeWeight _best_cut = std::numeric_limits<EdgeWeight>::max();
-  bool _best_feasible = false;
-  double _best_imbalance = 0.0;
-  std::size_t _best_bipartitioner = 0;
+  Trial _best;
+  Trial _current;
+  std::vector<Trial> _pending;
 
   std::vector<InitialBipartitionerCandidate> _bipartitioners;
 

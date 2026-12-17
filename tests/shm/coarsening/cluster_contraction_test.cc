@@ -1,3 +1,10 @@
+#include <cstdint>
+#include <limits>
+#include <numeric>
+#include <vector>
+
+#include <tbb/task_arena.h>
+
 #include "tests/shm/graph_factories.h"
 #include "tests/shm/graph_helpers.h"
 #include "tests/shm/matchers.h"
@@ -72,6 +79,121 @@ TEST(ClusterContractionTest, ContractingToSingletonsWorks) {
   EXPECT_THAT(c_graph, HasEdgeWithWeightedEndpoints(1, 3));
   EXPECT_THAT(c_graph, HasEdgeWithWeightedEndpoints(2, 4));
   EXPECT_THAT(c_graph, HasEdgeWithWeightedEndpoints(3, 4));
+}
+
+TEST(ClusterContractionTest, TwoPhaseDirectAddressingHandlesLargestKeyAndSecondPass) {
+  // At exactly 2^16 coarse vertices the last ID still fits in a 16-bit slot.
+  // The center also exceeds the degree limit of the first phase.
+  constexpr NodeID kLast = std::numeric_limits<std::uint16_t>::max();
+  constexpr NodeID kCenter = 1;
+  GraphBuilder builder(kLast + 1, 2 * kLast);
+  for (NodeID u = 0; u <= kLast; ++u) {
+    builder.new_node();
+    if (u == kCenter) {
+      for (NodeID v = 0; v <= kLast; ++v) {
+        if (v != kCenter) {
+          builder.new_edge(v, v == kLast ? 2 : 1);
+        }
+      }
+    } else {
+      builder.new_edge(kCenter, u == kLast ? 2 : 1);
+    }
+  }
+  Graph graph = builder.build();
+  tbb::task_arena(1).execute([&] {
+    StaticArray<NodeID> clustering(graph.n());
+    std::iota(clustering.begin(), clustering.end(), 0);
+    auto coarsened = selection::contract_clustering(
+        graph,
+        std::move(clustering),
+        {
+            .algorithm = ContractionAlgorithm::UNBUFFERED,
+            .unbuffered_implementation = ContractionImplementation::TWO_PHASE,
+            .edge_buffer_fill_fraction = 1,
+        }
+    );
+    const auto &coarse = coarsened->get().csr_graph();
+    ASSERT_EQ(coarse.n(), graph.n());
+    ASSERT_EQ(coarse.m(), graph.m());
+    std::vector<BlockID> ids(coarse.n()), mapping(graph.n());
+    std::iota(ids.begin(), ids.end(), 0);
+    coarsened->project_up(ids, mapping);
+    EXPECT_EQ(coarse.degree(mapping[kCenter]), kLast);
+    EXPECT_EQ(coarse.degree(mapping[kLast]), 1);
+    coarse.adjacent_nodes(mapping[kLast], [&](const NodeID v, const EdgeWeight w) {
+      EXPECT_EQ(v, mapping[kCenter]);
+      EXPECT_EQ(w, 2);
+    });
+    EXPECT_EQ(coarse.total_edge_weight(), graph.total_edge_weight());
+  });
+}
+
+TEST(ClusterContractionTest, TwoPhaseAggregatesHighVolumeClustersWithFewDistinctNeighbors) {
+  // Two clusters exceed 2^18 input arcs but have only one or two coarse
+  // neighbors. A third, smaller cluster is processed by the first phase.
+  constexpr NodeID kLeft = 320;
+  constexpr NodeID kRight = 1024;
+  constexpr NodeID kSplit = 896;
+  constexpr NodeID kN = kLeft + kRight;
+  GraphBuilder builder(kN, 2 * kLeft * kRight);
+  for (NodeID u = 0; u < kLeft; ++u) {
+    builder.new_node(2);
+    for (NodeID v = 0; v < kRight; ++v) {
+      builder.new_edge(kLeft + v, v < kSplit ? 2 : 5);
+    }
+  }
+  for (NodeID v = 0; v < kRight; ++v) {
+    builder.new_node(3);
+    for (NodeID u = 0; u < kLeft; ++u) {
+      builder.new_edge(u, v < kSplit ? 2 : 5);
+    }
+  }
+  Graph graph = builder.build();
+  tbb::task_arena(4).execute([&] {
+    StaticArray<NodeID> clustering(kN);
+    for (NodeID u = 0; u < kN; ++u) {
+      clustering[u] = u < kLeft ? 0 : (u < kLeft + kSplit ? kLeft : kLeft + kSplit);
+    }
+    auto coarse_graph = selection::contract_clustering(
+        graph,
+        std::move(clustering),
+        {
+            .algorithm = ContractionAlgorithm::UNBUFFERED,
+            .unbuffered_implementation = ContractionImplementation::TWO_PHASE,
+            .edge_buffer_fill_fraction = 1,
+        }
+    );
+    const auto &coarse = coarse_graph->get().csr_graph();
+    ASSERT_EQ(coarse.n(), 3u);
+    ASSERT_EQ(coarse.m(), 4u);
+    std::vector<BlockID> ids{0, 1, 2}, mapping(kN);
+    coarse_graph->project_up(ids, mapping);
+    const NodeID x = mapping[0];
+    const NodeID y = mapping[kLeft];
+    const NodeID z = mapping[kLeft + kSplit];
+    ASSERT_THAT((std::vector<NodeID>{x, y, z}), UnorderedElementsAre(0, 1, 2));
+    for (NodeID u = 0; u < kN; ++u) {
+      EXPECT_EQ(mapping[u], u < kLeft ? x : (u < kLeft + kSplit ? y : z));
+    }
+    EXPECT_EQ(coarse.node_weight(x), 2 * kLeft);
+    EXPECT_EQ(coarse.node_weight(y), 3 * kSplit);
+    EXPECT_EQ(coarse.node_weight(z), 3 * (kRight - kSplit));
+    EXPECT_EQ(coarse.degree(x), 2u);
+    EXPECT_EQ(coarse.degree(y), 1u);
+    EXPECT_EQ(coarse.degree(z), 1u);
+    for (const NodeID u : coarse.nodes()) {
+      std::vector<NodeID> neighbors;
+      coarse.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight w) {
+        neighbors.push_back(v);
+        EXPECT_EQ(w, u == y || v == y ? 2 * kLeft * kSplit : 5 * kLeft * (kRight - kSplit));
+      });
+      if (u == x) {
+        EXPECT_THAT(neighbors, UnorderedElementsAre(y, z));
+      } else {
+        EXPECT_THAT(neighbors, UnorderedElementsAre(x));
+      }
+    }
+  });
 }
 
 TEST(ClusterContractionTest, ContractingAllNodesButOneWorks) {

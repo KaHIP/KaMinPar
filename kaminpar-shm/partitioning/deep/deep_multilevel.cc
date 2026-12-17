@@ -13,6 +13,7 @@
 
 #include <tbb/parallel_for.h>
 #include <tbb/partitioner.h>
+#include <tbb/task_arena.h>
 
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
 #include "kaminpar-shm/component_selection.h"
@@ -61,7 +62,9 @@ DeepMultilevelPartitioner::DeepMultilevelPartitioner(
       _current_p_ctx(input_ctx.partition),
       _coarsener(selection::create_coarsener(input_ctx)),
       _refiner(selection::create_refiner(input_ctx)),
-      _bipartitioner_pool(_input_ctx.partition, _input_ctx.initial_partitioning) {
+      _bipartitioner_pool(
+          _input_ctx.partition, _input_ctx.initial_partitioning, _input_ctx.parallel.num_threads > 1
+      ) {
   _coarsener->initialize(&_input_graph);
   _refiner->set_output_level(Refiner::OutputLevel::INFO);
   _refiner->set_output_prefix("   ");
@@ -129,8 +132,6 @@ const Graph *DeepMultilevelPartitioner::coarsen() {
     if (search_subgraph_memory_size &&
         partitioning::compute_k_for_n(c_graph->n(), _input_ctx) < _input_ctx.partition.k) {
       search_subgraph_memory_size = false;
-
-      _last_initial_partitioning_level = _coarsener->level() - 1;
 
       _subgraph_memory_n = prev_c_graph_n;
       _subgraph_memory_m = prev_c_graph_m;
@@ -323,7 +324,13 @@ DeepMultilevelPartitioner::partition_replica(const Graph &graph, const int budge
 
   auto coarsener = selection::create_coarsener(ctx, _input_ctx.partition);
   coarsener->initialize(&graph);
-  const bool shrunk = coarsener->coarsen();
+  // A branch budget does not limit nested parallel loops in the shared arena.
+  // Bound coarsening while siblings compete. Return to the parent arena before
+  // descending so the next split and leaf trials can use idle workers.
+  const int threads = _input_ctx.parallel.num_threads;
+  const bool split = budget <= threads / 2 && threads <= tbb::this_task_arena::max_concurrency();
+  const bool shrunk = split ? tbb::task_arena(budget).execute([&] { return coarsener->coarsen(); })
+                            : coarsener->coarsen();
   auto p_graph = split_and_join(coarsener->current(), budget, !shrunk);
   p_graph = coarsener->uncoarsen(std::move(p_graph));
 
@@ -507,7 +514,8 @@ void DeepMultilevelPartitioner::extend_partition(PartitionedGraph &p_graph, cons
     );
   }
 
-  if (_last_initial_partitioning_level == _coarsener->level()) {
+  // The finest level can still require a second extension to the requested block count.
+  if (p_graph.k() == _input_ctx.partition.k) {
     SCOPED_TIMER("Deallocation");
     _subgraph_memory.free();
     _extraction_mem_pool_ets.clear();

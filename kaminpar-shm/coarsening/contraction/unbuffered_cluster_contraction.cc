@@ -7,15 +7,19 @@
  ******************************************************************************/
 #include "kaminpar-shm/coarsening/contraction/unbuffered_cluster_contraction.h"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <utility>
 
 #include <tbb/concurrent_vector.h>
 #include <tbb/enumerable_thread_specific.h>
+#include <tbb/global_control.h>
+#include <tbb/task_arena.h>
 
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction.h"
 #include "kaminpar-shm/coarsening/contraction/cluster_contraction_preprocessing.h"
@@ -48,9 +52,10 @@ template <std::size_t kMaxCapacity = 65536> class FlatContractionMap {
 public:
   static constexpr std::size_t MAP_SIZE = kMaxCapacity;
 
-  FlatContractionMap()
-      : _slots(std::make_unique<Slot[]>(kMaxCapacity)),
-        _used_slots(std::make_unique<std::uint16_t[]>(kMaxCapacity)) {
+  explicit FlatContractionMap(const NodeID num_keys)
+      : _num_keys(num_keys),
+        _slots(std::make_unique<Slot[]>(max_capacity())),
+        _used_slots(std::make_unique<std::uint16_t[]>(max_capacity())) {
     set_capacity(kMaxCapacity);
   }
 
@@ -60,9 +65,13 @@ public:
   FlatContractionMap &operator=(FlatContractionMap &&) noexcept = default;
 
   KAMINPAR_INLINE void set_capacity(const std::size_t cap) {
-    _capacity = cap;
+    _capacity = std::min<std::size_t>(cap, _num_keys);
     _mask = cap - 1;
     _shift = 64 - std::countr_zero(cap);
+  }
+
+  [[nodiscard]] KAMINPAR_INLINE std::size_t max_capacity() const {
+    return std::min<std::size_t>(_num_keys, kMaxCapacity);
   }
 
   [[nodiscard]] KAMINPAR_INLINE std::size_t capacity() const {
@@ -77,8 +86,10 @@ public:
     Slot *slots = _slots.get();
     const std::uint32_t ts = _timestamp;
     const std::size_t mask = _mask;
-    std::size_t slot =
-        (static_cast<std::uint64_t>(key) * 0x9e3779b97f4a7c15ULL) >> _shift;
+    // A small coarse graph has a dedicated slot for every possible neighbor.
+    std::size_t slot = _num_keys <= kMaxCapacity
+                           ? key
+                           : (static_cast<std::uint64_t>(key) * 0x9e3779b97f4a7c15ULL) >> _shift;
     while (true) {
       Slot &s = slots[slot];
       if (s.timestamp != ts) {
@@ -109,12 +120,13 @@ public:
   KAMINPAR_INLINE void clear() {
     _size = 0;
     if (++_timestamp == 0) [[unlikely]] {
-      std::memset(_slots.get(), 0, kMaxCapacity * sizeof(Slot));
+      std::memset(_slots.get(), 0, max_capacity() * sizeof(Slot));
       _timestamp = 1;
     }
   }
 
 private:
+  NodeID _num_keys;
   std::unique_ptr<Slot[]> _slots;
   std::unique_ptr<std::uint16_t[]> _used_slots;
   std::size_t _capacity = kMaxCapacity;
@@ -132,8 +144,7 @@ KAMINPAR_INLINE void for_each_collected_edge(Map &map, Visitor &&visit) {
 }
 
 template <std::size_t kCapacity, typename Visitor>
-KAMINPAR_INLINE void
-for_each_collected_edge(FlatContractionMap<kCapacity> &map, Visitor &&visit) {
+KAMINPAR_INLINE void for_each_collected_edge(FlatContractionMap<kCapacity> &map, Visitor &&visit) {
   map.for_each_entry(std::forward<Visitor>(visit));
 }
 
@@ -457,7 +468,27 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
     constexpr std::size_t kMinHashCapacity = 64;
     constexpr NodeID kDegreeThreshold = kMaxHashCapacity / 3;
     using EdgeCollector = FlatContractionMap<kMaxHashCapacity>;
-    tbb::enumerable_thread_specific<EdgeCollector> edge_collector_ets;
+    const bool direct = c_n <= kMaxHashCapacity;
+
+    // A few neighborhoods can contain more input arcs than an entire worker's
+    // share, even when they collapse to just a handful of distinct neighbors.
+    // Defer those to the parallel second phase before scanning any edges. Only
+    // inspect degrees when the cluster size and maximum degree allow this.
+    constexpr EdgeID kMinVolume = 4 * kMaxHashCapacity;
+    const auto workers =
+        num_fine_edges > kMinVolume
+            ? std::min<std::size_t>(
+                  tbb::this_task_arena::max_concurrency(),
+                  tbb::global_control::active_value(tbb::global_control::max_allowed_parallelism)
+              )
+            : 1;
+    const EdgeID volume_limit = std::max<EdgeID>(kMinVolume, num_fine_edges / workers);
+    const auto skip_check_up_to =
+        workers > 1 ? volume_limit / std::max<NodeID>(graph.max_degree(), 1) : graph.n();
+
+    tbb::enumerable_thread_specific<EdgeCollector> edge_collector_ets{[c_n] {
+      return EdgeCollector(c_n);
+    }};
 
     const NodeID *mapping_ptr = mapping.data();
     const NodeID *buckets_ptr = buckets.data();
@@ -471,12 +502,17 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
 
       std::size_t upper_bound_degree = kDegreeThreshold;
       NodeWeight c_u_weight = 0;
-      if (cluster_size <= 64) [[likely]] {
+      // Only a hashed table needs a degree estimate to choose its capacity.
+      const bool need_weight = direct || cluster_size > 64;
+      if (!need_weight) {
         upper_bound_degree = 0;
         for (NodeID i = bucket_start; i < bucket_end; ++i) {
           const NodeID u = buckets_ptr[i];
           upper_bound_degree += graph.degree(u);
           c_u_weight += graph.node_weight(u);
+        }
+        if (upper_bound_degree > volume_limit) [[unlikely]] {
+          return std::nullopt;
         }
         if (upper_bound_degree == 0) [[unlikely]] {
           return c_u_weight;
@@ -488,10 +524,20 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
         );
         local_edge_collector.set_capacity(target_cap);
       } else {
-        local_edge_collector.set_capacity(kMaxHashCapacity);
+        if (cluster_size > skip_check_up_to) {
+          EdgeID volume = 0;
+          for (NodeID i = bucket_start; i < bucket_end; ++i) {
+            volume += graph.degree(buckets_ptr[i]);
+            if (volume > volume_limit) {
+              return std::nullopt;
+            }
+          }
+        }
+        if (!direct) {
+          local_edge_collector.set_capacity(kMaxHashCapacity);
+        }
       }
 
-      const bool need_weight = (cluster_size > 64);
       bool second_phase_node = false;
       for (NodeID i = bucket_start; i < bucket_end; ++i) {
         const NodeID u = buckets_ptr[i];
@@ -570,7 +616,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
           auto &local_coarse_node_weight = coarse_node_weight_ets.local();
           auto &local_used_entries = edge_collector.local_used_entries();
           auto &local_edge_collector = edge_collector_ets.local();
-          if (local_edge_collector.capacity() != kMaxHashCapacity) {
+          if (local_edge_collector.capacity() != local_edge_collector.max_capacity()) {
             local_edge_collector.set_capacity(kMaxHashCapacity);
           }
 
@@ -602,7 +648,7 @@ std::unique_ptr<CoarseGraph> contract_clustering_unbuffered(
                 [&](auto &&pfor_adjacent_nodes) {
                   auto &local_used_entries = edge_collector.local_used_entries();
                   auto &local_edge_collector = edge_collector_ets.local();
-                  if (local_edge_collector.capacity() != kMaxHashCapacity) {
+                  if (local_edge_collector.capacity() != local_edge_collector.max_capacity()) {
                     local_edge_collector.set_capacity(kMaxHashCapacity);
                   }
 

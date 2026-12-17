@@ -7,6 +7,7 @@
  ******************************************************************************/
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -45,10 +46,18 @@ class InitialBipartitionerWorkerPool {
 
 public:
   InitialBipartitionerWorkerPool(
-      const PartitionContext &partition, const InitialPartitioningContext &config
+      const PartitionContext &partition,
+      const InitialPartitioningContext &config,
+      const bool parallelize_extension = false
   )
       : _partition(partition),
-        _config(config) {}
+        _config(config) {
+    if (parallelize_extension) {
+      _trial_workers = std::make_unique<InitialPoolBipartitioner::Workers>([&config] {
+        return InitialPoolBipartitioner(config.pool);
+      });
+    }
+  }
 
   PartitionedGraph bipartition(
       const Graph *graph,
@@ -74,7 +83,10 @@ public:
 
       InitialMultilevelBipartitioner bipartitioner = get();
       bipartitioner.initialize(csr_copy ? *csr_copy : *graph, current_block, current_k);
-      auto bipartition = bipartitioner.partition(nullptr).take_raw_partition();
+      // Leave the initial split to the replica scheduler. Share trial workers
+      // only when splitting a block of an existing partition.
+      auto *workers = current_k > 1 ? _trial_workers.get() : nullptr;
+      auto bipartition = bipartitioner.partition(nullptr, workers).take_raw_partition();
 
       if (partition_lifespan) {
         StaticArray<BlockID> owned_bipartition(bipartition.size(), static_array::noinit);
@@ -94,6 +106,9 @@ public:
 
   void free() {
     _pool_ets.clear();
+    if (_trial_workers) {
+      _trial_workers->clear();
+    }
   }
 
 private:
@@ -117,6 +132,7 @@ private:
   const PartitionContext &_partition;
   const InitialPartitioningContext &_config;
   tbb::enumerable_thread_specific<std::vector<InitialMultilevelBipartitioner>> _pool_ets;
+  std::unique_ptr<InitialPoolBipartitioner::Workers> _trial_workers;
 };
 
 } // namespace kaminpar::shm
