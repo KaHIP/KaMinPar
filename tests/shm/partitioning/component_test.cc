@@ -405,6 +405,31 @@ TEST(PartitioningComponentsTest, ReplicatedDeepPartitionSurvivesWorkerReuseInASm
   });
 }
 
+TEST(PartitioningComponentsTest, CoarsenConcurrentReplicasAndReturnToTheParentArena) {
+  const Graph graph = make_grid_graph(24, 16);
+  auto ctx = create_default_context();
+  ctx.parallel.num_threads = 8;
+  ctx.coarsening.contraction_limit = 96;
+  ctx.partition.setup(graph, 7, 0.2);
+
+  // The root splits into two replicas with four workers each.
+  tbb::task_arena(8).execute([&] {
+    for (const bool lazy : {true, false}) {
+      SCOPED_TRACE(lazy);
+      ctx.partitioning.use_lazy_subgraph_memory = lazy;
+      const auto result = selection::create_partitioner(graph, ctx)->partition();
+      EXPECT_EQ(tbb::this_task_arena::max_concurrency(), 8);
+      ASSERT_EQ(&result.graph(), &graph);
+      ASSERT_EQ(result.k(), ctx.partition.k);
+
+      for (const BlockID b : result.blocks()) {
+        EXPECT_GT(result.block_weight(b), 0);
+        EXPECT_LE(result.block_weight(b), ctx.partition.max_block_weight(b));
+      }
+    }
+  });
+}
+
 TEST(PartitioningComponentsTest, NestedInitialPrerequisitesAreCheckedBeforeConstruction) {
   const Graph graph = make_grid_graph(4, 4);
   auto ctx = create_default_context();

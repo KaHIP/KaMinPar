@@ -13,6 +13,7 @@
 
 #include <tbb/parallel_for.h>
 #include <tbb/partitioner.h>
+#include <tbb/task_arena.h>
 
 #include "kaminpar-shm/coarsening/max_cluster_weights.h"
 #include "kaminpar-shm/component_selection.h"
@@ -323,7 +324,13 @@ DeepMultilevelPartitioner::partition_replica(const Graph &graph, const int budge
 
   auto coarsener = selection::create_coarsener(ctx, _input_ctx.partition);
   coarsener->initialize(&graph);
-  const bool shrunk = coarsener->coarsen();
+  // A branch budget does not limit nested parallel loops in the shared arena.
+  // Bound coarsening while siblings compete. Return to the parent arena before
+  // descending so the next split and leaf trials can use idle workers.
+  const int threads = _input_ctx.parallel.num_threads;
+  const bool split = budget <= threads / 2 && threads <= tbb::this_task_arena::max_concurrency();
+  const bool shrunk = split ? tbb::task_arena(budget).execute([&] { return coarsener->coarsen(); })
+                            : coarsener->coarsen();
   auto p_graph = split_and_join(coarsener->current(), budget, !shrunk);
   p_graph = coarsener->uncoarsen(std::move(p_graph));
 
