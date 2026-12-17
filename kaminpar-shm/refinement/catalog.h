@@ -44,5 +44,6 @@ extern const RefinerComponent fm_refiner_component;
 extern const RefinerComponent ufm_refiner_component;
 extern const RefinerComponent flow_refiner_component;
 extern const RefinerComponent jet_refiner_component;
+extern const RefinerComponent relay_refiner_component;
 
 } // namespace kaminpar::shm

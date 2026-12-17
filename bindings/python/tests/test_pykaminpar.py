@@ -32,6 +32,7 @@ def test_context():
             "fast",
             "eco",
             "strong",
+            "relay-plus",
             "terapart",
             "terapart-eco",
             "terapart-largek",
@@ -43,6 +44,7 @@ def test_context():
     )
 
     assert type(kaminpar.context_by_name("default")) is kaminpar.Context
+    assert type(kaminpar.context_by_name("relay-plus")) is kaminpar.Context
     with pytest.raises(ValueError):
         kaminpar.context_by_name("invalid_context_name")
 

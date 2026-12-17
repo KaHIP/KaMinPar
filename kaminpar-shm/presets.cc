@@ -25,6 +25,8 @@ Context create_context_by_preset_name(const std::string &name) {
     return create_eco_context();
   } else if (name == "strong" || name == "flow") {
     return create_strong_context();
+  } else if (name == "relay-plus") {
+    return create_relay_plus_context();
   }
 
   if (name == "largek") {
@@ -84,6 +86,7 @@ std::unordered_set<std::string> get_preset_names() {
       "fast",
       "eco",
       "strong",
+      "relay-plus",
       "largek",
       "terapart",
       "terapart-eco",
@@ -131,6 +134,7 @@ Context create_default_context() {
               .kway_fm = {},
               .twoway_flow = {},
               .jet = {},
+              .relay = {},
           },
       .parallel =
           {
@@ -207,6 +211,16 @@ Context create_strong_context() {
   };
   ctx.coarsening.algorithm = CoarseningAlgorithm::OVERLAY_CLUSTERING;
 
+  return ctx;
+}
+
+Context create_relay_plus_context() {
+  Context ctx = create_strong_context();
+  auto &refinement = ctx.refinement;
+  refinement.twoway_flow.construction.border_region_scaling_factor = 4;
+  refinement.twoway_flow.max_num_rounds = 2;
+  refinement.algorithms.push_back(RefinementAlgorithm::RELAY);
+  refinement.relay.polish = true;
   return ctx;
 }
 

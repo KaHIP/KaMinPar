@@ -173,7 +173,7 @@ To partition a graph in [Metis](docs/graph_file_format.md) format, run:
 
 ```shell
 # KaMinPar: shared-memory partitioning
-./build/apps/KaMinPar <graph filename> <number of blocks> [-P default|terapart|eco|strong|largek] [-t <nproc>] [-e <eps, e.g., 0.03 for 3%>] [-o <output partition>]
+./build/apps/KaMinPar <graph filename> <number of blocks> [-P default|terapart|eco|strong|relay-plus|largek] [-t <nproc>] [-e <eps, e.g., 0.03 for 3%>] [-o <output partition>]
 
 # dKaMinPar: distributed partitioning
 mpirun -n <nproc> ./build/apps/dKaMinPar <graph filename> <number of blocks> [-P default|strong|xterapart] [-e <eps, e.g., 0.03 for 3%>] [-o <output partition>]
@@ -187,6 +187,7 @@ For shared-memory partitioning with `KaMinPar`, the main configuration presets a
 * `-P terapart`: same partition quality as `default`, but with reduced memory consumption (slightly slower).
 * `-P eco`: better quality than `default` through additional FM refinement at the cost of increased runtime.
 * `-P strong`: better quality than `eco` through additional flow refinement at the cost of increased runtime.
+* `-P relay-plus` reduces the flow budget of `strong` and adds [balanced group transfers and a final boundary search](docs/relay.md).
 * `-P largek`: faster for large values of k (e.g., k > 1024); reduces partition quality slightly for smaller k.
 
 For distributed-memory partitioning with `dKaMinPar`, the main configuration presets are:
@@ -204,7 +205,7 @@ Alternatively, one can specify the maximum weight for each block explicitly thro
 * `-b <w0> ... <wk-1>`: Same as `-B`, but specifies the maximum weights as fractions of the total node weight, i.e., the weight of the i-th block should be bounded by `wi * total node weight`.
 
 > [!TIP]
-> KaMinPar recently added support for balanced minimum block weights (**currently only supported by LP refinement**, i.e., `-P default`).
+> Shared-memory KaMinPar supports minimum block weights, including with `-P default` and `-P relay-plus`.
 > These can be configured analogously to the maximum block weights via the following options:
 >
 > * `--min-epsilon=<e.g., 0.03 for 3%>`: mirrors `-e`
