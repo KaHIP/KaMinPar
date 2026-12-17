@@ -237,11 +237,42 @@ void InitialPoolBipartitioner::run_parallel_trials(
     }
   }
 
+  std::vector<std::size_t> active;
+  if (independent < repetitions) {
+    active.reserve(_pending.size());
+  }
   for (int round = independent; round < repetitions; ++round) {
-    for (std::size_t i = 0; i < _bipartitioners.size(); ++i) {
+    active.clear();
+    for (std::size_t i = 0; i < _pending.size(); ++i) {
       if (likely_to_improve(i)) {
-        evaluate(i, round, _current);
-        record(_current, _best);
+        active.push_back(i);
+      }
+    }
+    if (active.empty()) {
+      break;
+    }
+    if (active.size() == 1) {
+      evaluate(active.front(), round, _current);
+      record(_current, _best);
+      continue;
+    }
+
+    // Only feasible trials contribute to variance. Their mean is at least the best
+    // feasible cut, so an improved incumbent can only shrink this round's active set.
+    tbb::parallel_for(
+        std::size_t{0},
+        active.size(),
+        [&](const std::size_t j) {
+          const std::size_t i = active[j];
+          prepare_worker(workers, i).evaluate(i, round, _pending[i]);
+        },
+        tbb::simple_partitioner{}
+    );
+    // Recheck in portfolio order. A pruned result must affect neither the winner
+    // nor the statistics used to decide the next round.
+    for (const std::size_t i : active) {
+      if (likely_to_improve(i)) {
+        record(_pending[i], _best);
       }
     }
   }

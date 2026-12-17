@@ -2,7 +2,10 @@
  * @file tests/shm/partitioning/component_test.cc
  * @brief Tests the partitioning catalogs and initial strategy prerequisites.
  */
+#include <algorithm>
+#include <limits>
 #include <type_traits>
+#include <vector>
 
 #include <gtest/gtest.h>
 #include <tbb/task_arena.h>
@@ -172,6 +175,52 @@ TEST(PartitioningComponentsTest, ParallelTrialsRespectTheArcThreshold) {
       EXPECT_TRUE(metrics::is_feasible(result, partition));
     }
   });
+}
+
+TEST(PartitioningComponentsTest, ParallelTrialsReplayAdaptiveAdmissionsInOrder) {
+  using Pool = InitialPoolBipartitioner;
+  const Graph graph = make_grid_graph(40, 40);
+  PartitionContext partition;
+  partition.setup(graph, 2, 0.1);
+  auto config = create_default_context().initial_partitioning.pool;
+  config.min_num_non_adaptive_repetitions = 3;
+  config.min_num_repetitions = config.max_num_repetitions = 10;
+  config.use_adaptive_bipartitioner_selection = true;
+  Pool::Workers workers([&] { return Pool(config); });
+
+  tbb::task_arena(4).execute([&] {
+    Pool pool(config);
+    pool.set_num_repetitions(config.max_num_repetitions);
+    for (int repeat = 0; repeat < 4; ++repeat) {
+      pool.init(graph, partition);
+      const auto result = pool.bipartition(&workers);
+      const auto &stats = pool.statistics().per_bipartitioner;
+      std::vector<Pool::RunningVariance> history(stats.size());
+      EdgeWeight incumbent = std::numeric_limits<EdgeWeight>::max();
+      for (int round = 0; round < config.max_num_repetitions; ++round) {
+        for (std::size_t i = 0; i < stats.size(); ++i) {
+          // All trials on this unit-weight grid are feasible, so cuts are in trial order.
+          ASSERT_EQ(stats[i].num_infeasible_partitions, 0u);
+          const auto [mean, variance] = history[i].get();
+          if (round >= config.min_num_non_adaptive_repetitions) {
+            const double gap = (mean - incumbent) / 2;
+            if (variance <= gap * gap) {
+              continue;
+            }
+          }
+          ASSERT_LT(history[i]._count, stats[i].cuts.size());
+          const auto cut = stats[i].cuts[history[i]._count];
+          history[i].update(cut);
+          incumbent = std::min(incumbent, cut);
+        }
+      }
+      for (std::size_t i = 0; i < stats.size(); ++i) {
+        EXPECT_EQ(history[i]._count, stats[i].cuts.size());
+      }
+      EXPECT_EQ(metrics::edge_cut_seq(result), incumbent);
+    }
+  });
+  EXPECT_FALSE(workers.empty());
 }
 
 TEST(PartitioningComponentsTest, OwnedBipartitionSurvivesCompressedWorkspaceReuse) {
