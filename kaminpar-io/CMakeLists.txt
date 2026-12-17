@@ -11,6 +11,8 @@ set(KAMINPAR_IO_SOURCE_FILES
     kaminpar_io.h kaminpar_io.cc
     metis_parser.h metis_parser.cc
     parhip_parser.h parhip_parser.cc
+    storage_selection.h
+    compression_ordering.h
     graph_compression_binary.h graph_compression_binary.cc
     ${COMMON_IO_SOURCE_FILES})
 

@@ -12,6 +12,29 @@ using ::testing::Pair;
 
 namespace kaminpar {
 
+TEST(CompressedNeighborhoodsTest, PackedOffsetWidthUsesTheRepresentableByteRange) {
+  // The uncompressed upper bound needs three bytes, but the encoded clique
+  // fits in a 16-bit offset. This also covers the 32-bit case without a 4 GiB fixture.
+  using ID = std::uint32_t;
+  constexpr ID n = 192;
+  CompressedNeighborhoodsBuilder<ID, std::uint16_t, std::uint32_t> builder(n, n * (n - 1), false);
+  std::vector<ID> neighbors;
+  for (ID u = 0; u < n; ++u) {
+    neighbors.clear();
+    for (ID v = 0; v < n; ++v) {
+      if (u != v) {
+        neighbors.push_back(v);
+      }
+    }
+    builder.add(u, std::span(neighbors));
+  }
+  const auto graph = builder.build();
+  EXPECT_LE(graph.raw_nodes().byte_width(), sizeof(std::uint16_t));
+  EXPECT_EQ(graph.degree(n - 1), n - 1);
+  EXPECT_EQ(checked_compressed_offset<std::uint16_t>(65535), 65535);
+  EXPECT_THROW(checked_compressed_offset<std::uint16_t>(65536), CompressedOffsetOverflow);
+}
+
 TEST(CompressedNeighborhoodsTest, WeightedStreamVByteNeighborhoodContributesToTotalEdgeWeight) {
   using NodeID = std::uint32_t;
   using EdgeID = std::uint32_t;

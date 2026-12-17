@@ -123,6 +123,7 @@ void PartitionContext::setup_min_block_weights(std::vector<BlockWeight> min_bloc
 }
 
 void GraphCompressionContext::setup(const Graph &graph) {
+  enabled = graph.is_compressed();
   high_degree_encoding = CompressedGraph::kHighDegreeEncoding;
   high_degree_threshold = CompressedGraph::kHighDegreeThreshold;
   high_degree_part_length = CompressedGraph::kHighDegreePartLength;

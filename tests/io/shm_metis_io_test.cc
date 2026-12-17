@@ -208,6 +208,21 @@ TEST(ShmMetisIOTest, dispatch_reads_sequential_and_parallel_formats) {
   const auto parallel = io::read_graph(filename, io::GraphFileFormat::METIS_PARALLEL);
   ASSERT_TRUE(parallel);
   expect_graph_eq(*parallel, expected);
+
+  for (const auto format : {io::GraphFileFormat::METIS, io::GraphFileFormat::METIS_PARALLEL}) {
+    const auto automatic = io::read_graph_auto(filename, format);
+    ASSERT_TRUE(automatic);
+    EXPECT_FALSE(automatic->is_compressed());
+    expect_graph_eq(*automatic, expected);
+
+    auto order = io::CompressionOrder::BFS;
+    const auto compressed =
+        io::read_graph_auto(filename, format, io::GraphStoragePolicy::REQUIRE_COMPRESSION, &order);
+    ASSERT_TRUE(compressed);
+    EXPECT_TRUE(compressed->is_compressed());
+    EXPECT_EQ(order, io::CompressionOrder::INPUT);
+    expect_graph_eq(*compressed, expected);
+  }
 }
 
 TEST(ShmMetisIOTest, parallel_reader_matches_oracle_with_comments_and_weights) {
@@ -285,6 +300,12 @@ TEST(ShmMetisIOTest, readers_reject_malformed_graphs) {
     TempFile file(".metis");
     write_text(file.string(), contents);
 
+    for (const auto format : {io::GraphFileFormat::METIS, io::GraphFileFormat::METIS_PARALLEL}) {
+      EXPECT_FALSE(
+          io::read_graph_auto(file.string(), format, io::GraphStoragePolicy::REQUIRE_COMPRESSION)
+      );
+    }
+
     for (const bool parallel : {false, true}) {
       for (const bool compress : {false, true}) {
         SCOPED_TRACE(contents);
@@ -296,6 +317,16 @@ TEST(ShmMetisIOTest, readers_reject_malformed_graphs) {
       }
     }
   }
+}
+
+TEST(ShmMetisIOTest, automatic_compression_rejects_truncated_file_during_sampling) {
+  TempFile file(".metis");
+  write_text(file.string(), "1048576 8388608\n% comment\n2\n\n");
+  EXPECT_FALSE(
+      io::read_graph_auto(
+          file.string(), io::GraphFileFormat::METIS, io::GraphStoragePolicy::REQUIRE_COMPRESSION
+      )
+  );
 }
 
 TEST(ShmMetisIOTest, readers_reject_total_weight_overflow) {

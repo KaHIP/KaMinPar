@@ -7,13 +7,29 @@
  ******************************************************************************/
 #pragma once
 
+#include <algorithm>
+#include <limits>
 #include <span>
+#include <stdexcept>
 
 #include "kaminpar-common/datastructures/compact_static_array.h"
 #include "kaminpar-common/graph_compression/compressed_edges_builder.h"
 #include "kaminpar-common/graph_compression/compressed_neighborhoods.h"
 
 namespace kaminpar {
+
+class CompressedOffsetOverflow : public std::overflow_error {
+public:
+  CompressedOffsetOverflow()
+      : std::overflow_error("Compressed graph byte offsets exceed the edge ID range") {}
+};
+
+template <typename EdgeID> EdgeID checked_compressed_offset(const std::size_t bytes) {
+  if (bytes > std::numeric_limits<EdgeID>::max()) {
+    throw CompressedOffsetOverflow();
+  }
+  return static_cast<EdgeID>(bytes);
+}
 
 template <typename NodeID, typename EdgeID, typename EdgeWeight>
 class CompressedNeighborhoodsBuilder {
@@ -40,7 +56,7 @@ public:
     const std::size_t max_size = CompressedEdgesBuilder::compressed_edge_array_max_size(
         num_nodes, num_edges, has_edge_weights
     );
-    _nodes.resize(math::byte_width(max_size), num_nodes + 1);
+    _nodes.resize(std::min<std::size_t>(math::byte_width(max_size), sizeof(EdgeID)), num_nodes + 1);
   }
 
   /**
@@ -78,7 +94,7 @@ public:
 
     // Store in the last entry of the node array the offset one after the last byte belonging to the
     // last node.
-    _nodes.write(_nodes.size() - 1, static_cast<EdgeID>(compressed_edges_size));
+    _nodes.write(_nodes.size() - 1, checked_compressed_offset<EdgeID>(compressed_edges_size));
 
     // Add an additional 15 bytes to the compressed edge array when stream encoding is enabled to
     // avoid a possible segmentation fault as the stream decoder reads 16-byte chunks.
@@ -158,7 +174,7 @@ public:
     const std::size_t max_size = CompressedEdgesBuilder::compressed_edge_array_max_size(
         num_nodes, num_edges, has_edge_weights
     );
-    _nodes.resize(math::byte_width(max_size), num_nodes + 1);
+    _nodes.resize(std::min<std::size_t>(math::byte_width(max_size), sizeof(EdgeID)), num_nodes + 1);
     _compressed_edges = heap_profiler::overcommit_memory<std::uint8_t>(max_size);
     _compressed_edges_size = 0;
   }
@@ -227,7 +243,7 @@ public:
   [[nodiscard]] CompressedNeighborhoods build() {
     // Store in the last entry of the node array the offset one after the last byte belonging to the
     // last node.
-    _nodes.write(_nodes.size() - 1, _compressed_edges_size);
+    _nodes.write(_nodes.size() - 1, checked_compressed_offset<EdgeID>(_compressed_edges_size));
 
     // Add an additional 15 bytes to the compressed edge array when stream encoding is enabled to
     // avoid a possible segmentation fault as the stream decoder reads 16-byte chunks.
@@ -258,7 +274,7 @@ public:
 private:
   CompactStaticArray<EdgeID> _nodes;
   heap_profiler::unique_ptr<std::uint8_t> _compressed_edges;
-  EdgeID _compressed_edges_size;
+  std::size_t _compressed_edges_size;
 
   EdgeID _num_edges;
   NodeID _max_degree;

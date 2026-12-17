@@ -7,11 +7,13 @@
  ******************************************************************************/
 #include "kaminpar-io/parhip_parser.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 
@@ -19,6 +21,8 @@
 #include <tbb/parallel_for.h>
 #include <tbb/parallel_reduce.h>
 
+#include "kaminpar-io/compression_ordering.h"
+#include "kaminpar-io/storage_selection.h"
 #include "kaminpar-io/util/binary_util.h"
 #include "kaminpar-io/util/io_validation.h"
 
@@ -491,20 +495,27 @@ std::optional<Graph> csr_read(const std::string &filename, const NodeOrdering or
 
 namespace {
 
-std::optional<Graph> compressed_read(const std::string &filename, const bool sorted) {
+std::optional<Graph> compressed_read(
+    const std::string &filename,
+    const bool sorted,
+    const CompressionOrder order = CompressionOrder::INPUT
+) {
   try {
     const BinaryReader reader(filename);
     const ParHIPHeader header = ParHIPHeader::parse(reader);
     header.validate(reader);
 
-    StaticArray<EdgeID> nodes = read_unsigned_array<EdgeID>(
-        reader,
-        header.nodes_offset(),
-        header.num_nodes + 1,
-        header.has_64_bit_edge_id,
-        [&](const std::uint64_t e) { return header.map_edge_offset(e); }
-    );
-    validate_node_offsets(nodes, header);
+    StaticArray<EdgeID> nodes;
+    if (order == CompressionOrder::INPUT) {
+      nodes = read_unsigned_array<EdgeID>(
+          reader,
+          header.nodes_offset(),
+          header.num_nodes + 1,
+          header.has_64_bit_edge_id,
+          [&](const std::uint64_t e) { return header.map_edge_offset(e); }
+      );
+      validate_node_offsets(nodes, header);
+    }
 
     StaticArray<NodeWeight> node_weights;
     if (header.has_node_weights) {
@@ -516,10 +527,6 @@ std::optional<Graph> compressed_read(const std::string &filename, const bool sor
           "Total ParHIP node weight is too large"
       );
     }
-
-    const auto fetch_degree = [&](const NodeID u) {
-      return static_cast<NodeID>(nodes[u + 1] - nodes[u]);
-    };
 
     const auto *edges = reader.fetch_raw(header.edges_offset());
     const auto fetch_adjacent_node = [&](const EdgeID e) -> NodeID {
@@ -538,6 +545,38 @@ std::optional<Graph> compressed_read(const std::string &filename, const bool sor
           header.num_edges, fetch_edge_weight, "Total ParHIP edge weight is too large"
       );
     }
+
+    if (order != CompressionOrder::INPUT) {
+      // The input remains mapped during reordering. Read validated offsets from
+      // that mapping to avoid a second full offset table at the I/O memory peak.
+      const auto *raw = reader.fetch_raw(header.nodes_offset());
+      const auto raw_offset = [&](const std::size_t i) {
+        return fetch_unsigned(raw, header.has_64_bit_edge_id, i);
+      };
+      validate_raw_node_offsets(header, raw_offset);
+      const auto offsets =
+          std::views::iota(std::size_t{0}, static_cast<std::size_t>(header.num_nodes) + 1) |
+          std::views::transform([&](const std::size_t i) {
+            return header.map_validated_edge_offset(raw_offset(i));
+          });
+      return compress_in_order(
+          order,
+          offsets,
+          fetch_adjacent_node,
+          node_weights,
+          header.has_edge_weights,
+          fetch_edge_weight,
+          [&](const NodeID u) {
+            __builtin_prefetch(
+                raw + static_cast<std::size_t>(u) * (header.has_64_bit_edge_id ? 8 : 4), 0, 1
+            );
+          }
+      );
+    }
+
+    const auto fetch_degree = [&](const NodeID u) {
+      return static_cast<NodeID>(nodes[u + 1] - nodes[u]);
+    };
 
     if (header.has_edge_weights) {
       using Edge = std::pair<NodeID, EdgeWeight>;
@@ -710,6 +749,11 @@ std::optional<Graph> compressed_read_deg_buckets(const std::string &filename) {
 
 } // namespace
 
+std::optional<Graph>
+read_compressed_graph(const std::string &filename, const CompressionOrder order) {
+  return compressed_read(filename, false, order);
+}
+
 std::optional<Graph> compressed_read(const std::string &filename, const NodeOrdering ordering) {
   if (ordering == NodeOrdering::EXTERNAL_DEGREE_BUCKETS) {
     return compressed_read_deg_buckets(filename);
@@ -726,6 +770,62 @@ read_graph(const std::string &filename, const bool compress, const NodeOrdering 
   } else {
     return csr_read(filename, ordering);
   }
+}
+
+std::optional<Graph> read_graph_auto(
+    const std::string &filename, const GraphStoragePolicy policy, CompressionOrder *used_order
+) {
+  CompressionOrder order;
+  try {
+    const BinaryReader reader(filename);
+    const auto header = ParHIPHeader::parse(reader);
+    header.validate(reader);
+    const auto *nodes = reader.fetch_raw(header.nodes_offset());
+    const auto *edges = reader.fetch_raw(header.edges_offset());
+    const auto range = [&](const NodeID u) {
+      const auto offset = [&](const std::size_t i) {
+        return header.map_edge_offset(fetch_unsigned(nodes, header.has_64_bit_edge_id, i));
+      };
+      const auto begin = offset(u);
+      const auto end = offset(static_cast<std::size_t>(u) + 1);
+      raise_if(begin > end, "ParHIP node offsets are not monotone");
+      return std::pair{begin, end};
+    };
+    // Sparse mmap reads can be expensive on a cold file. Check between small batches
+    // and use the input-order reader if I/O stalls.
+    const auto deadline = std::chrono::steady_clock::now() + kCompressionOrderProbeBudget;
+    order = choose_compression_order(
+        header.num_nodes,
+        header.num_edges,
+        range,
+        [&](const EdgeID e) {
+          return parse_edge_endpoint(fetch_unsigned(edges, header.has_64_bit_node_id, e), header);
+        },
+        [&] { return std::chrono::steady_clock::now() >= deadline; }
+    );
+    if (order != CompressionOrder::INPUT &&
+        policy == GraphStoragePolicy::AUTOMATIC_WITH_DEGREE_BUCKET_FALLBACK &&
+        use_degree_bucket_fallback(header.num_nodes, header.num_edges, [&](NodeID u) {
+          const auto [begin, end] = range(u);
+          return end - begin;
+        })) {
+      order = CompressionOrder::INPUT;
+    }
+  } catch (const IOException &) {
+    return std::nullopt;
+  }
+  if (order != CompressionOrder::INPUT) {
+    try {
+      auto graph = read_compressed_graph(filename, order);
+      if (graph && used_order) {
+        *used_order = order;
+      }
+      return graph;
+    } catch (const CompressedOffsetOverflow &) {
+      // The input order can have smaller encoded offsets than the permutation.
+    }
+  }
+  return read_graph(filename, policy == GraphStoragePolicy::REQUIRE_COMPRESSION);
 }
 
 void write_graph(const std::string &filename, const Graph &graph) {

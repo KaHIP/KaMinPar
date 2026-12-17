@@ -10,9 +10,11 @@
 #include <optional>
 #include <string>
 
-#include "kaminpar.h"
+#include "kaminpar-io/kaminpar_io.h"
 
 namespace kaminpar::shm::io::metis {
+
+[[nodiscard]] std::optional<CompressionOrder> select_compression_order(const std::string &filename);
 
 [[nodiscard]] std::optional<Graph> read_graph(
     const std::string &filename,

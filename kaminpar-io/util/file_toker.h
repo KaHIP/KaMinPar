@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <string>
 
@@ -110,13 +111,12 @@ public:
   }
 
   inline void skip_line() {
-    while (valid_position() && current() != '\n') {
-      advance();
+    if (!valid_position()) {
+      return;
     }
-
-    if (valid_position()) {
-      advance();
-    }
+    const auto *newline =
+        static_cast<const char *>(std::memchr(_contents + _position, '\n', _end - _position));
+    _position = newline ? newline - _contents + 1 : _end;
   }
 
   inline std::uint64_t scan_uint() {

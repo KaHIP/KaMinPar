@@ -177,7 +177,7 @@ public:
         _unrestricted_num_values(_num_values) {
     KASSERT(actual_size >= sizeof(Int) - _byte_width);
     KASSERT(byte_width >= 1u);
-    KASSERT(byte_width <= 8u);
+    KASSERT(byte_width <= sizeof(Int));
   }
 
   CompactStaticArray(const CompactStaticArray &) = delete;
@@ -194,7 +194,7 @@ public:
    */
   void resize(const std::size_t byte_width, const std::size_t num_values) {
     KASSERT(byte_width >= 1u);
-    KASSERT(byte_width <= 8u);
+    KASSERT(byte_width <= sizeof(Int));
 
     _byte_width = byte_width;
     _size = num_values * byte_width + sizeof(Int) - byte_width;
