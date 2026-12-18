@@ -96,6 +96,26 @@ TEST(CompressedGraphBuilderTest, parallel_csr_graph_compress_test) {
 }
 
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+TEST(CompressedGraphBuilderTest, AdaptiveChunkCanContainManySmallCallbackRows) {
+  // The maximum degree is one, but the worker's encoded scratch buffer must
+  // hold the sum of all the rows in a chunk.
+  constexpr NodeID n = 300000;
+  const auto graph = parallel_compress(
+      n,
+      n,
+      [](NodeID) -> NodeID { return 1; },
+      [](const NodeID u, std::span<NodeID> row) { row[0] = u ^ 1; },
+      {},
+      false
+  );
+  const auto &compressed = graph.compressed_graph();
+  ASSERT_EQ(compressed.m(), n);
+  for (NodeID u = 0; u < n; ++u) {
+    ASSERT_EQ(compressed.degree(u), 1);
+    compressed.adjacent_nodes(u, [&](const NodeID v) { EXPECT_EQ(v, u ^ 1); });
+  }
+}
+
 TEST(CompressedGraphBuilderTest, AdaptiveChunkBoundariesWithEmptyRowsAndOversizedHub) {
   // Empty chunks, repeated offsets and one neighborhood larger than an entire chunk.
   constexpr NodeID n = 100000;

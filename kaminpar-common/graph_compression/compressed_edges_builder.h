@@ -59,7 +59,7 @@ public:
    * @tparam kActualNumEdges Whether the number of edges given are of the whole graph instead of a
    * true subgraph.
    * @param num_nodes The number of nodes.
-   * @param num_nodes The number of edges.
+   * @param num_edges The number of edges.
    * @param has_edge_weights Whether edge weights are stored.
    */
   template <bool kActualNumEdges = true>
@@ -78,10 +78,18 @@ public:
       edge_id_width = varint_max_length<EdgeID>();
     }
 
-    std::size_t max_size = (num_nodes + 1) * edge_id_width + num_edges * node_id_width;
+    // Empty rows write no bytes. A worker therefore needs space for at
+    // most one row header per edge in the chunk, even in a very large graph.
+    std::size_t rows = num_nodes;
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+    if constexpr (!kActualNumEdges) {
+      rows = std::min<std::size_t>(num_nodes, num_edges);
+    }
+#endif
+    std::size_t max_size = (rows + 1) * edge_id_width + num_edges * node_id_width;
 
     if constexpr (kHighDegreeEncoding) {
-      max_size += num_nodes * varint_max_length<NodeID>() +
+      max_size += rows * varint_max_length<NodeID>() +
                   (num_edges / kHighDegreePartLength) * varint_max_length<NodeID>();
     }
 
@@ -91,7 +99,7 @@ public:
 
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
     // Include a tag, a possible two-byte sparse mask, group controls and SIMD padding.
-    max_size += 3ull * num_nodes + num_edges + 15;
+    max_size += 3ull * rows + num_edges + 15;
 #endif
     return max_size;
   }
@@ -123,19 +131,18 @@ public:
   }
 
   /*!
-   * Constructs a new CompressedEdgesBuilder where the maxmimum degree specifies the number
-   * of edges that are compressed at once.
+   * Constructs a worker's scratch buffer for a chunk of edges.
    *
    * @param num_nodes The number of nodes of the graph to compress.
-   * @param max_degree The maximum number of edges that are compressed at once.
+   * @param max_edges The maximum number of edges in a chunk.
    * @param has_edge_weights Whether the graph to compress has edge weights.
    */
   CompressedEdgesBuilder(
-      degree_ctor, const NodeID num_nodes, const NodeID max_degree, const bool has_edge_weights
+      degree_ctor, const NodeID num_nodes, const EdgeID max_edges, const bool has_edge_weights
   )
       : _has_edge_weights(has_edge_weights) {
     const std::size_t max_size =
-        compressed_edge_array_max_size<false>(num_nodes, max_degree, has_edge_weights);
+        compressed_edge_array_max_size<false>(num_nodes, max_edges, has_edge_weights);
     _compressed_edges = heap_profiler::overcommit_memory<std::uint8_t>(max_size);
     _cur_compressed_edges = _compressed_edges.get();
     _compressed_data_max_size = 0;

@@ -77,7 +77,7 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
 
   // In the CSR path we need the entire chunk in scratch space. In the
   // generic path we only need one row at a time and the chunk budget.
-  NodeID max_buffered_edges = 0;
+  EdgeID max_buffered_edges = 0;
   NodeID max_chunk_size = 0;
   TIMED_SCOPE("Compute chunks") {
     if constexpr (kUseOffsets) {
@@ -93,8 +93,7 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
         const NodeID rows = std::max<NodeID>(1, last - first - 1);
         chunks.emplace_back(u, u + rows);
         max_chunk_size = std::max(max_chunk_size, rows);
-        max_buffered_edges =
-            std::max(max_buffered_edges, static_cast<NodeID>(offsets[u + rows] - offsets[u]));
+        max_buffered_edges = std::max(max_buffered_edges, offsets[u + rows] - offsets[u]);
         u += rows;
       }
     } else {
@@ -104,7 +103,7 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
       for (NodeID u = 0; u < num_nodes; ++u) {
         const NodeID degree = fetch_degree(u);
 
-        max_buffered_edges = std::max(max_buffered_edges, degree);
+        max_buffered_edges = std::max<EdgeID>(max_buffered_edges, degree);
         cur_chunk_order += degree;
 
         if (cur_chunk_order >= max_chunk_order) {
@@ -149,7 +148,7 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
       kHasEdgeWeights,
       MaxSizeVector<std::pair<NodeID, EdgeWeight>>,
       MaxSizeVector<NodeID>>;
-  const std::size_t max_capacity = std::max<std::size_t>(max_chunk_order, max_buffered_edges);
+  const EdgeID max_capacity = std::max(max_chunk_order, max_buffered_edges);
   tbb::enumerable_thread_specific<Neighbourhood> neighbourhood_ets([&] {
     return Neighbourhood(max_capacity);
   });
@@ -157,7 +156,7 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
   using CompressedEdgesBuilder = kaminpar::CompressedEdgesBuilder<NodeID, EdgeID, EdgeWeight>;
   tbb::enumerable_thread_specific<CompressedEdgesBuilder> edges_builder_ets([&] {
     return CompressedEdgesBuilder(
-        CompressedEdgesBuilder::degree_tag, num_nodes, max_buffered_edges, kHasEdgeWeights
+        CompressedEdgesBuilder::degree_tag, num_nodes, max_capacity, kHasEdgeWeights
     );
   });
 
