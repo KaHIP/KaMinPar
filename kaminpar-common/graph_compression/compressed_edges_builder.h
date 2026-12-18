@@ -464,7 +464,42 @@ private:
     return false;
   }
 
+  // Symmetrizing a directed graph can leave a sorted list of out-neighbors
+  // followed by a sorted list of in-neighbors. Merge up to four sorted
+  // runs in the same scratch buffer that we use for radix sorting.
+  bool try_merge_runs(std::span<NodeID> row) {
+    const auto first = row.begin();
+    const auto end = row.end();
+    const auto second = std::is_sorted_until(first, end);
+    if (second == end) {
+      return true;
+    }
+    const auto third = std::is_sorted_until(second, end);
+    const auto fourth = std::is_sorted_until(third, end);
+    if (!std::is_sorted(fourth, end)) {
+      return false;
+    }
+
+    if (_sort_buffer.size() < row.size()) {
+      _sort_buffer.resize(row.size());
+    }
+    const auto mid = std::merge(first, second, second, third, _sort_buffer.begin());
+    if (third == end) {
+      std::copy_n(_sort_buffer.data(), row.size(), row.data());
+    } else {
+      const auto last = std::merge(third, fourth, fourth, end, mid);
+      std::merge(_sort_buffer.begin(), mid, mid, last, first);
+    }
+    return true;
+  }
+
   void sort_adaptive_row(std::span<NodeID> row) {
+    if (row.size() > 256) {
+      if (!try_merge_runs(row)) {
+        radix_sort(row);
+      }
+      return;
+    }
     const auto head = std::min<std::size_t>(4, row.size());
     if (std::is_sorted(row.begin(), row.begin() + head)) {
       unsigned disorder = 0;
@@ -474,16 +509,19 @@ private:
         return;
     }
 #ifdef __AVX512F__
-    if (row.size() >= 6 && row.size() <= 128) {
+    if (row.size() >= 6) {
       batch_gaps::sort_small(row);
       return;
     }
 #endif
     if (row.size() < 192) {
       std::sort(row.begin(), row.end());
-      return;
+    } else {
+      radix_sort(row);
     }
+  }
 
+  void radix_sort(std::span<NodeID> row) {
     // Sort only the varying bytes of a large unweighted ID list. The
     // histogram for every digit can be populated in one pass.
     std::array<std::array<NodeID, 256>, sizeof(NodeID)> counts{};
@@ -493,9 +531,9 @@ private:
       for (unsigned j = 0; j < sizeof(NodeID); ++j)
         ++counts[j][static_cast<std::uint8_t>(v >> (8 * j))];
     }
-    if (_radix.size() < row.size())
-      _radix.resize(row.size());
-    auto src = row.data(), dst = _radix.data();
+    if (_sort_buffer.size() < row.size())
+      _sort_buffer.resize(row.size());
+    auto src = row.data(), dst = _sort_buffer.data();
     for (unsigned j = 0; j < sizeof(NodeID); ++j) {
       const auto shift = 8 * j;
       if (static_cast<std::uint8_t>(different >> shift) == 0)
@@ -798,7 +836,7 @@ private:
 
 private:
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
-  std::vector<NodeID> _radix;
+  std::vector<NodeID> _sort_buffer;
 #endif
   const bool _has_edge_weights;
 

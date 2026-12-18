@@ -169,7 +169,7 @@ TEST(CompressedNeighborhoodsTest, AdaptiveRowAndIntervalBoundaries) {
 #ifdef __AVX512F__
 TEST(CompressedNeighborhoodsTest, AdaptiveSortRespectsMaskedTails) {
   std::mt19937 rng(179);
-  for (unsigned n = 1; n <= 128; ++n) {
+  for (unsigned n = 1; n <= 256; ++n) {
     std::vector<std::uint32_t> row(n + 2);
     for (auto &id : row) {
       id = rng() % 4 ? rng() : UINT32_MAX;
@@ -181,6 +181,34 @@ TEST(CompressedNeighborhoodsTest, AdaptiveSortRespectsMaskedTails) {
   }
 }
 #endif
+
+TEST(CompressedNeighborhoodsTest, AdaptiveLongSortedRunsAndRadixFallback) {
+  using ID = std::uint32_t;
+  constexpr ID n = 4096;
+  constexpr ID degree = 1021;
+  CompressedNeighborhoodsBuilder<ID, ID, int> builder(n, 5 * degree, false);
+  for (ID runs = 1; runs <= 5; ++runs) {
+    std::vector<ID> row;
+    for (ID i = 0; i < runs; ++i) {
+      for (ID j = i; j < degree; j += runs) {
+        row.push_back(2 * j);
+      }
+    }
+    builder.add(runs - 1, std::span(row));
+  }
+  for (ID u = 5; u < n; ++u) {
+    builder.add(u, std::span<ID>());
+  }
+  auto graph = builder.build();
+  for (ID u = 0; u < 5; ++u) {
+    ASSERT_EQ(graph.degree(u), degree);
+    std::vector<ID> decoded(degree);
+    graph.decode_unweighted(u, decoded.data());
+    for (ID j = 0; j < degree; ++j) {
+      ASSERT_EQ(decoded[j], 2 * j);
+    }
+  }
+}
 
 TEST(CompressedNeighborhoodsTest, AdaptiveShuffledRunsAndResiduals) {
   using ID = std::uint32_t;

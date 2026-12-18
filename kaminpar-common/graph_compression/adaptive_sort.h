@@ -1,9 +1,10 @@
 /*******************************************************************************
- * SIMD sorting of small, unweighted AdaptiveGap neighborhoods.
+ * SIMD sorting and gap formation for unweighted AdaptiveGap neighborhoods.
  ******************************************************************************/
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -15,7 +16,7 @@
 
 namespace kaminpar::batch_gaps {
 
-// Sort up to 128 unsigned IDs in registers using a bitonic network.
+// Sort up to 256 unsigned IDs in registers using a bitonic network.
 // In a compare-exchange layer, lane i is paired with lane i XOR stride.
 // The mask selects which lanes receive the upper member of the pair.
 template <int stride, unsigned mask> KAMINPAR_INLINE __m512i exchange(__m512i x) {
@@ -66,7 +67,7 @@ template <unsigned size, bool down> KAMINPAR_INLINE void bitonic_sort(__m512i *d
 }
 
 template <unsigned size> inline void sort_group(std::span<std::uint32_t> row) {
-  static_assert(size == 1 || size == 2 || size == 4 || size == 8);
+  static_assert(std::has_single_bit(size) && size <= 16);
   // Pad incomplete lanes with UINT32_MAX. Do not access adjacent rows.
   __m512i data[size];
   const auto full = row.size() / 16;
@@ -93,8 +94,10 @@ inline void sort_small(std::span<std::uint32_t> row) {
     sort_group<2>(row);
   else if (row.size() <= 64)
     sort_group<4>(row);
-  else
+  else if (row.size() <= 128)
     sort_group<8>(row);
+  else
+    sort_group<16>(row);
 }
 
 // Check order, find runs of at least three IDs and form the remaining
