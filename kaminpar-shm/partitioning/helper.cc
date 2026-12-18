@@ -99,6 +99,16 @@ PartitionContext create_twoway_context(
 
   // @todo: how to adapt the inferred epsilon when dealing with arbitrary block weights?
   if (input_partition.has_uniform_block_weights() && use_adaptive_epsilon) {
+    // At the last split, target the final limits if the parent fits and
+    // either child can accommodate the heaviest vertex. A discrete split
+    // may still require repair during uncoarsening.
+    if (num_sub_blocks == 2 && current_k > 1 &&
+        graph.total_node_weight() <= max_block_weights[0] + max_block_weights[1] &&
+        graph.max_node_weight() <= std::min(max_block_weights[0], max_block_weights[1])) {
+      p_ctx.setup(graph, std::move(max_block_weights), false);
+      return p_ctx;
+    }
+
     // It can be beneficial to artifically "restrict" the maximum block weights of *this*
     // bipartition, ensuring that there is enough wiggle room for further bipartitioning of the
     // sub-blocks: this is based on the "adapted epsilon" strategy of KaHyPar.
