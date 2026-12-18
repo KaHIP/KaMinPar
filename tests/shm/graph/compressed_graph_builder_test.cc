@@ -180,6 +180,24 @@ TEST(CompressedGraphBuilderTest, AdaptiveChunkBoundariesWithEmptyRowsAndOversize
   const auto graph = parallel_compress(offsets, edges, {}, {});
   const auto &compressed = graph.compressed_graph();
   ASSERT_EQ(compressed.m(), 2 * leaves);
+  compressed.with_decoded_row(hub, leaves, [&](const auto &row) {
+    // Cross a part boundary, stop early, then revisit the complete hub.
+    constexpr NodeID stop = CompressedGraph::kHighDegreePartLength + 1;
+    NodeID seen = 0;
+    row.adjacent_nodes(hub, leaves / 2 + 1, [&](const NodeID v) {
+      ++seen;
+      EXPECT_EQ(v, hub + seen);
+      return seen == stop;
+    });
+    ASSERT_EQ(seen, stop);
+    seen = 0;
+    row.adjacent_nodes(hub, [&](const NodeID v, const EdgeWeight w) {
+      ++seen;
+      EXPECT_EQ(v, hub + seen);
+      EXPECT_EQ(w, 1);
+    });
+    EXPECT_EQ(seen, leaves);
+  });
   for (NodeID u = 0; u < n; ++u) {
     ASSERT_EQ(compressed.degree(u), offsets[u + 1] - offsets[u]);
     NodeID i = 0;

@@ -8,6 +8,8 @@
 #pragma once
 
 #include <array>
+#include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -167,27 +169,22 @@ public:
 private:
   struct DecodedRow {
     NodeID source;
-    NodeID length;
     NodeID maximum;
-    static constexpr NodeID kCapacity = 256;
-#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
-    std::array<NodeID, kCapacity + CompressedNeighborhoods::kRowPadding> ids;
-#else
-    std::array<NodeID, kCapacity> ids;
-#endif
+    std::span<const NodeID> ids;
 
     NodeID max_degree() const {
       return maximum;
     }
 
     template <typename F> void adjacent_nodes(NodeID u, F &&f) const {
-      adjacent_nodes(u, length, f);
+      adjacent_nodes(u, static_cast<NodeID>(ids.size()), f);
     }
 
     template <typename F>
     void adjacent_nodes([[maybe_unused]] NodeID u, NodeID limit, F &&f) const {
       KASSERT(u == source);
-      for (NodeID i = 0; i < std::min(length, limit); ++i) {
+      const NodeID count = std::min(static_cast<NodeID>(ids.size()), limit);
+      for (NodeID i = 0; i < count; ++i) {
         auto apply = [&] {
           if constexpr (std::is_invocable_v<F &, NodeID, EdgeWeight>) {
             return f(ids[i], EdgeWeight{1});
@@ -208,20 +205,37 @@ public:
   template <typename F>
   void with_decoded_row(const NodeID u, const NodeID degree, F &&visit) const {
     KASSERT(degree == this->degree(u));
-    DecodedRow row;
-    if (degree > DecodedRow::kCapacity || is_edge_weighted()) {
+    constexpr NodeID kStackCapacity = 256;
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+    // Bound the temporary storage for a hub to one MiB per live visit.
+    constexpr NodeID kMaxBufferedDegree = (1u << 20) / sizeof(NodeID);
+#else
+    constexpr NodeID kMaxBufferedDegree = kStackCapacity;
+#endif
+    if (degree > kMaxBufferedDegree || is_edge_weighted()) {
       visit(*this);
       return;
     }
-    row.source = u;
-    row.length = degree;
-    row.maximum = max_degree();
+
+    const auto visit_ids = [&](const NodeID *ids) {
+      DecodedRow row{u, max_degree(), {ids, degree}};
+      visit(row);
+    };
+
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
-    _compressed_neighborhoods.decode_small_unweighted(u, degree, row.ids);
+    if (degree > kStackCapacity) {
+      auto ids = std::make_unique_for_overwrite<NodeID[]>(degree);
+      _compressed_neighborhoods.decode_unweighted(u, ids.get());
+      visit_ids(ids.get());
+      return;
+    }
+    std::array<NodeID, kStackCapacity + CompressedNeighborhoods::kRowPadding> ids;
+    _compressed_neighborhoods.decode_small_unweighted(u, degree, ids);
 #else
-    _compressed_neighborhoods.decode_unweighted(u, row.ids.data());
+    std::array<NodeID, kStackCapacity> ids;
+    _compressed_neighborhoods.decode_unweighted(u, ids.data());
 #endif
-    visit(row);
+    visit_ids(ids.data());
   }
 #endif
 
