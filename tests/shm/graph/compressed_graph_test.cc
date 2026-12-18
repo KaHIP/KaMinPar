@@ -25,7 +25,8 @@
     return static_cast<EdgeWeight>(u + v);                                                         \
   }));                                                                                             \
   test_function(make_star_graph(HIGH_DEGREE_NUM, [](const NodeID u, const NodeID v) {              \
-    return static_cast<EdgeWeight>(u + v);                                                         \
+    /* Keep the sum of both directions representable with 32-bit edge weights. */                  \
+    return static_cast<EdgeWeight>(1 + (u + v) % 4096);                                            \
   }));
 
 namespace kaminpar::shm::testing {
