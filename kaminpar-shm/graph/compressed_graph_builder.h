@@ -133,19 +133,26 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
     const NodeID chunk = buffer.next();
     const auto [start, end] = chunks[chunk];
 
-    // Compress the neighborhoods of the nodes in the fetched chunk.
-    for (NodeID u = start; u < end; ++u) {
-      const NodeID degree = fetch_degree(u);
-      if (neighbourhood.size() < degree) {
-        neighbourhood.resize(degree);
+    try {
+      // Compress the neighborhoods of the nodes in the fetched chunk.
+      for (NodeID u = start; u < end; ++u) {
+        const NodeID degree = fetch_degree(u);
+        if (neighbourhood.size() < degree) {
+          neighbourhood.resize(degree);
+        }
+
+        NeighbourhoodView neighborhood_view(neighbourhood.begin(), degree);
+        fetch_neighborhood(u, neighborhood_view);
+
+        const EdgeID local_offset = edges_builder.add(u, neighborhood_view);
+        offsets.push_back(local_offset);
+        neighbourhood.clear();
       }
-
-      NeighbourhoodView neighborhood_view(neighbourhood.begin(), degree);
-      fetch_neighborhood(u, neighborhood_view);
-
-      const EdgeID local_offset = edges_builder.add(u, neighborhood_view);
-      offsets.push_back(local_offset);
-      neighbourhood.clear();
+    } catch (...) {
+      // next() reserved this chunk's slot. Release it before propagating
+      // e.g. an invalid endpoint, or subsequent chunks can wait forever.
+      (void)buffer.fetch_and_update(chunk, 0);
+      throw;
     }
 
     // Wait for the threads that process previous chunks to finish as well.

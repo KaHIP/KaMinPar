@@ -349,6 +349,25 @@ TEST(ShmParhipIOTest, parhip_reader_rejects_malformed_files) {
   }
 }
 
+TEST(ShmParhipIOTest, compressed_reader_propagates_invalid_endpoints_across_chunks) {
+  constexpr NodeID n = 32768;
+  for (const NodeID invalid : {NodeID{0}, n / 2, n - 1}) {
+    SCOPED_TRACE(invalid);
+    TempFile file(".parhip");
+    std::ofstream out(file.string(), std::ios::binary);
+    write_binary<std::uint64_t>(out, parhip_version(false, false));
+    write_binary<std::uint64_t>(out, n);
+    write_binary<std::uint64_t>(out, n);
+    const EdgeID base = 3 * sizeof(std::uint64_t) + (n + 1) * sizeof(EdgeID);
+    for (NodeID u = 0; u <= n; ++u)
+      write_binary<EdgeID>(out, base + u * sizeof(NodeID));
+    for (NodeID u = 0; u < n; ++u)
+      write_binary<NodeID>(out, u == invalid ? n : (u ^ 1));
+    out.close();
+    EXPECT_FALSE(io::parhip::read_graph(file.string(), true, NodeOrdering::NATURAL));
+  }
+}
+
 TEST(ShmParhipIOTest, parhip_reader_rejects_offset_decreases_across_validation_chunks) {
   GraphSnapshot snapshot;
   snapshot.n = 32'768;
