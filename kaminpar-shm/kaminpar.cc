@@ -87,10 +87,10 @@ private:
 void print_statistics(
     const Context &ctx,
     const PartitionedGraph &p_graph,
+    const EdgeWeight cut,
     const int max_timer_depth,
     const bool parseable
 ) {
-  const EdgeWeight cut = metrics::edge_cut(p_graph);
   const double imbalance = metrics::imbalance(p_graph);
   const double min_imbalance = metrics::min_imbalance(p_graph);
   const bool feasible = metrics::is_feasible(p_graph, ctx.partition);
@@ -495,13 +495,14 @@ EdgeWeight KaMinPar::compute_partition(std::span<BlockID> partition) try {
   });
   STOP_TIMER();
 
-  // Print some statistics
   STOP_TIMER(); // stop root timer
-  if (_output_level >= OutputLevel::APPLICATION) {
-    print_statistics(_ctx, p_graph, _max_timer_depth, _output_level >= OutputLevel::EXPERIMENT);
-  }
 
   const EdgeWeight final_cut = metrics::edge_cut(p_graph);
+  if (_output_level >= OutputLevel::APPLICATION) {
+    print_statistics(
+        _ctx, p_graph, final_cut, _max_timer_depth, _output_level >= OutputLevel::EXPERIMENT
+    );
+  }
 
 #ifdef KAMINPAR_ENABLE_TIMERS
   GLOBAL_TIMER.reset();
