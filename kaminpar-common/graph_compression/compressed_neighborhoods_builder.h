@@ -8,6 +8,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstring>
 #include <span>
 
 #include "kaminpar-common/datastructures/compact_static_array.h"
@@ -85,6 +86,9 @@ public:
     // Add an additional 15 bytes to the compressed edge array when stream encoding is enabled to
     // avoid a possible segmentation fault as the stream decoder reads 16-byte chunks.
     if constexpr (CompressedNeighborhoods::kStreamVByteEncoding) {
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+      std::memset(compressed_edges.get() + compressed_edges_size, 0, 15);
+#endif
       compressed_edges_size += 15;
     }
 
@@ -161,7 +165,12 @@ public:
         num_nodes, num_edges, has_edge_weights
     );
     // The allocation estimate may need more bytes than a representable offset.
-    _nodes.resize(std::min(sizeof(EdgeID), math::byte_width(max_size)), num_nodes + 1);
+    // Let the workers first-touch their own offsets. The final sentinel
+    // is written in build(), and no entries are read during construction.
+    _nodes = CompactStaticArray<EdgeID>::for_overwrite(
+        std::min(sizeof(EdgeID), math::byte_width(max_size)),
+        static_cast<std::size_t>(num_nodes) + 1
+    );
     _compressed_edges = heap_profiler::overcommit_memory<std::uint8_t>(max_size);
     _compressed_edges_size = 0;
   }
@@ -235,6 +244,9 @@ public:
     // Add an additional 15 bytes to the compressed edge array when stream encoding is enabled to
     // avoid a possible segmentation fault as the stream decoder reads 16-byte chunks.
     if constexpr (CompressedNeighborhoods::kStreamVByteEncoding) {
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+      std::memset(_compressed_edges.get() + _compressed_edges_size, 0, 15);
+#endif
       _compressed_edges_size += 15;
     }
 

@@ -4,6 +4,23 @@
 
 namespace kaminpar {
 
+TEST(CompactStaticArrayTest, OverwrittenValuesAndTrailingPadding) {
+  for (std::size_t width = 1; width <= 8; ++width) {
+    auto offsets = CompactStaticArray<std::uint64_t>::for_overwrite(width, 31);
+    ASSERT_EQ(offsets.size(), 31);
+    const auto value = UINT64_MAX >> ((8 - width) * 8);
+    for (std::size_t i = 0; i < offsets.size(); ++i) {
+      offsets.write(i, value - i);
+    }
+    for (std::size_t i = 0; i < offsets.size(); ++i) {
+      EXPECT_EQ(offsets[i], value - i);
+    }
+    for (auto i = width * offsets.size(); i < offsets.memory_space(); ++i) {
+      EXPECT_EQ(offsets.data()[i], 0);
+    }
+  }
+}
+
 TEST(CompactStaticArrayTest, single_byte_test) {
   CompactStaticArray<std::uint32_t> array(1, 10);
   for (std::size_t i = 0; i < 10; ++i) {
