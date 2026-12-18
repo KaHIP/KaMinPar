@@ -202,6 +202,7 @@ private:
   };
 
 public:
+  // The row may be visited repeatedly. Its storage is valid only inside visit().
   template <typename F>
   void with_decoded_row(const NodeID u, const NodeID degree, F &&visit) const {
     KASSERT(degree == this->degree(u));

@@ -274,7 +274,7 @@ Each name below takes the prefix `KAMINPAR_COMPRESSION_`.
 
 | Option | Effect |
 | --- | --- |
-| `LP_REUSE` | Decode an unweighted row of at most 256 neighbors once per visit in clustering and unrestricted balanced label propagation. Larger or edge-weighted rows use the ordinary iterator. |
+| `LP_REUSE` | Decode unweighted rows of up to 256 neighbors into stack storage once per visit in clustering and unrestricted balanced label propagation. Larger rows use the ordinary iterator unless `ADAPTIVE` is enabled. Rows with edge weights always use the ordinary iterator. |
 | `STREAMVBYTE_ENCODING` | Select the existing StreamVByte codec for residuals with at least three gaps. |
 | `BATCH` | Enable StreamVByte and LP reuse. Decode groups of 16 residual gaps into the row buffer on AVX2, with a scalar fallback. |
 | `ANCHOR` | Enable StreamVByte and start unweighted residuals at the first neighbor already encoded in the row or part. Can be combined with `BATCH`. |
@@ -286,3 +286,19 @@ Each name below takes the prefix `KAMINPAR_COMPRESSION_`.
 StreamVByte requires 32-bit node IDs and weights. Prefix varints require 32-bit node IDs. The `ANCHOR`, `ADAPTIVE` and `PREFIX` formats each have a separate compressed binary signature. Read those files with the same codec used to write them. Reuse, batched traversal and offset options preserve the binary format of the selected codec.
 
 The adaptive width sets and batched prefix sums follow [Ginger's compression design](https://github.com/google/ginger/blob/main/ginger/docs/graph_storage.md). The implementation retains KaMinPar's interval sections, first-neighbor encoding and high-degree parts.
+
+To build the adaptive decoder with fixed-width offset loads, use
+
+```sh
+cmake -S . -B build-adaptive -DCMAKE_BUILD_TYPE=Release \
+  -DKAMINPAR_COMPRESSION_ADAPTIVE=ON -DKAMINPAR_COMPRESSION_FIXED=ON
+cmake --build build-adaptive --target KaMinParApp
+```
+
+The adaptive iterator decodes up to 16 residual neighbors at a time. It carries the payload position across batches and stops invoking the callback immediately when requested. Short unweighted LP visits reuse the degree and decode into a padded scratch buffer. Only the valid neighbors are visible to the visitor. The padding belongs to the scratch buffer and does not change the stored graph.
+
+With `ADAPTIVE`, LP can also reuse an unweighted row of 257 through 262,144 neighbors. This uses a temporary allocation of up to 1 MiB per active visit. The allocation ends with the visit. Larger rows stream through the ordinary iterator.
+
+The build selects instructions at compile time. AVX2 accelerates gap groups and writes eight consecutive IDs per iteration for short LP intervals. AVX-512F widens those stores to 16 IDs. On x86-64 with AVX2 and BMI2, the adaptive decoder uses PEXT for the first neighbor and multi-byte IDs. It can also read both fields of a short LP interval from one word. AVX-512 VBMI2 with VL can expand sparse controls in one instruction.
+
+The scalar implementation reads the same files. When building for other CPUs, disable native tuning with `-DKAMINPAR_BUILD_WITH_MTUNE_NATIVE=OFF` and choose compiler flags supported by the target.
