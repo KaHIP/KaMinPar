@@ -264,6 +264,22 @@ TEST(CompressedNeighborhoodsTest, AdaptiveShuffledRunsAndResiduals) {
   }
 }
 
+TEST(CompressedNeighborhoodsTest, AdaptiveFirstGapUsesAll33ZigzagBits) {
+  using ID = std::uint32_t;
+  for (const ID first : {63u, 64u, 8191u, 8192u, 0x7fffffffu, 0x80000000u, 0xfffffff0u}) {
+    // Encode just row 0 so we can exercise the entire ID range without
+    // building a graph with billions of vertices.
+    std::vector<ID> neighbors{first, first + 2, first + 4, first + 8, first + 14};
+    const auto expected = neighbors;
+    CompressedNeighborhoodsBuilder<ID, ID, ID> builder(1, neighbors.size(), false);
+    builder.add(0, std::span(neighbors));
+    const auto graph = builder.build();
+    std::vector<ID> decoded(expected.size());
+    graph.decode_unweighted(0, decoded.data());
+    EXPECT_EQ(decoded, expected);
+  }
+}
+
 TEST(CompressedNeighborhoodsTest, AdaptiveSparsePacketsRespectOutputBounds) {
   using namespace batch_gaps;
   for (const unsigned mask : {0u, 1u, 0x8000u, 0x8421u, 0x4118u}) {
