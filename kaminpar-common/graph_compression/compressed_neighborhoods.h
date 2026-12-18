@@ -635,19 +635,13 @@ private:
           const NodeID length = length_gap + kIntervalLengthTreshold;
           prev_right_extreme = left_extreme + (length - 1) + 2;
 
-          static_assert(kIntervalLengthTreshold == 3, "Optimized for length threshold = 3.");
           if constexpr (!kHasEdgeWeights && requires {
                           callback.write_interval(left_extreme, length);
                         }) {
             callback.write_interval(left_extreme, length);
           } else {
-            INVOKE_CALLBACK(left_extreme);
-            INVOKE_CALLBACK(left_extreme + 1);
-            INVOKE_CALLBACK(left_extreme + 2);
-
-            for (NodeID j = kIntervalLengthTreshold; j < length; ++j) {
-              const NodeID adjacent_node = left_extreme + j;
-              INVOKE_CALLBACK(adjacent_node);
+            for (NodeID j = 0; j < length; ++j) {
+              INVOKE_CALLBACK(left_extreme + j);
             }
           }
 
