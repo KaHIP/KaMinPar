@@ -555,18 +555,36 @@ private:
       std::copy_n(src, row.size(), row.data());
   }
 
-  // Peel intervals and compact the remaining gaps in place. Reserve one byte
-  // for the interval count only when there is an interval. More than 128
-  // intervals in a single row are rare and need a wider count.
-  bool add_adaptive_part(const NodeID node, std::span<NodeID> row, const bool gaps_ready) {
+  // Emit the intervals and overwrite the remaining IDs with their gaps.
+  // Reserve the first count byte when we find the first interval.
+  NodeID peel_intervals(std::span<NodeID> row, NodeID &intervals) {
     static_assert(kIntervalLengthTreshold == 3);
     const NodeID degree = row.size();
-    auto *count = _cur_compressed_edges;
-    NodeID intervals = 0;
     NodeID next_interval = 0;
-    NodeID residuals = gaps_ready ? degree : 0;
+#ifdef __AVX512F__
+    if (degree >= 17 && degree <= 64) {
+      const auto triples = batch_gaps::interval_triples(row);
+      auto starts = triples & ~(triples << 1);
+      auto ends = triples & ~(triples >> 1);
+      intervals = std::popcount(starts);
+      if (intervals) {
+        ++_cur_compressed_edges;
+        do {
+          const auto start = std::countr_zero(starts);
+          const auto end = std::countr_zero(ends);
+          write_id(row[start] - next_interval);
+          write_id(end - start);
+          next_interval = row[end + 2] + 2;
+          starts &= starts - 1;
+          ends &= ends - 1;
+        } while (starts);
+      }
+      return batch_gaps::compact_residuals(row, triples);
+    }
+#endif
+    NodeID residuals = 0;
     NodeID previous = 0;
-    for (NodeID i = residuals; i < degree;) {
+    for (NodeID i = 0; i < degree;) {
       const auto left = row[i];
       if (degree - i >= 3 && row[i + 1] == left + 1 && row[i + 2] == left + 2) {
         const auto start = i;
@@ -584,7 +602,15 @@ private:
         ++i;
       }
     }
+    return residuals;
+  }
 
+  bool add_adaptive_part(const NodeID node, std::span<NodeID> row, const bool gaps_ready) {
+    auto *count = _cur_compressed_edges;
+    NodeID intervals = 0;
+    const NodeID residuals =
+        gaps_ready ? static_cast<NodeID>(row.size()) : peel_intervals(row, intervals);
+    // More than 128 intervals in a single row are rare and need a wider count.
     if (intervals != 0) {
       if (intervals > 128) [[unlikely]] {
         const auto extra = varint_length(intervals - 1) - 1;

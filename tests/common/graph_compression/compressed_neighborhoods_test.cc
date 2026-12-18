@@ -180,6 +180,31 @@ TEST(CompressedNeighborhoodsTest, AdaptiveSortRespectsMaskedTails) {
     ASSERT_EQ(row, expected);
   }
 }
+
+TEST(CompressedNeighborhoodsTest, AdaptiveIntervalMaskAtEveryAlignment) {
+  for (unsigned n : {17u, 32u, 33u, 48u, 49u, 63u, 64u}) {
+    for (unsigned first = 0; first + 3 <= n; ++first) {
+      for (unsigned end = first + 3; end <= n; ++end) {
+        std::vector<std::uint32_t> row(n);
+        std::vector<std::uint32_t> gaps;
+        std::uint32_t id = 0;
+        std::uint32_t previous = 0;
+        for (unsigned i = 0; i < n; ++i) {
+          id += first < i && i < end ? 1 : 2;
+          row[i] = id;
+          if (i < first || i >= end) {
+            gaps.push_back(id - previous);
+            previous = id;
+          }
+        }
+        const auto triples = batch_gaps::interval_triples(row);
+        ASSERT_EQ(triples, ((std::uint64_t{1} << (end - first - 2)) - 1) << first);
+        ASSERT_EQ(batch_gaps::compact_residuals(row, triples), gaps.size());
+        ASSERT_TRUE(std::equal(gaps.begin(), gaps.end(), row.begin()));
+      }
+    }
+  }
+}
 #endif
 
 TEST(CompressedNeighborhoodsTest, AdaptiveLongSortedRunsAndRadixFallback) {
