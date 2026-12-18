@@ -76,22 +76,38 @@ EdgeWeight edge_cut_seq(const CSRGraph &graph, std::span<const BlockID> partitio
   return asserting_cast<assert::always, EdgeWeight>(cut / 2);
 }
 
-EdgeWeight edge_cut(const CSRGraph &graph, std::span<const BlockID> partition) {
-  tbb::enumerable_thread_specific<int64_t> cut_ets;
+namespace {
+
+template <typename Graph>
+EdgeWeight fixed_edge_cut(const Graph &graph, std::span<const BlockID> partition) {
+  KASSERT(partition.size() >= graph.n());
+  tbb::enumerable_thread_specific<std::int64_t> cut_ets;
 
   tbb::parallel_for(tbb::blocked_range<NodeID>(0, graph.n()), [&](const auto &r) {
-    auto &cut = cut_ets.local();
+    std::int64_t local = 0;
     for (NodeID u = r.begin(); u < r.end(); ++u) {
+      const auto block = partition[u];
       graph.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight w) {
-        cut += (partition[u] != partition[v]) ? w : 0;
+        local += (block != partition[v]) ? w : 0;
       });
     }
+    cut_ets.local() += local;
   });
 
   std::int64_t cut = cut_ets.combine(std::plus<>{});
 
   KASSERT(cut % 2 == 0u, "inconsistent cut", assert::always);
   return asserting_cast<assert::always, EdgeWeight>(cut / 2);
+}
+
+} // namespace
+
+EdgeWeight edge_cut(const CSRGraph &graph, std::span<const BlockID> partition) {
+  return fixed_edge_cut(graph, partition);
+}
+
+EdgeWeight edge_cut(const Graph &graph, std::span<const BlockID> partition) {
+  return reified(graph, [&](const auto &g) { return fixed_edge_cut(g, partition); });
 }
 
 bool are_weights_balanced(

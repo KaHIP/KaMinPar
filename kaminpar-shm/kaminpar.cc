@@ -497,7 +497,8 @@ EdgeWeight KaMinPar::compute_partition(std::span<BlockID> partition) try {
 
   STOP_TIMER(); // stop root timer
 
-  const EdgeWeight final_cut = metrics::edge_cut(p_graph);
+  // All moves have finished. Read the labels directly in internal node order.
+  const EdgeWeight final_cut = metrics::edge_cut(p_graph.graph(), p_graph.raw_partition());
   if (_output_level >= OutputLevel::APPLICATION) {
     print_statistics(
         _ctx, p_graph, final_cut, _max_timer_depth, _output_level >= OutputLevel::EXPERIMENT
