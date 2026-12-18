@@ -217,11 +217,13 @@ void parallel_validate_weight_sum(
     const std::size_t length, FetchWeight &&fetch_weight, const char *message
 ) {
   constexpr auto max = static_cast<std::uint64_t>(std::numeric_limits<Weight>::max());
-  const auto add = [&](const std::uint64_t lhs, const std::uint64_t rhs) {
-    raise_if(rhs > max || lhs > max - rhs, message);
-    return lhs + rhs;
+  // Throwing from a reduction join can interrupt oneTBB's tree cleanup.
+  // Propagate an overflow sentinel and report the error after the join.
+  static_assert(max < std::numeric_limits<std::uint64_t>::max());
+  const auto add = [](const std::uint64_t lhs, const std::uint64_t rhs) {
+    return rhs > max || lhs > max - rhs ? max + 1 : lhs + rhs;
   };
-  tbb::parallel_reduce(
+  const auto sum = tbb::parallel_reduce(
       tbb::blocked_range<std::size_t>(0, length, 16'384),
       std::uint64_t{0},
       [&](const auto &r, std::uint64_t total) {
@@ -232,6 +234,7 @@ void parallel_validate_weight_sum(
       },
       add
   );
+  raise_if(sum > max, message);
 }
 
 template <typename Weight>
