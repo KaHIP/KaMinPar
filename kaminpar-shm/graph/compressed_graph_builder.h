@@ -37,6 +37,9 @@ struct CSRRowDegrees {
   }
 };
 
+// A contiguous source can fill an entire chunk starting at a row's first edge.
+struct CSRChunkDegrees : CSRRowDegrees {};
+
 namespace {
 
 template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFetcher>
@@ -61,9 +64,12 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
 
   // First step: Create the chunks such that each chunk has about the same number of edges.
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+  using Degrees = std::remove_cvref_t<DegreeFetcher>;
+  constexpr bool kReadChunks = !kHasEdgeWeights && std::is_same_v<Degrees, CSRChunkDegrees>;
   constexpr bool kUseOffsets =
-      !kHasEdgeWeights && std::is_same_v<std::remove_cvref_t<DegreeFetcher>, CSRRowDegrees>;
+      kReadChunks || (!kHasEdgeWeights && std::is_same_v<Degrees, CSRRowDegrees>);
 #else
+  constexpr bool kReadChunks = false;
   constexpr bool kUseOffsets = false;
 #endif
   const EdgeID max_chunk_order =
@@ -73,8 +79,8 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
                   : num_edges / 5000;
   std::vector<std::pair<NodeID, NodeID>> chunks;
 
-  // A worker buffers one input row and an entire encoded chunk. The
-  // target chunk size can be exceeded only by a single oversized row.
+  // A worker buffers the encoded chunk plus either a single row or one
+  // contiguous chunk of input. Only a singleton can exceed the chunk limit.
   EdgeID max_buffered_edges = kUseOffsets ? 0 : max_chunk_order;
   NodeID max_chunk_size = 0;
   TIMED_SCOPE("Compute chunks") {
@@ -171,16 +177,33 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
     const auto [start, end] = chunks[chunk];
 
     try {
-      for (NodeID u = start; u < end; ++u) {
-        const NodeID degree = fetch_degree(u);
-        if (neighbourhood.size() < degree) {
-          neighbourhood.resize(degree);
+      if constexpr (kReadChunks) {
+        const auto nodes = fetch_degree.offsets;
+        const EdgeID first = nodes[start];
+        const EdgeID count = nodes[end] - first;
+        if (neighbourhood.size() < count) {
+          neighbourhood.resize(count);
         }
-        NeighbourhoodView neighborhood_view(neighbourhood.begin(), degree);
-        fetch_neighborhood(u, neighborhood_view);
-        offsets.push_back(edges_builder.add(u, neighborhood_view));
-        if constexpr (!kUseOffsets) {
-          neighbourhood.clear();
+        NeighbourhoodView values(neighbourhood.begin(), count);
+        if (count > 0) {
+          fetch_neighborhood(start, values);
+        }
+        for (NodeID u = start; u < end; ++u) {
+          auto row = values.subspan(nodes[u] - first, nodes[u + 1] - nodes[u]);
+          offsets.push_back(edges_builder.add(u, row));
+        }
+      } else {
+        for (NodeID u = start; u < end; ++u) {
+          const NodeID degree = fetch_degree(u);
+          if (neighbourhood.size() < degree) {
+            neighbourhood.resize(degree);
+          }
+          NeighbourhoodView neighborhood_view(neighbourhood.begin(), degree);
+          fetch_neighborhood(u, neighborhood_view);
+          offsets.push_back(edges_builder.add(u, neighborhood_view));
+          if constexpr (!kUseOffsets) {
+            neighbourhood.clear();
+          }
         }
       }
     } catch (...) {

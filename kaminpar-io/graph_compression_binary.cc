@@ -302,19 +302,19 @@ void verify_header(const CompressedBinaryHeader header) {
 // First-touch large arrays in parallel. Each worker copies whole elements,
 // even when the serialized source is unaligned.
 template <typename T>
-static void copy_array(T *out, const std::uint8_t *in, const std::size_t count) {
+static void copy_array(
+    T *out, const kaminpar::io::BinaryReader &reader, const std::size_t pos, const std::size_t count
+) {
   constexpr std::size_t kGrain = (256 * 1024) / sizeof(T);
   if (count < 4 * kGrain) {
-    std::memcpy(out, in, count * sizeof(T));
+    std::memcpy(out, reader.fetch_raw(pos), count * sizeof(T));
     return;
   }
-  tbb::parallel_for(
-      tbb::blocked_range<std::size_t>(0, count, kGrain), [&](const auto &range) {
-        std::memcpy(
-            out + range.begin(), in + range.begin() * sizeof(T), range.size() * sizeof(T)
-        );
-      }
-  );
+  tbb::parallel_for(tbb::blocked_range<std::size_t>(0, count, kGrain), [&](const auto &range) {
+    reader.read_into(
+        pos + range.begin() * sizeof(T), out + range.begin(), range.size() * sizeof(T)
+    );
+  });
 }
 
 template <typename T>
@@ -331,7 +331,7 @@ read_compact_static_array(const kaminpar::io::BinaryReader &reader, std::size_t 
 
   auto data = std::make_unique_for_overwrite<std::uint8_t[]>(allocated_size);
   if (allocated_size > 0) {
-    copy_array(data.get(), reader.fetch_raw(pos), allocated_size);
+    copy_array(data.get(), reader, pos, allocated_size);
   }
   pos = checked_add(pos, allocated_size, "Compressed graph binary array is too large");
   return CompactStaticArray<T>(byte_width, allocated_size, std::move(data));
@@ -347,7 +347,7 @@ read_static_array(const kaminpar::io::BinaryReader &reader, std::size_t &pos) {
 
   StaticArray<T> array(size, static_array::noinit);
   if (bytes > 0) {
-    copy_array(array.data(), reader.fetch_raw(pos), size);
+    copy_array(array.data(), reader, pos, size);
   }
   pos = checked_add(pos, bytes, "Compressed graph binary array is too large");
   return array;

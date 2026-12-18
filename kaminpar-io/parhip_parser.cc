@@ -24,9 +24,9 @@
 #include "kaminpar-io/util/io_validation.h"
 
 #include "kaminpar-shm/graph/compressed_graph.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/graph/csr_graph.h"
 #include "kaminpar-shm/graph/graph.h"
-#include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/graph/permutator.h"
 #include "kaminpar-shm/kaminpar.h"
 
@@ -521,7 +521,8 @@ std::optional<Graph> compressed_read(const std::string &filename, const bool sor
       );
     }
 
-    const CSRRowDegrees fetch_degree{nodes.view()};
+    // The unweighted reader can fill multiple consecutive rows with one read.
+    const CSRChunkDegrees fetch_degree{{nodes.view()}};
 
     const auto *edges = reader.fetch_raw(header.edges_offset());
     const auto fetch_adjacent_node = [&](const EdgeID e) -> NodeID {
@@ -568,14 +569,16 @@ std::optional<Graph> compressed_read(const std::string &filename, const bool sor
         const NodeID count = neighborhood.size();
 
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
-        if (!header.has_64_bit_node_id) {
-          // A single bounds check on the maximum is equivalent to checking
-          // every unsigned endpoint and lets the compiler vectorize the copy.
+        if (!header.has_64_bit_node_id && sizeof(NodeID) == sizeof(std::uint32_t)) {
+          reader.read_into(
+              header.edges_offset() + static_cast<std::size_t>(first_edge) * sizeof(NodeID),
+              neighborhood.data(),
+              neighborhood.size_bytes()
+          );
+          // The maximum checks every unsigned endpoint in the chunk.
           NodeID largest = 0;
-          for (NodeID i = 0; i < count; ++i) {
-            const auto v = fetch_unaligned<std::uint32_t>(edges, first_edge + i);
+          for (const NodeID v : neighborhood) {
             largest = std::max(largest, v);
-            neighborhood[i] = v;
           }
           raise_if(largest >= header.num_nodes, "ParHIP edge endpoint is out of bounds");
           return;
