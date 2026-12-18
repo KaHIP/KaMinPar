@@ -1,7 +1,7 @@
 /*******************************************************************************
  * Batched decoding of 32-bit sorted neighbor differences.
  *
- * The adaptive width sets and four-group scan follow Ginger's AdaptiveGap
+ * The adaptive width sets and gap prefix sums follow Ginger's AdaptiveGap
  * design (https://github.com/google/ginger/tree/main/ginger/graph/compression).
  * KaMinPar keeps the source-relative first neighbor and interval sections.
  ******************************************************************************/
@@ -14,6 +14,7 @@
 #include <cstring>
 #include <span>
 
+#include "kaminpar-common/graph_compression/varint.h"
 #include "kaminpar-common/inline.h"
 
 #ifdef __AVX2__
@@ -85,8 +86,9 @@ inline const auto kTables = [] {
 }();
 
 // The caller supplies 15 readable bytes at the end of the compressed array.
+// Return the payload just past the complete groups, for streaming batches.
 template <bool packed>
-inline void unpack(
+inline const Byte *unpack(
     const Table &table, const Byte *controls, const Byte *data, ID initial, ID *out, std::size_t n
 ) {
 #ifdef __AVX2__
@@ -110,16 +112,20 @@ inline void unpack(
     carry = _mm_add_epi32(x, _mm_shuffle_epi32(carry, 0xff));
     _mm_storeu_si128(reinterpret_cast<__m128i *>(dst), carry);
   };
-  for (; n >= 16; n -= 16, out += 16, controls += 4) {
-    const auto a = controls[0], b = controls[1], c = controls[2], d = controls[3];
-    const unsigned i = table.bytes[a], j = i + table.bytes[b], k = j + table.bytes[c];
-    const auto w = scan(data, a), x = scan(data + i, b), y = scan(data + j, c),
-               z = scan(data + k, d);
-    data += k + table.bytes[d];
-    store(w, out);
-    store(x, out + 4);
-    store(y, out + 8);
-    store(z, out + 12);
+  // Keep the four-group unroll for ordinary StreamVByte. Adaptive groups
+  // also need shifts and masks, and usually end after one or two groups.
+  if constexpr (!packed) {
+    for (; n >= 16; n -= 16, out += 16, controls += 4) {
+      const auto a = controls[0], b = controls[1], c = controls[2], d = controls[3];
+      const unsigned i = table.bytes[a], j = i + table.bytes[b], k = j + table.bytes[c];
+      const auto w = scan(data, a), x = scan(data + i, b), y = scan(data + j, c),
+                 z = scan(data + k, d);
+      data += k + table.bytes[d];
+      store(w, out);
+      store(x, out + 4);
+      store(y, out + 8);
+      store(z, out + 12);
+    }
   }
   for (; n >= 4; n -= 4, out += 4, ++controls) {
     store(scan(data, *controls), out);
@@ -127,7 +133,11 @@ inline void unpack(
   }
   if (n) {
     auto tail = _mm_add_epi32(scan(data, *controls), _mm_shuffle_epi32(carry, 0xff));
+#ifdef __AVX512VL__
+    _mm_mask_storeu_epi32(out, (1u << n) - 1, tail);
+#else
     std::memcpy(out, &tail, n * sizeof(ID));
+#endif
   }
 #else
   while (n) {
@@ -141,10 +151,11 @@ inline void unpack(
       *out++ = initial;
     }
     n -= lanes;
-    if (n)
+    if (lanes == 4)
       data += table.bytes[c];
   }
 #endif
+  return data;
 }
 
 inline void stream(const Byte *input, ID initial, ID *out, std::size_t n) {
@@ -391,6 +402,22 @@ template <bool padded = false> inline Byte *encode(std::span<const ID> gaps, Byt
   return payload;
 }
 
+// An unsigned ID or a zigzagged difference of two 32-bit IDs needs at most
+// five bytes. The same padding used for SIMD payload loads covers this load.
+KAMINPAR_INLINE std::uint64_t read_varint(const Byte **data) {
+#if defined(__BMI2__) && defined(__AVX2__) && defined(__x86_64__)
+  std::uint64_t word;
+  std::memcpy(&word, *data, sizeof(word));
+  // Isolate all bits through the first clear continuation bit, then
+  // strip continuation bits. The zigzag value can use 33 payload bits.
+  const auto ends = ~word & 0x8080808080ull;
+  *data += 1 + (std::countr_zero(ends) >> 3);
+  return _pext_u64(word, (ends ^ (ends - 1)) & 0x7f7f7f7f7full);
+#else
+  return varint_decode_loop<std::uint64_t>(data);
+#endif
+}
+
 struct Reader {
   Byte expanded[16];
   const Byte *control;
@@ -405,9 +432,18 @@ struct Reader {
       std::uint16_t mask;
       std::memcpy(&mask, data, 2);
       data += 2;
-      for (std::size_t i = 0; i < std::min<std::size_t>(16, groups); ++i) {
-        expanded[i] = (mask & (1u << i)) ? *data++ : 0;
+#if defined(__AVX512VBMI2__) && defined(__AVX512VL__)
+      // A set bit consumes one control byte. All absent groups use code zero.
+      const auto bytes = _mm_maskz_expandloadu_epi8(mask, data);
+      _mm_storeu_si128(reinterpret_cast<__m128i *>(expanded), bytes);
+      data += std::popcount(mask);
+#else
+      std::memset(expanded, 0, sizeof(expanded));
+      while (mask) {
+        expanded[std::countr_zero(mask)] = *data++;
+        mask &= mask - 1;
       }
+#endif
       control = expanded;
       payload = data;
     } else {
@@ -420,15 +456,19 @@ struct Reader {
   Reader &operator=(const Reader &) = delete;
 
   void read(ID initial, ID *out, std::size_t count) const {
-    if (book == 0)
-      unpack<false>(kTables[0], control, payload, initial, out, count);
-    else
-      unpack<true>(kTables[book], control, payload, initial, out, count);
+    unpack<true>(kTables[book], control, payload, initial, out, count);
   }
 
-  void advance16() {
-    for (int i = 0; i < 4; ++i)
-      payload += kTables[book].bytes[*control++];
+  // The caller supplies space for count rounded up to four IDs. Only the
+  // last batch can end in a partial group. Keep the payload pointer from
+  // unpack so that subsequent batches need no second length lookup.
+  void read_batch(ID initial, ID *out, std::size_t count) {
+    const std::size_t groups = (count + 3) / 4;
+#ifdef __AVX2__
+    count = groups * 4;
+#endif
+    payload = unpack<true>(kTables[book], control, payload, initial, out, count);
+    control += groups;
   }
 };
 #endif

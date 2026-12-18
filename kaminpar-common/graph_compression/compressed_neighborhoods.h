@@ -7,6 +7,7 @@
  ******************************************************************************/
 #pragma once
 
+#include <array>
 #include <cstring>
 
 #include "kaminpar-common/constexpr_utils.h"
@@ -264,6 +265,31 @@ public:
     decode_adjacent_nodes<false>(node, std::forward<Callback>(callback));
   }
 
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+  // The interval and gap writers may fill the last vector past degree.
+  static constexpr std::size_t kRowPadding = 7;
+
+  // LP already knows the degree. Skip its one- or two-byte header for
+  // short unweighted rows, which cannot have a part directory.
+  template <std::size_t Size>
+  void decode_small_unweighted(
+      const NodeID node, const NodeID degree, std::array<NodeID, Size> &out
+  ) const {
+    static_assert(Size > kRowPadding);
+    constexpr auto capacity = Size - kRowPadding;
+    static_assert(capacity < 8192); // 6 value bits in the first byte, 7 in the second.
+    static_assert(!kHighDegreeEncoding || capacity < kHighDegreeThreshold);
+    KASSERT(!_has_edge_weights && degree <= capacity && this->degree(node) == degree);
+    if (degree == 0) {
+      return;
+    }
+    const auto *data = _compressed_edges.data() + offset_range(node).first;
+    const bool intervals = kIntervalEncoding && (*data & 0x40);
+    data += 1 + (*data >> 7);
+    decode_edges<false>(data, node, degree, intervals, PaddedWriter{{out.data()}});
+  }
+#endif
+
   // The destination must hold degree(node) entries.
   void decode_unweighted(const NodeID node, NodeID *output) const {
     KASSERT(!_has_edge_weights);
@@ -432,6 +458,11 @@ private:
   static NodeID read_id(const std::uint8_t **data) {
 #ifdef KAMINPAR_COMPRESSION_PREFIX
     return prefix_varint::decode(data);
+#elif defined(KAMINPAR_COMPRESSION_ADAPTIVE)
+    if (**data < 128) {
+      return *(*data)++;
+    }
+    return static_cast<NodeID>(batch_gaps::read_varint(data));
 #else
     return varint_decode<NodeID>(data);
 #endif
@@ -452,6 +483,23 @@ private:
       *next++ = v;
     }
   };
+
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+  struct PaddedWriter : RowWriter {
+#ifdef __AVX2__
+    void write_interval(const NodeID first, const NodeID length) {
+      // Any extra lanes land in the next group or in the caller's padding.
+      for (NodeID j = 0; j < length; j += 8) {
+        const auto ids = _mm256_add_epi32(
+            _mm256_set1_epi32(first + j), _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7)
+        );
+        _mm256_storeu_si256(reinterpret_cast<__m256i *>(this->next + j), ids);
+      }
+      this->next += length;
+    }
+#endif
+  };
+#endif
 
   template <bool kParallel, typename Callback>
   void decode_adjacent_nodes(const NodeID node, Callback &&callback) const {
@@ -588,13 +636,19 @@ private:
           prev_right_extreme = left_extreme + (length - 1) + 2;
 
           static_assert(kIntervalLengthTreshold == 3, "Optimized for length threshold = 3.");
-          INVOKE_CALLBACK(left_extreme);
-          INVOKE_CALLBACK(left_extreme + 1);
-          INVOKE_CALLBACK(left_extreme + 2);
+          if constexpr (!kHasEdgeWeights && requires {
+                          callback.write_interval(left_extreme, length);
+                        }) {
+            callback.write_interval(left_extreme, length);
+          } else {
+            INVOKE_CALLBACK(left_extreme);
+            INVOKE_CALLBACK(left_extreme + 1);
+            INVOKE_CALLBACK(left_extreme + 2);
 
-          for (NodeID j = kIntervalLengthTreshold; j < length; ++j) {
-            const NodeID adjacent_node = left_extreme + j;
-            INVOKE_CALLBACK(adjacent_node);
+            for (NodeID j = kIntervalLengthTreshold; j < length; ++j) {
+              const NodeID adjacent_node = left_extreme + j;
+              INVOKE_CALLBACK(adjacent_node);
+            }
           }
 
           num_intervals -= 1;
@@ -609,6 +663,8 @@ private:
 
 #ifdef KAMINPAR_COMPRESSION_PREFIX
     const SignedNodeID first_gap = zigzag_decode(prefix_varint::decode(&node_data));
+#elif defined(KAMINPAR_COMPRESSION_ADAPTIVE)
+    const SignedNodeID first_gap = zigzag_decode(batch_gaps::read_varint(&node_data));
 #else
     const SignedNodeID first_gap = signed_varint_decode<SignedNodeID>(&node_data);
 #endif
@@ -638,23 +694,23 @@ private:
 #endif
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
           batch_gaps::Reader reader(node_data, remaining_edges);
-          if constexpr (std::is_same_v<std::remove_cvref_t<Callback>, RowWriter>) {
+          if constexpr (std::is_same_v<std::remove_cvref_t<Callback>, PaddedWriter>) {
+            reader.read_batch(initial, callback.next, remaining_edges);
+          } else if constexpr (std::is_same_v<std::remove_cvref_t<Callback>, RowWriter>) {
             reader.read(initial, callback.next, remaining_edges);
             callback.next += remaining_edges;
           } else {
             NodeID prev = initial;
-            while (true) {
-              std::uint32_t batch[16];
-              const auto count = std::min<NodeID>(16, remaining_edges);
-              reader.read(prev, batch, count);
+            constexpr NodeID kBatchSize = 16;
+            std::uint32_t batch[kBatchSize];
+            while (remaining_edges) {
+              const auto count = std::min(kBatchSize, remaining_edges);
+              reader.read_batch(prev, batch, count);
               for (NodeID j = 0; j < count; ++j) {
                 INVOKE_CALLBACKU(batch[j]);
               }
               remaining_edges -= count;
-              if (!remaining_edges)
-                break;
-              prev = batch[15];
-              reader.advance16();
+              prev = batch[count - 1];
             }
           }
 #else

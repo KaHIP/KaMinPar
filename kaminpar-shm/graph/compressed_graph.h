@@ -169,7 +169,12 @@ private:
     NodeID source;
     NodeID length;
     NodeID maximum;
-    std::array<NodeID, 256> ids;
+    static constexpr NodeID kCapacity = 256;
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+    std::array<NodeID, kCapacity + CompressedNeighborhoods::kRowPadding> ids;
+#else
+    std::array<NodeID, kCapacity> ids;
+#endif
 
     NodeID max_degree() const {
       return maximum;
@@ -204,14 +209,18 @@ public:
   void with_decoded_row(const NodeID u, const NodeID degree, F &&visit) const {
     KASSERT(degree == this->degree(u));
     DecodedRow row;
-    if (degree > row.ids.size() || is_edge_weighted()) {
+    if (degree > DecodedRow::kCapacity || is_edge_weighted()) {
       visit(*this);
       return;
     }
     row.source = u;
     row.length = degree;
     row.maximum = max_degree();
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+    _compressed_neighborhoods.decode_small_unweighted(u, degree, row.ids);
+#else
     _compressed_neighborhoods.decode_unweighted(u, row.ids.data());
+#endif
     visit(row);
   }
 #endif

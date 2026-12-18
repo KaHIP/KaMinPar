@@ -305,6 +305,16 @@ TEST(CompressedNeighborhoodsTest, AdaptiveSparsePacketsRespectOutputBounds) {
       ASSERT_EQ(decoded.back(), 42u);
       decoded.pop_back();
       EXPECT_EQ(decoded, expected);
+
+      // Streaming a packet resumes at the next control and payload, even
+      // when a set bit changed the size of the preceding group.
+      Reader stream(bytes.data(), n);
+      std::vector<ID> scratch(65, 42);
+      for (unsigned i = 0; i < n; i += 16) {
+        stream.read_batch(i == 0 ? 17 : scratch[i - 1], scratch.data() + i, std::min(16u, n - i));
+      }
+      EXPECT_EQ(scratch.back(), 42u);
+      EXPECT_TRUE(std::equal(expected.begin(), expected.end(), scratch.begin()));
     }
   }
 }
