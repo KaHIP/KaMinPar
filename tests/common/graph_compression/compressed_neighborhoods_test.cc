@@ -264,6 +264,35 @@ TEST(CompressedNeighborhoodsTest, AdaptiveShuffledRunsAndResiduals) {
   }
 }
 
+TEST(CompressedNeighborhoodsTest, AdaptiveSparsePacketsRespectOutputBounds) {
+  using namespace batch_gaps;
+  for (const unsigned mask : {0u, 1u, 0x8000u, 0x8421u, 0x4118u}) {
+    for (unsigned n = 61; n <= 64; ++n) {
+      // Force a sparse packet with 16 control groups independently of the
+      // encoder's choice of widths. Set bits widen the group's first gap.
+      std::vector<Byte> bytes{16, static_cast<Byte>(mask), static_cast<Byte>(mask >> 8)};
+      bytes.insert(bytes.end(), std::popcount(mask), 1);
+      std::vector<ID> expected;
+      ID prev = 17;
+      for (unsigned i = 0; i < n; ++i) {
+        const bool wide = i % 4 == 0 && (mask & (1u << (i / 4)));
+        bytes.push_back(3);
+        if (wide) {
+          bytes.push_back(1);
+        }
+        prev += wide ? 259 : 3;
+        expected.push_back(prev);
+      }
+      bytes.resize(bytes.size() + 15, 0xff);
+      std::vector<ID> decoded(n + 1, 42);
+      Reader(bytes.data(), n).read(17, decoded.data(), n);
+      ASSERT_EQ(decoded.back(), 42u);
+      decoded.pop_back();
+      EXPECT_EQ(decoded, expected);
+    }
+  }
+}
+
 TEST(CompressedNeighborhoodsTest, AdaptiveMixedGapWidthsAndSparseControls) {
   using ID = std::uint32_t;
   for (int n = 3; n <= 130; ++n) {

@@ -96,6 +96,51 @@ TEST(CompressedGraphBuilderTest, parallel_csr_graph_compress_test) {
 }
 
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+TEST(CompressedGraphBuilderTest, ReusedRowsPreserveIntervalsLimitsAndEarlyExit) {
+  for (const NodeID degree : {0, 1, 2, 3, 4, 17, 18, 19, 63, 64, 65, 254, 255, 256, 257}) {
+    // Alternate runs and residual gaps. The last group and the last
+    // interval can both end in the middle of a SIMD register.
+    constexpr NodeID n = 1024;
+    std::vector<EdgeID> offsets(n + 1);
+    std::vector<NodeID> edges;
+    for (NodeID i = 0; i < degree; ++i) {
+      edges.push_back(1 + 8 * (i / 4) + (i % 4 == 3 ? 5 : i % 4));
+    }
+    offsets[1] = degree;
+    for (NodeID u = 1, i = 0; u < n; ++u) {
+      if (i < degree && edges[i] == u) {
+        edges.push_back(0);
+        ++i;
+      }
+      offsets[u + 1] = edges.size();
+    }
+    const auto graph = parallel_compress(offsets, edges, {}, {});
+    const auto &compressed = graph.compressed_graph();
+    std::vector<NodeID> expected;
+    compressed.adjacent_nodes(0, [&](const NodeID v) { expected.push_back(v); });
+    ASSERT_EQ(expected.size(), degree);
+    compressed.with_decoded_row(0, degree, [&](const auto &row) {
+      std::vector<NodeID> visited;
+      row.adjacent_nodes(0, degree / 2 + 1, [&](const NodeID v) { visited.push_back(v); });
+      ASSERT_EQ(visited.size(), std::min(degree, degree / 2 + 1));
+      EXPECT_TRUE(std::equal(visited.begin(), visited.end(), expected.begin()));
+      visited.clear();
+      row.adjacent_nodes(0, [&](const NodeID v) {
+        visited.push_back(v);
+        return visited.size() == 17;
+      });
+      ASSERT_EQ(visited.size(), std::min(degree, NodeID{17}));
+      EXPECT_TRUE(std::equal(visited.begin(), visited.end(), expected.begin()));
+      visited.clear();
+      row.adjacent_nodes(0, [&](const NodeID v, const EdgeWeight w) {
+        EXPECT_EQ(w, 1);
+        visited.push_back(v);
+      });
+      EXPECT_EQ(visited, expected);
+    });
+  }
+}
+
 TEST(CompressedGraphBuilderTest, AdaptiveChunkCanContainManySmallCallbackRows) {
   // The maximum degree is one, but the worker's encoded scratch buffer must
   // hold the sum of all the rows in a chunk.
