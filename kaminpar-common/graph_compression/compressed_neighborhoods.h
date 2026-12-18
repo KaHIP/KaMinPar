@@ -8,7 +8,10 @@
 #pragma once
 
 #include <array>
+#include <bit>
 #include <cstring>
+#include <type_traits>
+#include <utility>
 
 #include "kaminpar-common/constexpr_utils.h"
 #include "kaminpar-common/datastructures/compact_static_array.h"
@@ -267,7 +270,7 @@ public:
 
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
   // The interval and gap writers may fill the last vector past degree.
-  static constexpr std::size_t kRowPadding = 7;
+  static constexpr std::size_t kRowPadding = 15;
 
   // LP already knows the degree. Skip its one- or two-byte header for
   // short unweighted rows, which cannot have a part directory.
@@ -488,18 +491,49 @@ private:
   struct PaddedWriter : RowWriter {
 #ifdef __AVX2__
     void write_interval(const NodeID first, const NodeID length) {
-      // Any extra lanes land in the next group or in the caller's padding.
+      // The next group or the caller's padding absorbs any excess lanes.
+#ifdef __AVX512F__
+      for (NodeID j = 0; j < length; j += 16) {
+        const auto ids = _mm512_add_epi32(
+            _mm512_set1_epi32(first + j),
+            _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+        );
+        _mm512_storeu_si512(this->next + j, ids);
+      }
+#else
       for (NodeID j = 0; j < length; j += 8) {
         const auto ids = _mm256_add_epi32(
             _mm256_set1_epi32(first + j), _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7)
         );
         _mm256_storeu_si256(reinterpret_cast<__m256i *>(this->next + j), ids);
       }
+#endif
       this->next += length;
     }
 #endif
   };
 #endif
+
+  template <typename Callback>
+  static std::pair<NodeID, NodeID> read_interval(const std::uint8_t **data) {
+#if defined(KAMINPAR_COMPRESSION_ADAPTIVE) && defined(__AVX2__) && defined(__BMI2__) &&            \
+    defined(__x86_64__)
+    if constexpr (std::is_same_v<std::remove_cvref_t<Callback>, PaddedWriter>) {
+      // A short row has fewer than 8192 IDs. Its start gap (at most five
+      // bytes) and length gap (at most two) always fit in a single load.
+      std::uint64_t word;
+      std::memcpy(&word, *data, sizeof(word));
+      constexpr auto kBits = 0x7f7f7f7f7f7f7f7full;
+      const auto ends = ~word & ~kBits;
+      const auto next = ends & (ends - 1); // Clear the first varint terminator.
+      const auto first = ends ^ (ends - 1);
+      const auto both = next ^ (next - 1);
+      *data += 1 + (std::countr_zero(next) >> 3);
+      return {_pext_u64(word, first & kBits), _pext_u64(word, (both ^ first) & kBits)};
+    }
+#endif
+    return {read_id(data), read_id(data)};
+  }
 
   template <bool kParallel, typename Callback>
   void decode_adjacent_nodes(const NodeID node, Callback &&callback) const {
@@ -628,8 +662,7 @@ private:
         NodeID prev_right_extreme = 0;
 
         do {
-          const NodeID left_extreme_gap = read_id(&node_data);
-          const NodeID length_gap = read_id(&node_data);
+          const auto [left_extreme_gap, length_gap] = read_interval<Callback>(&node_data);
 
           const NodeID left_extreme = left_extreme_gap + prev_right_extreme;
           const NodeID length = length_gap + kIntervalLengthTreshold;

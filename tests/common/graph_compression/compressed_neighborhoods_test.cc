@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
 #include <random>
@@ -277,6 +278,30 @@ TEST(CompressedNeighborhoodsTest, AdaptiveFirstGapUsesAll33ZigzagBits) {
     std::vector<ID> decoded(expected.size());
     graph.decode_unweighted(0, decoded.data());
     EXPECT_EQ(decoded, expected);
+  }
+}
+
+TEST(CompressedNeighborhoodsTest, AdaptiveShortIntervalsSpanVarintAndVectorBoundaries) {
+  using ID = std::uint32_t;
+  using Neighborhoods = CompressedNeighborhoods<ID, ID, int>;
+  for (const ID start : {127u, 128u, 16384u, 1u << 21, 0xf0000000u}) {
+    // Lengths are encoded relative to the minimum interval length of three.
+    // The second run exercises the cursor after the two adjacent varints.
+    for (const ID length : {3u, 15u, 16u, 17u, 130u, 131u, 253u}) {
+      std::vector<ID> neighbors;
+      for (ID i = 0; i < length; ++i) {
+        neighbors.push_back(start + i);
+      }
+      const ID next = start + length + 129;
+      neighbors.insert(neighbors.end(), {next, next + 1, next + 2});
+      const auto expected = neighbors;
+      CompressedNeighborhoodsBuilder<ID, ID, int> builder(1, neighbors.size(), false);
+      builder.add(0, std::span(neighbors));
+      const auto graph = builder.build();
+      std::array<ID, 256 + Neighborhoods::kRowPadding> row;
+      graph.decode_small_unweighted(0, graph.degree(0), row);
+      EXPECT_TRUE(std::equal(expected.begin(), expected.end(), row.begin()));
+    }
   }
 }
 
