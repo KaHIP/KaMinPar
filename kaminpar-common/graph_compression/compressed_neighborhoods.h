@@ -7,11 +7,20 @@
  ******************************************************************************/
 #pragma once
 
+#include <cstring>
+
 #include "kaminpar-common/constexpr_utils.h"
 #include "kaminpar-common/datastructures/compact_static_array.h"
 #include "kaminpar-common/datastructures/static_array.h"
+#ifdef KAMINPAR_COMPRESSION_BATCH
+#include "kaminpar-common/graph_compression/batch_gaps.h"
+#endif
+#include "kaminpar-common/graph_compression/prefix_varint.h"
 #include "kaminpar-common/graph_compression/streamvbyte.h"
 #include "kaminpar-common/graph_compression/varint.h"
+#ifdef KAMINPAR_COMPRESSION_BLOCKS
+#include "kaminpar-common/graph_compression/blocked_offsets.h"
+#endif
 #include "kaminpar-common/math.h"
 
 #define INVOKE_CALLBACKU(adjacent_node)                                                            \
@@ -229,17 +238,18 @@ public:
    */
   [[nodiscard]] NodeID degree(const NodeID node) const {
     const std::uint8_t *data = _compressed_edges.data();
-    const std::uint8_t *node_data = data + _nodes[node];
-    const std::uint8_t *next_node_data = data + _nodes[node + 1];
+    const auto [start, end] = offset_range(node);
+    const std::uint8_t *node_data = data + start;
+    const std::uint8_t *next_node_data = data + end;
     if (node_data == next_node_data) [[unlikely]] {
       return 0;
     }
 
     if constexpr (kIntervalEncoding) {
-      const auto header = marked_varint_decode<NodeID>(&node_data);
+      const auto header = read_marked(&node_data);
       return header.first;
     } else {
-      return varint_decode<NodeID>(&node_data);
+      return read_id(&node_data);
     }
   }
 
@@ -252,6 +262,12 @@ public:
    */
   template <typename Callback> void adjacent_nodes(const NodeID node, Callback &&callback) const {
     decode_adjacent_nodes<false>(node, std::forward<Callback>(callback));
+  }
+
+  // The destination must hold degree(node) entries.
+  void decode_unweighted(const NodeID node, NodeID *output) const {
+    KASSERT(!_has_edge_weights);
+    decode<false, true, false>(node, RowWriter{output});
   }
 
   /*!
@@ -374,7 +390,7 @@ public:
    * @return Ownership of the raw node array.
    */
   [[nodiscard]] CompactStaticArray<EdgeID> &&take_raw_nodes() {
-    return std::move(_nodes);
+    return std::move(raw_nodes());
   }
 
   /*!
@@ -383,7 +399,11 @@ public:
    * @return A reference to the raw node array.
    */
   [[nodiscard]] CompactStaticArray<EdgeID> &raw_nodes() {
+#ifdef KAMINPAR_COMPRESSION_BLOCKS
+    return _nodes.flat();
+#else
     return _nodes;
+#endif
   }
 
   /*!
@@ -392,7 +412,11 @@ public:
    * @return A reference to the raw node array.
    */
   [[nodiscard]] const CompactStaticArray<EdgeID> &raw_nodes() const {
+#ifdef KAMINPAR_COMPRESSION_BLOCKS
+    return _nodes.flat();
+#else
     return _nodes;
+#endif
   }
 
   /*!
@@ -405,6 +429,30 @@ public:
   }
 
 private:
+  static NodeID read_id(const std::uint8_t **data) {
+#ifdef KAMINPAR_COMPRESSION_PREFIX
+    return prefix_varint::decode(data);
+#else
+    return varint_decode<NodeID>(data);
+#endif
+  }
+
+  static std::pair<NodeID, bool> read_marked(const std::uint8_t **data) {
+#ifdef KAMINPAR_COMPRESSION_PREFIX
+    const auto value = prefix_varint::decode(data);
+    return {static_cast<NodeID>(value >> 1), value & 1};
+#else
+    return marked_varint_decode<NodeID>(data);
+#endif
+  }
+
+  struct RowWriter {
+    NodeID *next;
+    void operator()(NodeID v) {
+      *next++ = v;
+    }
+  };
+
   template <bool kParallel, typename Callback>
   void decode_adjacent_nodes(const NodeID node, Callback &&callback) const {
     constexpr bool kInvokeDirectly = std::is_invocable_v<Callback, NodeID, EdgeWeight>;
@@ -429,17 +477,18 @@ private:
   template <bool kHasEdgeWeights, bool kInvokeDirectly, bool kParallel, typename Callback>
   void decode(const NodeID node, Callback &&callback) const {
     const std::uint8_t *data = _compressed_edges.data();
-    const std::uint8_t *node_data = data + _nodes[node];
-    const std::uint8_t *next_node_data = data + _nodes[node + 1];
+    const auto [start, end] = offset_range(node);
+    const std::uint8_t *node_data = data + start;
+    const std::uint8_t *next_node_data = data + end;
     if (node_data == next_node_data) [[unlikely]] {
       return;
     }
 
     auto [degree, has_intervals] = [&] {
       if constexpr (kIntervalEncoding) {
-        return marked_varint_decode<NodeID>(&node_data);
+        return read_marked(&node_data);
       } else {
-        return std::make_pair(varint_decode<NodeID>(&node_data), false);
+        return std::make_pair(read_id(&node_data), false);
       }
     }();
 
@@ -526,12 +575,12 @@ private:
     EdgeWeight prev_edge_weight = 0;
     if constexpr (kIntervalEncoding) {
       if (has_intervals) {
-        NodeID num_intervals = varint_decode<NodeID>(&node_data) + 1;
+        NodeID num_intervals = read_id(&node_data) + 1;
         NodeID prev_right_extreme = 0;
 
         do {
-          const NodeID left_extreme_gap = varint_decode<NodeID>(&node_data);
-          const NodeID length_gap = varint_decode<NodeID>(&node_data);
+          const NodeID left_extreme_gap = read_id(&node_data);
+          const NodeID length_gap = read_id(&node_data);
 
           const NodeID left_extreme = left_extreme_gap + prev_right_extreme;
           const NodeID length = length_gap + kIntervalLengthTreshold;
@@ -557,7 +606,11 @@ private:
       }
     }
 
+#ifdef KAMINPAR_COMPRESSION_PREFIX
+    const SignedNodeID first_gap = zigzag_decode(prefix_varint::decode(&node_data));
+#else
     const SignedNodeID first_gap = signed_varint_decode<SignedNodeID>(&node_data);
+#endif
     const NodeID first_adjacent_node = static_cast<NodeID>(first_gap + node);
     INVOKE_CALLBACK(first_adjacent_node);
     remaining_edges -= 1;
@@ -577,15 +630,50 @@ private:
             }
           });
         } else {
+#ifdef KAMINPAR_COMPRESSION_ANCHOR
+          const NodeID initial = first_adjacent_node;
+#else
+          constexpr NodeID initial = 0;
+#endif
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+          batch_gaps::Reader reader(node_data, remaining_edges);
+          if constexpr (std::is_same_v<std::remove_cvref_t<Callback>, RowWriter>) {
+            reader.read(initial, callback.next, remaining_edges);
+            callback.next += remaining_edges;
+          } else {
+            NodeID prev = initial;
+            while (true) {
+              std::uint32_t batch[16];
+              const auto count = std::min<NodeID>(16, remaining_edges);
+              reader.read(prev, batch, count);
+              for (NodeID j = 0; j < count; ++j) {
+                INVOKE_CALLBACKU(batch[j]);
+              }
+              remaining_edges -= count;
+              if (!remaining_edges)
+                break;
+              prev = batch[15];
+              reader.advance16();
+            }
+          }
+#else
+#ifdef KAMINPAR_COMPRESSION_BATCH
+          if constexpr (std::is_same_v<std::remove_cvref_t<Callback>, RowWriter>) {
+            batch_gaps::stream(node_data, initial, callback.next, remaining_edges);
+            callback.next += remaining_edges;
+            return false;
+          }
+#endif
           StreamVByteGapDecoder decoder(remaining_edges, node_data);
           decoder.decode([&](const NodeID adjacent_node) {
             if constexpr (kNonStoppable) {
-              callback(adjacent_node);
+              callback(initial + adjacent_node);
             } else {
-              stop = callback(adjacent_node);
+              stop = callback(initial + adjacent_node);
               return stop;
             }
           });
+#endif
         }
 
         return stop;
@@ -594,7 +682,7 @@ private:
 
     NodeID prev_adjacent_node = first_adjacent_node;
     while (remaining_edges > 0) {
-      const NodeID gap = varint_decode<NodeID>(&node_data);
+      const NodeID gap = read_id(&node_data);
       const NodeID adjacent_node = gap + prev_adjacent_node + 1;
 
       INVOKE_CALLBACK(adjacent_node);
@@ -606,7 +694,28 @@ private:
   }
 
 private:
+  std::pair<EdgeID, EdgeID> offset_range(const std::size_t u) const {
+#ifdef KAMINPAR_COMPRESSION_BLOCKS
+    return _nodes.range(u);
+#elif defined(KAMINPAR_COMPRESSION_FIXED)
+    // CompactStaticArray reserves one full load at its last element.
+    const std::size_t width = _nodes.byte_width();
+    const auto *p = _nodes.data() + u * width;
+    EdgeID a, b;
+    std::memcpy(&a, p, sizeof(a));
+    std::memcpy(&b, p + width, sizeof(b));
+    const auto mask = std::numeric_limits<EdgeID>::max() >> (8 * (sizeof(EdgeID) - width));
+    return {a & mask, b & mask};
+#else
+    return {_nodes[u], _nodes[u + 1]};
+#endif
+  }
+
+#ifdef KAMINPAR_COMPRESSION_BLOCKS
+  BlockedOffsets<EdgeID> _nodes;
+#else
   CompactStaticArray<EdgeID> _nodes;
+#endif
   StaticArray<std::uint8_t> _compressed_edges;
 
   EdgeID _num_edges;

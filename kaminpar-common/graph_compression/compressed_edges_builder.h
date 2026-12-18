@@ -10,6 +10,7 @@
 #include <limits>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "kaminpar-common/graph_compression/compressed_neighborhoods.h"
 #include "kaminpar-common/heap_profiler.h"
@@ -85,6 +86,10 @@ public:
       max_size += num_edges * varint_max_length<EdgeWeight>();
     }
 
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+    // Include a tag, a possible two-byte sparse mask, group controls and SIMD padding.
+    max_size += 3ull * num_nodes + num_edges + 15;
+#endif
     return max_size;
   }
 
@@ -214,9 +219,13 @@ public:
         _num_interval_nodes += has_intervals ? 1 : 0;
       }
 
+#ifdef KAMINPAR_COMPRESSION_PREFIX
+      prefix_varint::encode((std::uint64_t{degree} << 1) | has_intervals, &_cur_compressed_edges);
+#else
       marked_varint_encode(degree, has_intervals, &_cur_compressed_edges);
+#endif
     } else {
-      varint_encode(degree, &_cur_compressed_edges);
+      write_id(degree);
     }
 
     if constexpr (kHighDegreeEncoding) {
@@ -388,6 +397,14 @@ private:
     }
   }
 
+  void write_id(NodeID value) {
+#ifdef KAMINPAR_COMPRESSION_PREFIX
+    prefix_varint::encode(value, &_cur_compressed_edges);
+#else
+    varint_encode(value, &_cur_compressed_edges);
+#endif
+  }
+
   void encode_edge_weight(const EdgeWeight edge_weight, EdgeWeight &prev_edge_weight) {
     const SignedEdgeWeight edge_weight_gap =
         edge_weight - static_cast<SignedEdgeWeight>(prev_edge_weight);
@@ -462,7 +479,7 @@ private:
     NodeID num_remaining_nodes = neighborhood.size();
 
     if (num_intervals > 0) {
-      varint_encode(num_intervals - 1, &_cur_compressed_edges);
+      write_id(num_intervals - 1);
       _num_intervals += num_intervals;
 
       NodeID prev_right_extreme = 0;
@@ -475,8 +492,8 @@ private:
             const NodeID left_extreme_gap = left_extreme - prev_right_extreme;
             const NodeID interval_len_gap = interval_len - kIntervalLengthTreshold;
 
-            varint_encode(left_extreme_gap, &_cur_compressed_edges);
-            varint_encode(interval_len_gap, &_cur_compressed_edges);
+            write_id(left_extreme_gap);
+            write_id(interval_len_gap);
 
             prev_right_extreme = right_extreme + 2;
             num_remaining_nodes -= interval_len;
@@ -519,7 +536,11 @@ private:
 
     const NodeID first_adjacent_node = get_adjacent_node(neighborhood, i);
     const SignedNodeID first_gap = first_adjacent_node - static_cast<SignedNodeID>(node);
+#ifdef KAMINPAR_COMPRESSION_PREFIX
+    prefix_varint::encode(zigzag_encode(first_gap), &_cur_compressed_edges);
+#else
     signed_varint_encode(first_gap, &_cur_compressed_edges);
+#endif
     if (_has_edge_weights) {
       const EdgeWeight edge_weight = get_edge_weight(neighborhood, i);
       encode_edge_weight(edge_weight, prev_edge_weight);
@@ -555,6 +576,28 @@ private:
           }
         }
 
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+        // Compact residual gaps in place when the caller supplied a plain ID array.
+        std::vector<std::uint32_t> scratch;
+        std::span<std::uint32_t> gaps;
+        if constexpr (std::is_same_v<Neighbor, std::uint32_t>) {
+          gaps = neighborhood.first(num_remaining_gaps);
+        } else {
+          scratch.resize(num_remaining_gaps);
+          gaps = scratch;
+        }
+        NodeID prev = first_adjacent_node;
+        std::size_t next = 0;
+        while (i < neighborhood.size()) {
+          const NodeID v = get_adjacent_node(neighborhood, i++);
+          if (v != kInvalidNodeID) {
+            gaps[next++] = v - prev;
+            prev = v;
+          }
+        }
+        _cur_compressed_edges = batch_gaps::encode(gaps, _cur_compressed_edges);
+        return;
+#else
         StreamVByteGapEncoder encoder(num_remaining_gaps, _cur_compressed_edges);
         while (i < neighborhood.size()) {
           const NodeID adjacent_node = get_adjacent_node(neighborhood, i++);
@@ -562,10 +605,15 @@ private:
             continue;
           }
 
+#ifdef KAMINPAR_COMPRESSION_ANCHOR
+          _cur_compressed_edges += encoder.add(adjacent_node - first_adjacent_node);
+#else
           _cur_compressed_edges += encoder.add(adjacent_node);
+#endif
         }
 
         encoder.flush();
+#endif
         return;
       }
     }
@@ -581,7 +629,7 @@ private:
       const NodeID gap = adjacent_node - prev_adjacent_node - 1;
       prev_adjacent_node = adjacent_node;
 
-      varint_encode(gap, &_cur_compressed_edges);
+      write_id(gap);
       if (_has_edge_weights) {
         const EdgeWeight edge_weight = get_edge_weight(neighborhood, i);
         encode_edge_weight(edge_weight, prev_edge_weight);

@@ -260,3 +260,29 @@ After all nodes have been added, build the compressed graph by calling `build()`
 ```cpp
 Graph graph = builder.build();
 ```
+
+## Experimental traversal and storage options
+
+These compile-time options default to off. Use a separate build directory for each configuration and pass `-c` to KaMinPar to compress the input. For example, the following build reuses decoded rows with the default VarInt format.
+
+```sh
+cmake -S . -B build-reuse -DCMAKE_BUILD_TYPE=Release -DKAMINPAR_COMPRESSION_LP_REUSE=ON
+cmake --build build-reuse --target KaMinParApp
+```
+
+Each name below takes the prefix `KAMINPAR_COMPRESSION_`.
+
+| Option | Effect |
+| --- | --- |
+| `LP_REUSE` | Decode an unweighted row of at most 256 neighbors once per visit in clustering and unrestricted balanced label propagation. Larger or edge-weighted rows use the ordinary iterator. |
+| `STREAMVBYTE_ENCODING` | Select the existing StreamVByte codec for residuals with at least three gaps. |
+| `BATCH` | Enable StreamVByte and LP reuse. Decode groups of 16 residual gaps into the row buffer on AVX2, with a scalar fallback. |
+| `ANCHOR` | Enable StreamVByte and start unweighted residuals at the first neighbor already encoded in the row or part. Can be combined with `BATCH`. |
+| `ADAPTIVE` | Enable `BATCH` and `ANCHOR`. Select one of 16 bit-width sets for each unweighted residual stream. Short streams can omit zero control bytes. |
+| `PREFIX` | Use a prefix length for degree, interval and neighbor varints. Incompatible with StreamVByte. |
+| `BLOCKS` | Store 28 row ranges per cache line when this saves space and all groups fit in 16-bit relative offsets. Raw access materializes flat offsets. |
+| `FIXED` | Use fixed-width loads and masks on flat offsets. Incompatible with `BLOCKS`. |
+
+StreamVByte requires 32-bit node IDs and weights. Prefix varints require 32-bit node IDs. The `ANCHOR`, `ADAPTIVE` and `PREFIX` formats each have a separate compressed binary signature. Read those files with the same codec used to write them. Reuse, batched traversal and offset options preserve the binary format of the selected codec.
+
+The adaptive width sets and batched prefix sums follow [Ginger's compression design](https://github.com/google/ginger/blob/main/ginger/docs/graph_storage.md). The implementation retains KaMinPar's interval sections, first-neighbor encoding and high-degree parts.

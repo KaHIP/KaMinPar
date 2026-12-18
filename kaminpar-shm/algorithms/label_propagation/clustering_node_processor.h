@@ -207,12 +207,20 @@ private:
   template <bool kDefer, bool kTrackActive = true>
   KAMINPAR_INLINE void visit_impl(const NodeID u, LocalWorker &local) {
     const NodeID degree = _graph.degree(u);
+    with_lp_row(_graph, u, degree, [&](const auto &row) {
+      visit_row<kDefer, kTrackActive>(u, degree, local, row);
+    });
+  }
+
+  template <bool kDefer, bool kTrackActive, typename Row>
+  KAMINPAR_INLINE void
+  visit_row(const NodeID u, const NodeID degree, LocalWorker &local, const Row &row) {
     const NodeWeight u_weight = _graph.node_weight(u);
     const NodeID from = _state_view.cluster(u);
 
     if (degree == 1) {
       NodeID c_v = from;
-      _graph.adjacent_nodes(u, [&](const NodeID v) { c_v = _state_view.cluster(v); });
+      row.adjacent_nodes(u, [&](const NodeID v) { c_v = _state_view.cluster(v); });
       if constexpr (kTrackActive) {
         _state_view.deactivate(u);
       }
@@ -221,7 +229,7 @@ private:
       }
       if (c_v != from) {
         const MoveResult result =
-            _state_view.commit<false, kTrackActive>(_graph, u, from, c_v, u_weight);
+            _state_view.commit<false, kTrackActive>(row, u, from, c_v, u_weight);
         if (result.moved) {
           record_move(result, local);
           return;
@@ -240,37 +248,40 @@ private:
         kDefer ? std::min(upper_bound, ParallelRatingMap<NodeID, EdgeWeight>::kFlushThreshold)
                : upper_bound;
 
-    const auto target = local.ratings.execute(map_bound, [&](auto &ratings) -> std::optional<NodeID> {
-      if (accumulate_ratings<kDefer>(u, upper_bound, ratings)) [[unlikely]] {
-        ratings.clear();
-        _deferred_nodes.push_back(u);
-        return std::nullopt;
-      }
+    const auto target =
+        local.ratings.execute(map_bound, [&](auto &ratings) -> std::optional<NodeID> {
+          if (accumulate_ratings<kDefer>(row, u, upper_bound, ratings)) [[unlikely]] {
+            ratings.clear();
+            _deferred_nodes.push_back(u);
+            return std::nullopt;
+          }
 
-      if constexpr (kTrackActive) {
-        _state_view.deactivate(u);
-      }
-      const NodeID best = _selector.select_cluster(from, u_weight, ratings, local.random, local.ties);
-      if (best == from) {
-        const NodeWeight from_weight = _state_view.cluster_weight(from);
-        if (u_weight == from_weight && from_weight <= _state_view.max_cluster_weight(from) / 2) {
-          const NodeID favored =
-              _selector.select_favored_cluster(from, ratings, local.random, local.favored_ties);
-          _state_view.set_favored_cluster(u, favored);
-        }
-      }
-      ratings.clear();
-      return best;
-    });
+          if constexpr (kTrackActive) {
+            _state_view.deactivate(u);
+          }
+          const NodeID best =
+              _selector.select_cluster(from, u_weight, ratings, local.random, local.ties);
+          if (best == from) {
+            const NodeWeight from_weight = _state_view.cluster_weight(from);
+            if (u_weight == from_weight &&
+                from_weight <= _state_view.max_cluster_weight(from) / 2) {
+              const NodeID favored =
+                  _selector.select_favored_cluster(from, ratings, local.random, local.favored_ties);
+              _state_view.set_favored_cluster(u, favored);
+            }
+          }
+          ratings.clear();
+          return best;
+        });
 
     if (target && *target != from) {
-      record_move(_state_view.commit<false, kTrackActive>(_graph, u, from, *target, u_weight), local);
+      record_move(_state_view.commit<false, kTrackActive>(row, u, from, *target, u_weight), local);
     }
   }
 
-  template <bool kDefer, typename Map>
+  template <bool kDefer, typename Map, typename Row>
   [[nodiscard]] KAMINPAR_INLINE bool accumulate_ratings(
-      const NodeID u, const std::size_t upper_bound, Map &ratings
+      const Row &row, const NodeID u, const std::size_t upper_bound, Map &ratings
   ) const {
     constexpr auto kThreshold = ParallelRatingMap<NodeID, EdgeWeight>::kFlushThreshold;
     decltype(auto) accumulator = [&]() -> decltype(auto) {
@@ -293,7 +304,7 @@ private:
     if constexpr (kDefer) {
       if (upper_bound >= kThreshold) [[unlikely]] {
         bool full = false;
-        _graph.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
+        row.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
           add_rating(v, weight);
           full = accumulator.size() >= kThreshold;
           return full;
@@ -301,7 +312,7 @@ private:
         return full;
       }
     }
-    _graph.adjacent_nodes(u, add_rating);
+    row.adjacent_nodes(u, add_rating);
     return false;
   }
 

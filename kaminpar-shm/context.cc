@@ -552,11 +552,19 @@ std::ostream &operator<<(std::ostream &out, const GraphCompressionContext &c_ctx
 
   if (c_ctx.enabled) {
     out << "Compression Scheme:           Gap Encoding + ";
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+    out << "AdaptiveGap (unweighted), StreamVByte (weighted)\n";
+#elif defined(KAMINPAR_COMPRESSION_ANCHOR)
+    out << "StreamVByte with unweighted anchor\n";
+#elif defined(KAMINPAR_COMPRESSION_PREFIX)
+    out << "PrefixVarint\n";
+#else
     if (c_ctx.streamvbyte_encoding) {
       out << "StreamVByte Encoding\n";
     } else {
       out << "VarInt Encoding\n";
     }
+#endif
 
     out << "  High Degree Encoding:       " << yn(c_ctx.high_degree_encoding) << "\n";
     if (c_ctx.high_degree_encoding) {

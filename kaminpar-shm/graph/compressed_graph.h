@@ -7,6 +7,7 @@
  ******************************************************************************/
 #pragma once
 
+#include <array>
 #include <utility>
 #include <vector>
 
@@ -161,6 +162,59 @@ public:
   //
   // Graph operations
   //
+
+#ifdef KAMINPAR_COMPRESSION_LP_REUSE
+private:
+  struct DecodedRow {
+    NodeID source;
+    NodeID length;
+    NodeID maximum;
+    std::array<NodeID, 256> ids;
+
+    NodeID max_degree() const {
+      return maximum;
+    }
+
+    template <typename F> void adjacent_nodes(NodeID u, F &&f) const {
+      adjacent_nodes(u, length, f);
+    }
+
+    template <typename F>
+    void adjacent_nodes([[maybe_unused]] NodeID u, NodeID limit, F &&f) const {
+      KASSERT(u == source);
+      for (NodeID i = 0; i < std::min(length, limit); ++i) {
+        auto apply = [&] {
+          if constexpr (std::is_invocable_v<F &, NodeID, EdgeWeight>) {
+            return f(ids[i], EdgeWeight{1});
+          } else {
+            return f(ids[i]);
+          }
+        };
+        if constexpr (std::is_void_v<decltype(apply())>) {
+          apply();
+        } else if (apply()) {
+          break;
+        }
+      }
+    }
+  };
+
+public:
+  template <typename F>
+  void with_decoded_row(const NodeID u, const NodeID degree, F &&visit) const {
+    KASSERT(degree == this->degree(u));
+    DecodedRow row;
+    if (degree > row.ids.size() || is_edge_weighted()) {
+      visit(*this);
+      return;
+    }
+    row.source = u;
+    row.length = degree;
+    row.maximum = max_degree();
+    _compressed_neighborhoods.decode_unweighted(u, row.ids.data());
+    visit(row);
+  }
+#endif
 
   template <typename Lambda> void with_adjacency(Lambda &&visit) const {
     visit(*this);

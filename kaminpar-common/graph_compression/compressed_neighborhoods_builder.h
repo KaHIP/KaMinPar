@@ -7,6 +7,7 @@
  ******************************************************************************/
 #pragma once
 
+#include <algorithm>
 #include <span>
 
 #include "kaminpar-common/datastructures/compact_static_array.h"
@@ -40,7 +41,8 @@ public:
     const std::size_t max_size = CompressedEdgesBuilder::compressed_edge_array_max_size(
         num_nodes, num_edges, has_edge_weights
     );
-    _nodes.resize(math::byte_width(max_size), num_nodes + 1);
+    // The allocation estimate may need more bytes than a representable offset.
+    _nodes.resize(std::min(sizeof(EdgeID), math::byte_width(max_size)), num_nodes + 1);
   }
 
   /**
@@ -158,7 +160,8 @@ public:
     const std::size_t max_size = CompressedEdgesBuilder::compressed_edge_array_max_size(
         num_nodes, num_edges, has_edge_weights
     );
-    _nodes.resize(math::byte_width(max_size), num_nodes + 1);
+    // The allocation estimate may need more bytes than a representable offset.
+    _nodes.resize(std::min(sizeof(EdgeID), math::byte_width(max_size)), num_nodes + 1);
     _compressed_edges = heap_profiler::overcommit_memory<std::uint8_t>(max_size);
     _compressed_edges_size = 0;
   }
