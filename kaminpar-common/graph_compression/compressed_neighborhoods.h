@@ -520,7 +520,8 @@ private:
   ) const {
     const NodeID num_parts = math::div_ceil(degree, kHighDegreePartLength);
     const auto decode_part = [&](const NodeID part) {
-      NodeID part_offset = *(reinterpret_cast<const NodeID *>(node_data) + part);
+      NodeID part_offset;
+      std::memcpy(&part_offset, node_data + part * sizeof(NodeID), sizeof(part_offset));
       bool has_intervals = false;
       if constexpr (kIntervalEncoding) {
         has_intervals = math::is_msb_set(part_offset);

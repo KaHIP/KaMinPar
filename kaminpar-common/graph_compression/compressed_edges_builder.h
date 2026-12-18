@@ -7,6 +7,7 @@
  ******************************************************************************/
 #pragma once
 
+#include <cstring>
 #include <limits>
 #include <span>
 #include <utility>
@@ -247,19 +248,20 @@ public:
           auto part_end = part_begin + part_length;
           auto part_neighborhood = std::span<Neighbor>(part_begin, part_end);
 
-          NodeID *cur_part_ptr = reinterpret_cast<NodeID *>(part_ptr) + i;
-          *cur_part_ptr = static_cast<NodeID>(_cur_compressed_edges - part_ptr);
+          NodeID part_offset = static_cast<NodeID>(_cur_compressed_edges - part_ptr);
 
           NodeID num_intervals = 0;
           if constexpr (kIntervalEncoding) {
             num_intervals = count_intervals(part_neighborhood);
 
             if (num_intervals > 0) {
-              *cur_part_ptr |= math::kSetMSB<NodeID>;
+              part_offset |= math::kSetMSB<NodeID>;
               has_intervals = true;
             }
           }
 
+          // The variable-length header need not end on a NodeID boundary.
+          std::memcpy(part_ptr + i * sizeof(NodeID), &part_offset, sizeof(part_offset));
           add_edges(node, num_intervals, part_neighborhood);
         }
 
