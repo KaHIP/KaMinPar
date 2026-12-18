@@ -30,8 +30,6 @@
 namespace kaminpar::shm {
 
 // A degree fetcher that also exposes validated CSR offsets for chunking.
-// For unweighted CSR the matching fetcher can read a contiguous span of
-// endpoints, starting at offsets[u], across neighborhood boundaries.
 struct CSRRowDegrees {
   std::span<const EdgeID> offsets;
   NodeID operator()(NodeID u) const {
@@ -75,9 +73,9 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
                   : num_edges / 5000;
   std::vector<std::pair<NodeID, NodeID>> chunks;
 
-  // In the CSR path we need the entire chunk in scratch space. In the
-  // generic path we only need one row at a time and the chunk budget.
-  EdgeID max_buffered_edges = 0;
+  // A worker buffers one input row and an entire encoded chunk. The
+  // target chunk size can be exceeded only by a single oversized row.
+  EdgeID max_buffered_edges = kUseOffsets ? 0 : max_chunk_order;
   NodeID max_chunk_size = 0;
   TIMED_SCOPE("Compute chunks") {
     if constexpr (kUseOffsets) {
@@ -148,15 +146,14 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
       kHasEdgeWeights,
       MaxSizeVector<std::pair<NodeID, EdgeWeight>>,
       MaxSizeVector<NodeID>>;
-  const EdgeID max_capacity = std::max(max_chunk_order, max_buffered_edges);
   tbb::enumerable_thread_specific<Neighbourhood> neighbourhood_ets([&] {
-    return Neighbourhood(max_capacity);
+    return Neighbourhood(max_buffered_edges);
   });
 
   using CompressedEdgesBuilder = kaminpar::CompressedEdgesBuilder<NodeID, EdgeID, EdgeWeight>;
   tbb::enumerable_thread_specific<CompressedEdgesBuilder> edges_builder_ets([&] {
     return CompressedEdgesBuilder(
-        CompressedEdgesBuilder::degree_tag, num_nodes, max_capacity, kHasEdgeWeights
+        CompressedEdgesBuilder::degree_tag, num_nodes, max_buffered_edges, kHasEdgeWeights
     );
   });
 
@@ -174,31 +171,15 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
     const auto [start, end] = chunks[chunk];
 
     try {
-      if constexpr (kUseOffsets) {
-        const auto nodes = fetch_degree.offsets;
-        const EdgeID first = nodes[start];
-        const EdgeID count = nodes[end] - first;
-        if (neighbourhood.size() < count)
-          neighbourhood.resize(count);
-        NeighbourhoodView values(neighbourhood.begin(), count);
-        if (count > 0)
-          fetch_neighborhood(start, values);
-        for (NodeID u = start; u < end; ++u) {
-          auto row = values.subspan(nodes[u] - first, nodes[u + 1] - nodes[u]);
-          offsets.push_back(edges_builder.add(u, row));
+      for (NodeID u = start; u < end; ++u) {
+        const NodeID degree = fetch_degree(u);
+        if (neighbourhood.size() < degree) {
+          neighbourhood.resize(degree);
         }
-      } else {
-        for (NodeID u = start; u < end; ++u) {
-          const NodeID degree = fetch_degree(u);
-          if (neighbourhood.size() < degree) {
-            neighbourhood.resize(degree);
-          }
-
-          NeighbourhoodView neighborhood_view(neighbourhood.begin(), degree);
-          fetch_neighborhood(u, neighborhood_view);
-
-          const EdgeID local_offset = edges_builder.add(u, neighborhood_view);
-          offsets.push_back(local_offset);
+        NeighbourhoodView neighborhood_view(neighbourhood.begin(), degree);
+        fetch_neighborhood(u, neighborhood_view);
+        offsets.push_back(edges_builder.add(u, neighborhood_view));
+        if constexpr (!kUseOffsets) {
           neighbourhood.clear();
         }
       }
