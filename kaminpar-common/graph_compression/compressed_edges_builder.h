@@ -15,6 +15,9 @@
 #include <utility>
 #include <vector>
 
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+#include "kaminpar-common/graph_compression/adaptive_sort.h"
+#endif
 #include "kaminpar-common/graph_compression/compressed_neighborhoods.h"
 #include "kaminpar-common/heap_profiler.h"
 
@@ -59,7 +62,7 @@ public:
    * @tparam kActualNumEdges Whether the number of edges given are of the whole graph instead of a
    * true subgraph.
    * @param num_nodes The number of nodes.
-   * @param num_edges The number of edges.
+   * @param num_nodes The number of edges.
    * @param has_edge_weights Whether edge weights are stored.
    */
   template <bool kActualNumEdges = true>
@@ -216,10 +219,15 @@ public:
       });
     } else {
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
-      sort_adaptive_row(neighborhood);
+      const bool gaps_ready = prepare_adaptive_row(neighborhood);
       if constexpr (kIntervalEncoding) {
         if (!kHighDegreeEncoding || degree < kHighDegreeThreshold) {
-          add_adaptive_row(node, neighborhood);
+          auto *header = _cur_compressed_edges;
+          marked_varint_encode(degree, false, &_cur_compressed_edges);
+          if (add_adaptive_part(node, neighborhood, gaps_ready)) {
+            *header |= 0x40; // Interval marker in the first marked-varint byte.
+            ++_num_interval_nodes;
+          }
           return offset;
         }
       }
@@ -269,19 +277,12 @@ public:
 
           NodeID part_offset = static_cast<NodeID>(_cur_compressed_edges - part_ptr);
 
-          NodeID num_intervals = 0;
-          if constexpr (kIntervalEncoding) {
-            num_intervals = count_intervals(part_neighborhood);
-
-            if (num_intervals > 0) {
-              part_offset |= math::kSetMSB<NodeID>;
-              has_intervals = true;
-            }
+          if (add_part(node, part_neighborhood)) {
+            part_offset |= math::kSetMSB<NodeID>;
+            has_intervals = true;
           }
-
           // The variable-length header need not end on a NodeID boundary.
           std::memcpy(part_ptr + i * sizeof(NodeID), &part_offset, sizeof(part_offset));
-          add_edges(node, num_intervals, part_neighborhood);
         }
 
         _num_high_degree_nodes += 1;
@@ -435,11 +436,50 @@ private:
     _total_edge_weight += edge_weight;
   }
 
+  // Split neighborhoods carry an interval flag in each part offset.
+  template <typename Neighbor> bool add_part(const NodeID node, std::span<Neighbor> row) {
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+    if constexpr (std::is_same_v<Neighbor, NodeID> && kIntervalEncoding) {
+      return add_adaptive_part(node, row, false);
+    }
+#endif
+    NodeID intervals = 0;
+    if constexpr (kIntervalEncoding) {
+      intervals = count_intervals(row);
+    }
+    add_edges(node, intervals, row);
+    return intervals != 0;
+  }
+
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+  // Return true when the row already contains gaps. Otherwise the caller
+  // receives sorted IDs, ready for interval extraction or splitting.
+  bool prepare_adaptive_row(std::span<NodeID> row) {
+#ifdef __AVX512F__
+    if (kIntervalEncoding && row.size() >= 4 && row.size() <= 16) {
+      return batch_gaps::make_short_gaps(row);
+    }
+#endif
+    sort_adaptive_row(row);
+    return false;
+  }
+
   void sort_adaptive_row(std::span<NodeID> row) {
-    if (std::is_sorted(row.begin(), row.end()))
+    const auto head = std::min<std::size_t>(4, row.size());
+    if (std::is_sorted(row.begin(), row.begin() + head)) {
+      unsigned disorder = 0;
+      for (std::size_t i = head; i < row.size(); ++i)
+        disorder |= row[i] < row[i - 1];
+      if (!disorder)
+        return;
+    }
+#ifdef __AVX512F__
+    if (row.size() >= 6 && row.size() <= 128) {
+      batch_gaps::sort_small(row);
       return;
-    if (row.size() < 512) {
+    }
+#endif
+    if (row.size() < 192) {
       std::sort(row.begin(), row.end());
       return;
     }
@@ -480,17 +520,15 @@ private:
   // Peel intervals and compact the remaining gaps in place. Reserve one byte
   // for the interval count only when there is an interval. More than 128
   // intervals in a single row are rare and need a wider count.
-  void add_adaptive_row(const NodeID node, std::span<NodeID> row) {
+  bool add_adaptive_part(const NodeID node, std::span<NodeID> row, const bool gaps_ready) {
     static_assert(kIntervalLengthTreshold == 3);
     const NodeID degree = row.size();
-    auto *header = _cur_compressed_edges;
-    marked_varint_encode(degree, false, &_cur_compressed_edges);
     auto *count = _cur_compressed_edges;
     NodeID intervals = 0;
     NodeID next_interval = 0;
-    NodeID residuals = 0;
+    NodeID residuals = gaps_ready ? degree : 0;
     NodeID previous = 0;
-    for (NodeID i = 0; i < degree;) {
+    for (NodeID i = residuals; i < degree;) {
       const auto left = row[i];
       if (degree - i >= 3 && row[i + 1] == left + 1 && row[i + 2] == left + 2) {
         const auto start = i;
@@ -510,19 +548,17 @@ private:
     }
 
     if (intervals != 0) {
-      *header |= 0x40; // Interval marker in the first marked-varint byte.
       if (intervals > 128) [[unlikely]] {
         const auto extra = varint_length(intervals - 1) - 1;
         std::memmove(count + 1 + extra, count + 1, _cur_compressed_edges - (count + 1));
         _cur_compressed_edges += extra;
       }
       varint_encode(intervals - 1, count);
-      ++_num_interval_nodes;
       _num_intervals += intervals;
     }
 
     if (residuals == 0)
-      return;
+      return intervals > 0;
     signed_varint_encode(static_cast<SignedNodeID>(row[0]) - node, &_cur_compressed_edges);
     const auto gaps = row.subspan(1, residuals - 1);
     if (gaps.size() >= kStreamVByteThreshold) {
@@ -531,6 +567,7 @@ private:
       for (const auto gap : gaps)
         write_id(gap - 1);
     }
+    return intervals > 0;
   }
 #endif
 

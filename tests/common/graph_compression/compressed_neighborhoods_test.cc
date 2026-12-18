@@ -77,7 +77,7 @@ TEST(CompressedNeighborhoodsTest, UnweightedGapsTailsAndSplitRows) {
 TEST(CompressedNeighborhoodsTest, AdaptiveMatchesExhaustiveBookSelection) {
   using namespace batch_gaps;
   std::mt19937 rng(173);
-  for (const int n : {1, 2, 3, 4, 5, 11, 12, 17, 61, 64, 65, 127, 16380, 16381}) {
+  for (const int n : {1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 17, 61, 64, 65, 127, 16380, 16381}) {
     SCOPED_TRACE(n);
     for (unsigned width = 0; width <= 32; ++width) {
       SCOPED_TRACE(width);
@@ -129,6 +129,58 @@ TEST(CompressedNeighborhoodsTest, AdaptiveMatchesExhaustiveBookSelection) {
     }
   }
 }
+
+TEST(CompressedNeighborhoodsTest, AdaptiveRowAndIntervalBoundaries) {
+  using ID = std::uint32_t;
+  constexpr ID n = 8192;
+  std::mt19937 rng(690);
+  std::vector<std::vector<ID>> rows(n);
+  ID m = 0;
+  for (ID u = 0; u < n; ++u) {
+    const ID degree = u % 257;
+    ID value = 0;
+    for (ID i = 0; i < degree; ++i) {
+      // Include full runs, no runs, and runs spanning a SIMD register boundary.
+      value += rng() % 32 < u / 257 ? 1 : 2 + rng() % 16;
+      rows[u].push_back(value);
+    }
+    m += degree;
+  }
+  CompressedNeighborhoodsBuilder<ID, ID, int> builder(n, m, false);
+  for (ID u = 0; u < n; ++u) {
+    auto row = rows[u];
+    if (u % 2 == 0) {
+      std::shuffle(row.begin(), row.end(), rng);
+    }
+    builder.add(u, std::span(row));
+  }
+  const auto graph = builder.build();
+  for (ID u = 0; u < n; ++u) {
+    ASSERT_EQ(graph.degree(u), rows[u].size());
+    if (!rows[u].empty()) {
+      std::vector<ID> decoded(rows[u].size());
+      graph.decode_unweighted(u, decoded.data());
+      std::sort(decoded.begin(), decoded.end());
+      ASSERT_EQ(decoded, rows[u]) << "node " << u;
+    }
+  }
+}
+
+#ifdef __AVX512F__
+TEST(CompressedNeighborhoodsTest, AdaptiveSortRespectsMaskedTails) {
+  std::mt19937 rng(179);
+  for (unsigned n = 1; n <= 128; ++n) {
+    std::vector<std::uint32_t> row(n + 2);
+    for (auto &id : row) {
+      id = rng() % 4 ? rng() : UINT32_MAX;
+    }
+    auto expected = row;
+    std::sort(expected.begin() + 1, expected.end() - 1);
+    batch_gaps::sort_small(std::span(row).subspan(1, n));
+    ASSERT_EQ(row, expected);
+  }
+}
+#endif
 
 TEST(CompressedNeighborhoodsTest, AdaptiveShuffledRunsAndResiduals) {
   using ID = std::uint32_t;
