@@ -7,6 +7,7 @@
  ******************************************************************************/
 #include "kaminpar-io/parhip_parser.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -517,9 +518,7 @@ std::optional<Graph> compressed_read(const std::string &filename, const bool sor
       );
     }
 
-    const auto fetch_degree = [&](const NodeID u) {
-      return static_cast<NodeID>(nodes[u + 1] - nodes[u]);
-    };
+    const CSRRowDegrees fetch_degree{nodes.view()};
 
     const auto *edges = reader.fetch_raw(header.edges_offset());
     const auto fetch_adjacent_node = [&](const EdgeID e) -> NodeID {
@@ -563,10 +562,23 @@ std::optional<Graph> compressed_read(const std::string &filename, const bool sor
     } else {
       const auto fetch_neighborhood = [&](const NodeID u, std::span<NodeID> neighborhood) {
         const EdgeID first_edge = nodes[u];
-        const EdgeID last_edge = nodes[u + 1];
-        const NodeID degree = static_cast<NodeID>(last_edge - first_edge);
+        const NodeID count = neighborhood.size();
 
-        for (NodeID i = 0; i < degree; ++i) {
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+        if (!header.has_64_bit_node_id) {
+          // A single bounds check on the maximum is equivalent to checking
+          // every unsigned endpoint and lets the compiler vectorize the copy.
+          NodeID largest = 0;
+          for (NodeID i = 0; i < count; ++i) {
+            const auto v = fetch_unaligned<std::uint32_t>(edges, first_edge + i);
+            largest = std::max(largest, v);
+            neighborhood[i] = v;
+          }
+          raise_if(largest >= header.num_nodes, "ParHIP edge endpoint is out of bounds");
+          return;
+        }
+#endif
+        for (NodeID i = 0; i < count; ++i) {
           const EdgeID e = first_edge + i;
           neighborhood[i] = fetch_adjacent_node(e);
         }

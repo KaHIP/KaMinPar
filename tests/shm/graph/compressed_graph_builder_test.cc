@@ -95,6 +95,38 @@ TEST(CompressedGraphBuilderTest, parallel_csr_graph_compress_test) {
   test_graph_compression([](const CSRGraph &graph) { return parallel_compress(graph); });
 }
 
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+TEST(CompressedGraphBuilderTest, AdaptiveChunkBoundariesWithEmptyRowsAndOversizedHub) {
+  // Empty chunks, repeated offsets and one neighborhood larger than an entire chunk.
+  constexpr NodeID n = 100000;
+  constexpr NodeID hub = 12000;
+  constexpr NodeID leaves = 70000;
+  std::vector<EdgeID> offsets(n + 1);
+  std::vector<NodeID> edges;
+  for (NodeID u = 0; u < n; ++u) {
+    if (u == hub) {
+      for (NodeID i = leaves; i > 0; --i)
+        edges.push_back(hub + i);
+    } else if (u > hub && u <= hub + leaves) {
+      edges.push_back(hub);
+    }
+    offsets[u + 1] = edges.size();
+  }
+  const auto graph = parallel_compress(offsets, edges, {}, {});
+  const auto &compressed = graph.compressed_graph();
+  ASSERT_EQ(compressed.m(), 2 * leaves);
+  for (NodeID u = 0; u < n; ++u) {
+    ASSERT_EQ(compressed.degree(u), offsets[u + 1] - offsets[u]);
+    NodeID i = 0;
+    compressed.adjacent_nodes(u, [&](const NodeID v) {
+      ++i;
+      EXPECT_EQ(v, u == hub ? hub + i : hub);
+    });
+    ASSERT_EQ(i, compressed.degree(u));
+  }
+}
+#endif
+
 TEST(CompressedGraphBuilderTest, parallel_csr_compress_test) {
   test_graph_compression([](CSRGraph &graph) {
     return parallel_compress(
