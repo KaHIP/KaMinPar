@@ -1,4 +1,7 @@
+#include <algorithm>
+#include <bit>
 #include <cstdint>
+#include <random>
 #include <span>
 #include <utility>
 #include <vector>
@@ -71,6 +74,91 @@ TEST(CompressedNeighborhoodsTest, UnweightedGapsTailsAndSplitRows) {
 }
 
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+TEST(CompressedNeighborhoodsTest, AdaptiveMatchesExhaustiveBookSelection) {
+  using namespace batch_gaps;
+  std::mt19937 rng(173);
+  for (const int n : {1, 2, 3, 4, 5, 11, 12, 17, 61, 64, 65, 127, 16380, 16381}) {
+    SCOPED_TRACE(n);
+    for (unsigned width = 0; width <= 32; ++width) {
+      SCOPED_TRACE(width);
+      std::vector<ID> gaps(n);
+      for (auto &gap : gaps)
+        gap = width > 0 ? static_cast<ID>(rng()) >> (32 - width) : 0;
+      gaps[n / 2] = width == 0 ? 0 : UINT32_MAX >> (32 - width);
+      const auto groups = (n + 3) / 4;
+      int best_size = 5 * n + 4;
+      Byte tag = 0;
+      for (unsigned b = 0; b < std::size(kBooks); ++b) {
+        const auto &book = kBooks[b];
+        if (width > book.back())
+          continue;
+        int cost = 1, nonzero = 0;
+        for (int i = 0; i < n; i += 4) {
+          int bits = 0;
+          bool wide = false;
+          for (int j = i; j < std::min(n, i + 4); ++j) {
+            const auto code = std::lower_bound(book.begin(), book.end(), std::bit_width(gaps[j]));
+            bits += *code;
+            wide |= code != book.begin();
+          }
+          cost += (bits + 7) / 8;
+          nonzero += wide;
+        }
+        const bool sparse = groups <= 16 && nonzero + 2 < groups;
+        cost += sparse ? nonzero + 2 : groups;
+        if (cost < best_size) {
+          tag = b | (sparse ? 16 : 0);
+          best_size = cost;
+        }
+      }
+
+      std::vector<Byte> bytes(5 * n + 20, 0xab);
+      ASSERT_EQ(encode<true>(gaps, bytes.data()), bytes.data() + best_size);
+      EXPECT_EQ(bytes.front(), tag);
+      EXPECT_EQ(bytes[best_size + 15], 0xab);
+      std::vector<Byte> exact(best_size);
+      ASSERT_EQ(encode(gaps, exact.data()), exact.data() + best_size);
+      EXPECT_TRUE(std::equal(exact.begin(), exact.end(), bytes.begin()));
+      std::vector<ID> decoded(n);
+      Reader(bytes.data(), n).read(0, decoded.data(), n);
+      ID sum = 0;
+      for (int i = 0; i < n; ++i) {
+        sum += gaps[i];
+        ASSERT_EQ(decoded[i], sum);
+      }
+    }
+  }
+}
+
+TEST(CompressedNeighborhoodsTest, AdaptiveShuffledRunsAndResiduals) {
+  using ID = std::uint32_t;
+  using Neighborhoods = CompressedNeighborhoods<ID, ID, int>;
+  constexpr ID n = 40000;
+  std::mt19937 rng(73);
+  for (const ID runs : {1, 127, 128, 129, 1999, 2001}) {
+    SCOPED_TRACE(runs);
+    std::vector<ID> input;
+    for (ID i = 0; i < runs; ++i) {
+      const ID v = 10 * i;
+      input.insert(input.end(), {v, v + 1, v + 2, v + 5, v + 8});
+    }
+    const auto expected = input;
+    std::shuffle(input.begin(), input.end(), rng);
+    CompressedNeighborhoodsBuilder<ID, ID, int> builder(n, input.size(), false);
+    for (ID u = 0; u < n; ++u)
+      builder.add(u, u == n - 1 ? std::span(input) : std::span<ID>());
+    const auto graph = builder.build();
+    if constexpr (Neighborhoods::kIntervalEncoding) {
+      EXPECT_EQ(graph.num_interval_nodes(), 1u);
+      EXPECT_EQ(graph.num_intervals(), runs);
+    }
+    std::vector<ID> decoded(input.size());
+    graph.decode_unweighted(n - 1, decoded.data());
+    std::sort(decoded.begin(), decoded.end());
+    EXPECT_EQ(decoded, expected);
+  }
+}
+
 TEST(CompressedNeighborhoodsTest, AdaptiveMixedGapWidthsAndSparseControls) {
   using ID = std::uint32_t;
   for (int n = 3; n <= 130; ++n) {

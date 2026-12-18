@@ -14,6 +14,8 @@
 #include <cstring>
 #include <span>
 
+#include "kaminpar-common/inline.h"
+
 #ifdef __AVX2__
 #include <immintrin.h>
 #endif
@@ -150,80 +152,242 @@ inline void stream(const Byte *input, ID initial, ID *out, std::size_t n) {
 }
 
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
-// The low four bits select the width set. Bit 4 replaces the control
-// stream with a 16-bit presence mask and only the nonzero control bytes.
-inline Byte *encode(std::span<const ID> gaps, Byte *output) {
-  const std::size_t groups = (gaps.size() + 3) / 4;
-  std::size_t best_size = SIZE_MAX;
-  unsigned best = 0;
-  bool sparse = false;
-  unsigned max_bits = 0;
-  for (auto v : gaps)
-    max_bits = std::max<unsigned>(max_bits, std::bit_width(v));
+struct Code {
+  Byte bits;
+  Byte lane;
+};
+inline constexpr auto kCodes = [] {
+  std::array<std::array<Code, 33>, 16> table{};
   for (unsigned b = 0; b < 16; ++b) {
-    const Book &width = kBooks[b];
-    if (width[3] < max_bits)
-      continue;
-    std::size_t bytes = 0, nonzero = 0;
-    unsigned bits = 0;
-    bool wide = false;
-    for (std::size_t i = 0; i < gaps.size(); ++i) {
-      unsigned len = std::bit_width(gaps[i]);
-      unsigned code = (len > width[0]) + (len > width[1]) + (len > width[2]);
-      bits += width[code];
-      wide |= code != 0;
-      if ((i & 3) == 3 || i + 1 == gaps.size()) {
-        bytes += (bits + 7) / 8;
-        nonzero += wide;
-        bits = 0;
-        wide = false;
-      }
-    }
-    const bool pack = groups <= 16 && nonzero + 2 < groups;
-    bytes += pack ? nonzero + 2 : groups;
-    if (bytes < best_size) {
-      best_size = bytes;
-      best = b;
-      sparse = pack;
+    const auto &w = kBooks[b];
+    for (unsigned len = 0; len <= 32; ++len) {
+      const Byte lane = (len > w[0]) + (len > w[1]) + (len > w[2]);
+      table[b][len] = {w[lane], lane};
     }
   }
+  return table;
+}();
 
-  *output++ = best | (sparse ? 16 : 0);
-  Byte *controls = output + (sparse ? 2 : 0);
-  Byte *payload = controls + groups;
-  std::uint16_t mask = 0;
-  const auto &width = kBooks[best];
-  for (std::size_t i = 0; i < gaps.size(); i += 4) {
-    Byte code = 0;
-    unsigned used = 0;
-    std::uint64_t word = 0;
-    for (unsigned j = 0; j < 4 && i + j < gaps.size(); ++j) {
-      const ID value = gaps[i + j];
-      unsigned len = std::bit_width(value);
-      unsigned lane = (len > width[0]) + (len > width[1]) + (len > width[2]);
-      code |= lane << (2 * j);
-      word |= std::uint64_t(value) << used;
-      used += width[lane];
-      while (used >= 8) {
-        *payload++ = static_cast<Byte>(word);
-        word >>= 8;
-        used -= 8;
-      }
+// A lookup returns the costs for all books at once. Entry zero contributes
+// nothing for missing lanes in the last group. A real zero still takes a lane.
+struct alignas(16) WidthCosts {
+  Byte bits[16];
+  Byte wide[16];
+};
+inline constexpr auto kCosts = [] {
+  std::array<WidthCosts, 33> table{};
+  for (unsigned len = 1; len <= 32; ++len) {
+    for (unsigned b = 0; b < 16; ++b) {
+      table[len].bits[b] = kCodes[b][len].bits;
+      table[len].wide[b] = kCodes[b][len].lane != 0;
     }
-    if (used)
-      *payload++ = static_cast<Byte>(word);
-    if (!sparse || code) {
-      *controls++ = code;
+  }
+  return table;
+}();
+
+struct Choice {
+  unsigned book;
+  std::size_t controls;
+};
+
+inline unsigned required_bits(ID x) {
+  return std::bit_width(x | ID{1});
+}
+
+template <typename Score>
+KAMINPAR_INLINE unsigned score_groups(std::span<const ID> gaps, Score &&add) {
+  unsigned max_bits = 0;
+  auto score = [&](unsigned a, unsigned b, unsigned c, unsigned d) {
+    const unsigned bits = std::max(std::max(a, b), std::max(c, d));
+    max_bits = std::max(max_bits, bits);
+    add(a, b, c, d, bits);
+  };
+  std::size_t i = 0;
+  for (; i + 4 <= gaps.size(); i += 4) {
+    score(
+        required_bits(gaps[i]),
+        required_bits(gaps[i + 1]),
+        required_bits(gaps[i + 2]),
+        required_bits(gaps[i + 3])
+    );
+  }
+  if (i < gaps.size()) {
+    score(
+        required_bits(gaps[i]),
+        i + 1 < gaps.size() ? required_bits(gaps[i + 1]) : 0,
+        i + 2 < gaps.size() ? required_bits(gaps[i + 2]) : 0,
+        0
+    );
+  }
+  return max_bits;
+}
+
+#if defined(__AVX2__)
+// Process the 16 books in parallel, one lane per book. Short rows can also
+// omit zero control bytes, so their score includes the size of the controls.
+template <bool sparse> inline Choice choose_vector(std::span<const ID> gaps) {
+  constexpr auto limits = [] {
+    std::array<Byte, 16> result{};
+    for (unsigned b = 0; b < 16; ++b)
+      result[b] = kBooks[b].back();
+    return result;
+  }();
+  const auto groups = (gaps.size() + 3) / 4;
+  auto load = [](const Byte *p) {
+    return _mm_loadu_si128(reinterpret_cast<const __m128i *>(p));
+  };
+
+  __m128i small = _mm_setzero_si128(), wide = small;
+  __m256i large = _mm256_setzero_si256();
+  const auto max_bits = score_groups(gaps, [&](auto a, auto b, auto c, auto d, auto bits) {
+    const auto ab = _mm_add_epi8(load(kCosts[a].bits), load(kCosts[b].bits));
+    const auto cd = _mm_add_epi8(load(kCosts[c].bits), load(kCosts[d].bits));
+    const auto round = _mm_add_epi8(_mm_add_epi8(ab, cd), _mm_set1_epi8(7));
+    if constexpr (sparse) {
+      const auto bytes = _mm_and_si128(_mm_srli_epi16(round, 3), _mm_set1_epi8(31));
+      small = _mm_adds_epu8(small, bytes);
+      wide = _mm_add_epi8(wide, load(kCosts[bits].wide));
+    } else {
+      const auto bytes = _mm256_srli_epi16(_mm256_cvtepu8_epi16(round), 3);
+      large = _mm256_add_epi16(large, bytes);
+    }
+  });
+
+  const auto invalid = _mm_cmpgt_epi8(_mm_set1_epi8(max_bits), load(limits.data()));
+  if constexpr (sparse) {
+    static_assert([] {
+      for (unsigned b = 1; b < 16; ++b)
+        if (kBooks[b].back() > 28)
+          return false;
+      return true;
+    }());
+    // At most 16 groups. All books except book 0 use at most 14 payload
+    // bytes per group, plus one control. Only book 0 can saturate at 255.
+    // In that case it either loses to a smaller valid book or is the only
+    // valid one, and wins the tie with the invalid books.
+    const auto count = _mm_min_epu8(_mm_add_epi8(wide, _mm_set1_epi8(2)), _mm_set1_epi8(groups));
+    const auto sizes = _mm_or_si128(_mm_adds_epu8(small, count), invalid);
+    const auto ids = _mm_setr_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+    const auto low = _mm_unpacklo_epi8(ids, sizes), high = _mm_unpackhi_epi8(ids, sizes);
+    const auto key = _mm_minpos_epu16(_mm_min_epu16(low, high));
+    const auto best = static_cast<unsigned>(_mm_extract_epi8(key, 0));
+    return {best, static_cast<unsigned>(_mm_extract_epi8(_mm_shuffle_epi8(count, key), 0))};
+  } else {
+    const auto sizes = _mm256_or_si256(large, _mm256_cvtepi8_epi16(invalid));
+    const auto low = _mm_minpos_epu16(_mm256_castsi256_si128(sizes));
+    const auto high = _mm_minpos_epu16(_mm256_extracti128_si256(sizes, 1));
+    const unsigned best = _mm_extract_epi16(low, 0) <= _mm_extract_epi16(high, 0)
+                              ? _mm_extract_epi16(low, 1)
+                              : _mm_extract_epi16(high, 1) + 8;
+    return {best, groups};
+  }
+}
+#endif
+
+// Sum rounded group sizes, preserving the original exhaustive search's
+// ordering on ties. The fixed-size inner loop runs across books, not gaps.
+template <typename Cost, bool try_sparse> inline Choice choose_scalar(std::span<const ID> gaps) {
+  const std::size_t groups = (gaps.size() + 3) / 4;
+  std::array<Cost, 16> sizes{};
+  std::array<Byte, 16> wide{};
+  const auto max_bits = score_groups(gaps, [&](auto a, auto b, auto c, auto d, auto bits) {
+    for (unsigned k = 0; k < 16; ++k) {
+      const Byte total =
+          kCosts[a].bits[k] + kCosts[b].bits[k] + kCosts[c].bits[k] + kCosts[d].bits[k];
+      sizes[k] += (total + 7) / 8;
+      if constexpr (try_sparse)
+        wide[k] += kCosts[bits].wide[k];
+    }
+  });
+
+  auto count = [&](unsigned k) -> std::size_t {
+    if constexpr (try_sparse)
+      return std::min<std::size_t>(groups, 2u + wide[k]);
+    return groups;
+  };
+  // Pay for the controls only when their size varies by book. The
+  // maximum payload for a 16-bit score is 4095 groups of 16 bytes.
+  if constexpr (sizeof(Cost) == 2) {
+    std::uint32_t best = UINT32_MAX;
+    for (unsigned k = 0; k < 16; ++k) {
+      const auto bytes = sizes[k] + (try_sparse ? count(k) : 0);
+      // The book number in the low bits gives deterministic ties.
+      const auto key = (static_cast<std::uint32_t>(bytes) << 4) | k;
+      best = std::min(best, kBooks[k][3] >= max_bits ? key : UINT32_MAX);
+    }
+    return {best & 15, count(best & 15)};
+  }
+  unsigned best = 0;
+  auto best_size = sizes[0] + count(0);
+  for (unsigned b = 1; b < 16; ++b) {
+    const auto size = sizes[b] + count(b);
+    if (kBooks[b][3] >= max_bits && size < best_size) {
+      best_size = size;
+      best = b;
+    }
+  }
+  return {best, count(best)};
+}
+
+inline Choice choose(std::span<const ID> gaps) {
+#if defined(__AVX2__)
+  if (gaps.size() <= 64)
+    return choose_vector<true>(gaps);
+  if (gaps.size() <= 4 * (UINT16_MAX / 16))
+    return choose_vector<false>(gaps);
+#else
+  if (gaps.size() <= 64)
+    return choose_scalar<std::uint16_t, true>(gaps);
+  // One group uses at most 16 payload bytes, including byte rounding.
+  if (gaps.size() <= 4 * (UINT16_MAX / 16))
+    return choose_scalar<std::uint16_t, false>(gaps);
+#endif
+  return choose_scalar<std::size_t, false>(gaps);
+}
+
+// The low four bits select the width set. Bit 4 replaces the control
+// stream with a 16-bit presence mask and only the nonzero control bytes.
+// With padded=true, the caller must reserve 15 extra writable bytes.
+template <bool padded = false> inline Byte *encode(std::span<const ID> gaps, Byte *output) {
+  const auto [book, control_bytes] = choose(gaps);
+  const bool sparse = control_bytes < (gaps.size() + 3) / 4;
+  *output++ = book | (sparse ? 16 : 0);
+  Byte *controls = output + (sparse ? 2 : 0);
+  Byte *payload = output + control_bytes;
+  std::uint16_t mask = 0;
+  const auto &codes = kCodes[book];
+
+  // Every full group fits in 128 bits. The graph builder reserves 15
+  // bytes of padding after each worker's scratch space, so the next
+  // group can overwrite the unused high bytes of the previous store.
+  auto pack = [&]<bool full>(std::size_t i) {
+    const auto left = gaps.size() - i;
+    const ID a = gaps[i], b = full || left > 1 ? gaps[i + 1] : 0;
+    const ID c = full || left > 2 ? gaps[i + 2] : 0, d = full ? gaps[i + 3] : 0;
+    const auto ca = codes[std::bit_width(a)], cb = codes[std::bit_width(b)];
+    const auto cc = codes[std::bit_width(c)], cd = codes[std::bit_width(d)];
+    const Byte control = ca.lane | (cb.lane << 2) | (cc.lane << 4) | (cd.lane << 6);
+    if (!sparse || control) {
+      *controls++ = control;
       if (sparse)
         mask |= 1u << (i / 4);
     }
-  }
-  if (sparse) {
-    std::memcpy(output, &mask, 2);
-    const auto length = payload - (output + 2 + groups);
-    std::memmove(controls, output + 2 + groups, length);
-    return controls + length;
-  }
+    const std::uint64_t ab = a | (std::uint64_t{b} << ca.bits);
+    const std::uint64_t cd_pair = c | (std::uint64_t{d} << cc.bits);
+    const __uint128_t word = ab | (__uint128_t{cd_pair} << (ca.bits + cb.bits));
+    const auto bits = ca.bits + (full || left > 1 ? cb.bits : 0) +
+                      (full || left > 2 ? cc.bits : 0) + (full ? cd.bits : 0);
+    const auto bytes = (bits + 7) / 8;
+    std::memcpy(payload, &word, padded ? sizeof(word) : bytes);
+    payload += bytes;
+  };
+  std::size_t i = 0;
+  for (; i + 4 <= gaps.size(); i += 4)
+    pack.template operator()<true>(i);
+  if (i < gaps.size())
+    pack.template operator()<false>(i);
+  if (sparse)
+    std::memcpy(output, &mask, sizeof(mask));
   return payload;
 }
 

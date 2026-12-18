@@ -7,6 +7,8 @@
  ******************************************************************************/
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstring>
 #include <limits>
 #include <span>
@@ -206,7 +208,17 @@ public:
         return a.first < b.first;
       });
     } else {
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+      sort_adaptive_row(neighborhood);
+      if constexpr (kIntervalEncoding) {
+        if (!kHighDegreeEncoding || degree < kHighDegreeThreshold) {
+          add_adaptive_row(node, neighborhood);
+          return offset;
+        }
+      }
+#else
       std::sort(neighborhood.begin(), neighborhood.end());
+#endif
     }
 
     NodeID num_intervals = 0;
@@ -416,6 +428,105 @@ private:
     _total_edge_weight += edge_weight;
   }
 
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+  void sort_adaptive_row(std::span<NodeID> row) {
+    if (std::is_sorted(row.begin(), row.end()))
+      return;
+    if (row.size() < 512) {
+      std::sort(row.begin(), row.end());
+      return;
+    }
+
+    // Sort only the varying bytes of a large unweighted ID list. The
+    // histogram for every digit can be populated in one pass.
+    std::array<std::array<NodeID, 256>, sizeof(NodeID)> counts{};
+    NodeID different = 0;
+    for (const NodeID v : row) {
+      different |= v ^ row.front();
+      for (unsigned j = 0; j < sizeof(NodeID); ++j)
+        ++counts[j][static_cast<std::uint8_t>(v >> (8 * j))];
+    }
+    if (_radix.size() < row.size())
+      _radix.resize(row.size());
+    auto src = row.data(), dst = _radix.data();
+    for (unsigned j = 0; j < sizeof(NodeID); ++j) {
+      const auto shift = 8 * j;
+      if (static_cast<std::uint8_t>(different >> shift) == 0)
+        continue;
+      auto &pos = counts[j];
+      NodeID start = 0;
+      for (auto &entry : pos) {
+        const auto size = entry;
+        entry = start;
+        start += size;
+      }
+      for (std::size_t i = 0; i < row.size(); ++i) {
+        const auto digit = static_cast<std::uint8_t>(src[i] >> shift);
+        dst[pos[digit]++] = src[i];
+      }
+      std::swap(src, dst);
+    }
+    if (src != row.data())
+      std::copy_n(src, row.size(), row.data());
+  }
+
+  // Peel intervals and compact the remaining gaps in place. Reserve one byte
+  // for the interval count only when there is an interval. More than 128
+  // intervals in a single row are rare and need a wider count.
+  void add_adaptive_row(const NodeID node, std::span<NodeID> row) {
+    static_assert(kIntervalLengthTreshold == 3);
+    const NodeID degree = row.size();
+    auto *header = _cur_compressed_edges;
+    marked_varint_encode(degree, false, &_cur_compressed_edges);
+    auto *count = _cur_compressed_edges;
+    NodeID intervals = 0;
+    NodeID next_interval = 0;
+    NodeID residuals = 0;
+    NodeID previous = 0;
+    for (NodeID i = 0; i < degree;) {
+      const auto left = row[i];
+      if (degree - i >= 3 && row[i + 1] == left + 1 && row[i + 2] == left + 2) {
+        const auto start = i;
+        i += 3;
+        while (i < degree && row[i] == row[i - 1] + 1)
+          ++i;
+        if (intervals++ == 0)
+          ++_cur_compressed_edges;
+        write_id(left - next_interval);
+        write_id(i - start - 3);
+        next_interval = row[i - 1] + 2;
+      } else {
+        row[residuals++] = left - previous;
+        previous = left;
+        ++i;
+      }
+    }
+
+    if (intervals != 0) {
+      *header |= 0x40; // Interval marker in the first marked-varint byte.
+      if (intervals > 128) [[unlikely]] {
+        const auto extra = varint_length(intervals - 1) - 1;
+        std::memmove(count + 1 + extra, count + 1, _cur_compressed_edges - (count + 1));
+        _cur_compressed_edges += extra;
+      }
+      varint_encode(intervals - 1, count);
+      ++_num_interval_nodes;
+      _num_intervals += intervals;
+    }
+
+    if (residuals == 0)
+      return;
+    signed_varint_encode(static_cast<SignedNodeID>(row[0]) - node, &_cur_compressed_edges);
+    const auto gaps = row.subspan(1, residuals - 1);
+    if (gaps.size() >= kStreamVByteThreshold) {
+      _cur_compressed_edges = batch_gaps::encode<true>(gaps, _cur_compressed_edges);
+    } else {
+      for (const auto gap : gaps)
+        write_id(gap - 1);
+    }
+  }
+#endif
+
   template <typename Neighbor>
   void add_edges(const NodeID node, const NodeID num_intervals, std::span<Neighbor> neighborhood) {
     NodeID degree = neighborhood.size();
@@ -597,7 +708,7 @@ private:
             prev = v;
           }
         }
-        _cur_compressed_edges = batch_gaps::encode(gaps, _cur_compressed_edges);
+        _cur_compressed_edges = batch_gaps::encode<true>(gaps, _cur_compressed_edges);
         return;
 #else
         StreamVByteGapEncoder encoder(num_remaining_gaps, _cur_compressed_edges);
@@ -642,6 +753,9 @@ private:
   }
 
 private:
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+  std::vector<NodeID> _radix;
+#endif
   const bool _has_edge_weights;
 
   heap_profiler::unique_ptr<std::uint8_t> _compressed_edges;
