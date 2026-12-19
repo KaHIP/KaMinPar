@@ -147,10 +147,13 @@ jobs:
     name: Linux Build
     runs-on: ubuntu-24.04
     strategy:
+      fail-fast: false
       matrix:
         compiler:
           - { name: Clang, cc: clang, cxx: clang++ }
         build-mode: [Release]
+        # Combined builds force 64-bit weights. Also test the default AdaptiveGap codec.
+        distributed: ['On', 'Off']
     steps:
       - name: Install dependencies
         run: |
@@ -165,10 +168,10 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ccache
-          key: ccache-v2-${{runner.os}}-${{runner.arch}}-${{matrix.compiler.name}}-${{matrix.build-mode}}-${{hashFiles('CMakeLists.txt')}}-${{github.sha}}
+          key: ccache-v2-${{runner.os}}-${{runner.arch}}-${{matrix.compiler.name}}-${{matrix.build-mode}}-dist-${{matrix.distributed}}-${{hashFiles('CMakeLists.txt')}}-${{github.sha}}
           restore-keys: |
-            ccache-v2-${{runner.os}}-${{runner.arch}}-${{matrix.compiler.name}}-${{matrix.build-mode}}-${{hashFiles('CMakeLists.txt')}}-
-            ccache-v2-${{runner.os}}-${{runner.arch}}-${{matrix.compiler.name}}-${{matrix.build-mode}}-
+            ccache-v2-${{runner.os}}-${{runner.arch}}-${{matrix.compiler.name}}-${{matrix.build-mode}}-dist-${{matrix.distributed}}-${{hashFiles('CMakeLists.txt')}}-
+            ccache-v2-${{runner.os}}-${{runner.arch}}-${{matrix.compiler.name}}-${{matrix.build-mode}}-dist-${{matrix.distributed}}-
       - name: Configure ccache
         run: |
           ccache --set-config=max_size=500M
@@ -183,7 +186,7 @@ jobs:
           -DKAMINPAR_BUILD_APPS=On
           -DBUILD_TESTING=On
           -DKAMINPAR_BUILD_TESTS=On
-          -DKAMINPAR_BUILD_DISTRIBUTED=On
+          -DKAMINPAR_BUILD_DISTRIBUTED=${{matrix.distributed}}
           -DKAMINPAR_BUILD_WITH_DEBUG_SYMBOLS=Off
           -DKAMINPAR_BUILD_WITH_MTUNE_NATIVE=Off
           -DKAMINPAR_BUILD_WITH_ASAN=On
@@ -201,6 +204,7 @@ jobs:
           -G ${{github.workspace}}/misc/rgg2d.metis
           -k 2
       - name: Run dKaMinPar on a Dummy Graph
+        if: matrix.distributed == 'On'
         run: >-
           ${{github.workspace}}/build/apps/dKaMinPar
           -G ${{github.workspace}}/misc/rgg2d.metis
