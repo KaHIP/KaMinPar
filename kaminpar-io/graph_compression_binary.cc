@@ -329,7 +329,7 @@ read_compact_static_array(const kaminpar::io::BinaryReader &reader, std::size_t 
   );
   reader.require_available(pos, allocated_size);
 
-  auto data = std::make_unique_for_overwrite<std::uint8_t[]>(allocated_size);
+  std::unique_ptr<std::uint8_t[]> data(new std::uint8_t[allocated_size]);
   if (allocated_size > 0) {
     copy_array(data.get(), reader, pos, allocated_size);
   }

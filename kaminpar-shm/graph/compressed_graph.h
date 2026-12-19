@@ -225,7 +225,7 @@ public:
 
 #ifdef KAMINPAR_COMPRESSION_ADAPTIVE
     if (degree > kStackCapacity) {
-      auto ids = std::make_unique_for_overwrite<NodeID[]>(degree);
+      std::unique_ptr<NodeID[]> ids(new NodeID[degree]);
       _compressed_neighborhoods.decode_unweighted(u, ids.get());
       visit_ids(ids.get());
       return;

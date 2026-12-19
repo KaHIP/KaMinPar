@@ -194,7 +194,7 @@ public:
     KASSERT(byte_width >= 1u && byte_width <= sizeof(Int));
     const auto bytes = num_values * byte_width;
     const auto padding = sizeof(Int) - byte_width;
-    auto values = std::make_unique_for_overwrite<std::uint8_t[]>(bytes + padding);
+    std::unique_ptr<std::uint8_t[]> values(new std::uint8_t[bytes + padding]);
     std::memset(values.get() + bytes, 0, padding);
     return {byte_width, bytes + padding, std::move(values)};
   }

@@ -33,7 +33,7 @@ public:
     if (n == 0 || count * sizeof(Block) >= _flat.memory_space())
       return;
     std::atomic<bool> fits{true};
-    auto blocks = std::make_unique_for_overwrite<Block[]>(count);
+    std::unique_ptr<Block[]> blocks(new Block[count]);
     tbb::parallel_for(std::size_t{0}, count, [&](std::size_t b) {
       const auto i = b * kRows;
       const auto last = std::min(n, i + kRows);
