@@ -728,13 +728,16 @@ std::optional<Graph> compressed_read_deg_buckets(const std::string &filename) {
 
 } // namespace
 
-std::optional<Graph> compressed_read(const std::string &filename, const NodeOrdering ordering) {
+std::optional<Graph> compressed_read(const std::string &filename, const NodeOrdering ordering) try {
   if (ordering == NodeOrdering::EXTERNAL_DEGREE_BUCKETS) {
     return compressed_read_deg_buckets(filename);
   }
 
   const bool sorted = ordering == NodeOrdering::IMPLICIT_DEGREE_BUCKETS;
   return compressed_read(filename, sorted);
+} catch (const CompressedOffsetOverflow &error) {
+  LOG_ERROR << error.what();
+  return std::nullopt;
 }
 
 std::optional<Graph>

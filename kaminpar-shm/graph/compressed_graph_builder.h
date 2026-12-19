@@ -164,7 +164,7 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
   });
 
   const std::size_t num_threads = tbb::this_task_arena::max_concurrency();
-  ConcurrentCircularVectorMutex<NodeID, EdgeID> buffer(num_threads);
+  ConcurrentCircularVectorMutex<NodeID, std::size_t> buffer(num_threads);
 
   // Third step: Compress the chunks in parallel.
   tbb::parallel_for<NodeID>(0, chunks.size(), [&](const auto) {
@@ -214,8 +214,10 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
     }
 
     // Wait for the threads that process previous chunks to finish as well.
-    const EdgeID compressed_neighborhoods_size = edges_builder.size();
-    const EdgeID offset = buffer.fetch_and_update(chunk, compressed_neighborhoods_size);
+    const std::size_t chunk_size = edges_builder.size();
+    const std::size_t offset = buffer.fetch_and_update(chunk, chunk_size);
+    // Check after releasing our slot, before a wrapped offset could overwrite an earlier chunk.
+    checked_compressed_offset<EdgeID>(offset + chunk_size);
 
     // Store the offset into the compressed edge array for each node in the chunk and copy the
     // compressed neighborhoods into the actual compressed edge array.
@@ -225,7 +227,7 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
     }
     offsets.clear();
 
-    builder.add_compressed_edges(offset, edges_builder.size(), edges_builder.compressed_data());
+    builder.add_compressed_edges(offset, chunk_size, edges_builder.compressed_data());
     builder.record_local_statistics(
         edges_builder.max_degree(),
         edges_builder.total_edge_weight(),
@@ -450,7 +452,7 @@ public:
     edges_builder.reset();
 
     edges_builder.add(node, neighbors);
-    _offsets[node + 1] = edges_builder.size();
+    _offsets[node + 1] = checked_compressed_offset<EdgeID>(edges_builder.size());
   }
 
   void
@@ -462,7 +464,7 @@ public:
     edges_builder.reset();
 
     edges_builder.add(node, neighborhood);
-    _offsets[node + 1] = edges_builder.size();
+    _offsets[node + 1] = checked_compressed_offset<EdgeID>(edges_builder.size());
   }
 
   void register_neighborhood(
@@ -494,7 +496,7 @@ public:
       edges_builder.add(node, std::span<std::pair<NodeID, EdgeWeight>>(neighborhood));
     }
 
-    _offsets[node + 1] = edges_builder.size();
+    _offsets[node + 1] = checked_compressed_offset<EdgeID>(edges_builder.size());
   }
 
   void register_neighborhoods(
@@ -518,7 +520,7 @@ public:
       edges_builder.reset();
 
       edges_builder.add(cur_node, neighborhood);
-      _offsets[cur_node + 1] = edges_builder.size();
+      _offsets[cur_node + 1] = checked_compressed_offset<EdgeID>(edges_builder.size());
     }
   }
 
@@ -530,6 +532,9 @@ public:
     parallel::prefix_sum(_offsets.begin(), _offsets.end(), _offsets.begin());
 
     tbb::parallel_for<NodeID>(0, _num_nodes, [&](const NodeID node) {
+      if (_offsets[node + 1] < _offsets[node]) [[unlikely]] {
+        throw CompressedOffsetOverflow();
+      }
       _builder.add_node(node, _offsets[node]);
     });
   }

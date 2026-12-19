@@ -16,6 +16,18 @@ using ::testing::Pair;
 
 namespace kaminpar {
 
+TEST(CompressedNeighborhoodsTest, RejectsByteOffsetsThatExceedTheEdgeIdRange) {
+  // Use narrow edge IDs to cross the byte limit without allocating several GiB.
+  constexpr std::uint32_t n = 32768;
+  CompressedNeighborhoodsBuilder<std::uint32_t, std::uint16_t, std::int32_t> builder(n, n, false);
+  for (std::uint32_t u = 0; u < n; ++u) {
+    std::uint32_t neighbor = u ^ 1;
+    builder.add(u, std::span(&neighbor, 1));
+  }
+  // Every row stores a degree and a neighbor, each occupying one byte.
+  EXPECT_THROW((void)builder.build(), CompressedOffsetOverflow);
+}
+
 TEST(CompressedNeighborhoodsTest, WeightedStreamVByteNeighborhoodContributesToTotalEdgeWeight) {
   using NodeID = std::uint32_t;
   using EdgeID = std::uint32_t;
