@@ -638,7 +638,10 @@ struct PartitioningContext {
 };
 
 struct GraphCompressionContext {
-  bool enabled;
+  // Preference for new input. Borrowing an array or setting an existing
+  // graph preserves its representation without changing this preference.
+  bool enabled = true;
+  bool is_compressed = false;
 
   bool high_degree_encoding = false;
   NodeID high_degree_threshold = kInvalidNodeID;
@@ -948,8 +951,8 @@ public:
 
   /*!
    * Sets the graph to be partitioned by taking temporary ownership of the given pointers. In
-   * particular, the partitioner might modify the data pointed to. The caller is responsible for
-   * free'ing the memory.
+   * particular, the partitioner keeps the graph in CSR and might modify the data pointed to.
+   * The caller is responsible for freeing the memory.
    *
    * @param xadj Array of length `n + 1`, where `xadj[u]` points to the first neighbor of node `u`
    * in `adjncy`. In other words, the neighbors of `u` are `adjncy[xadj[u]..xadj[u+1]-1]`.
@@ -967,7 +970,8 @@ public:
   );
 
   /*!
-   * Sets the graph to be partitioned by copying the data pointed to by the given pointers.
+   * Copies the graph into compressed storage by default. Set context().compression.enabled
+   * to false before calling copy_graph() to keep the copy in CSR.
    *
    * @param xadj Array of length `n + 1`, where `xadj[u]` points to the first neighbor of node `u`
    * in `adjncy`. In other words, the neighbors of `u` are `adjncy[xadj[u]..xadj[u+1]-1]`.
@@ -985,7 +989,7 @@ public:
   );
 
   /*!
-   * Sets the graph to be partitioned.
+   * Sets the graph to be partitioned, preserving its storage representation.
    *
    * @param graph The graph to be partitioned.
    */

@@ -31,14 +31,15 @@ enum class GraphFileFormat {
  *
  * @param filename The name of the file to read.
  * @param file_format The format of the file used to store the graph.
+ * @param compress Store the input in compressed form by default. Pass false for CSR,
+ *     including when reading an existing compressed file.
  * @param ordering The node ordering of the graph to read.
- * @param compress Whether to compress the graph.
  * @return The graph that is stored in the file.
  */
 [[nodiscard]] std::optional<Graph> read_graph(
     const std::string &filename,
     GraphFileFormat file_format,
-    bool compress = false,
+    bool compress = true,
     NodeOrdering ordering = NodeOrdering::NATURAL
 );
 

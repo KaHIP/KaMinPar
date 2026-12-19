@@ -8,6 +8,7 @@
 #include "kaminpar-io/kaminpar_io.h"
 
 #include <fstream>
+#include <memory>
 #include <numeric>
 #include <optional>
 
@@ -15,6 +16,8 @@
 #include "kaminpar-io/metis_parser.h"
 #include "kaminpar-io/parhip_parser.h"
 #include "kaminpar-io/util/file_toker.h"
+
+#include "kaminpar-shm/graph/csr_graph.h"
 
 namespace kaminpar::shm::io {
 
@@ -31,9 +34,13 @@ std::optional<Graph> read_graph(
     return metis::read_graph(filename, compress, ordering, true);
   case GraphFileFormat::PARHIP:
     return parhip::read_graph(filename, compress, ordering);
-    break;
-  case GraphFileFormat::COMPRESSED:
-    return compressed_binary::read(filename);
+  case GraphFileFormat::COMPRESSED: {
+    auto graph = compressed_binary::read(filename);
+    if (graph && !compress) {
+      return Graph(std::make_unique<CSRGraph>(*graph));
+    }
+    return graph;
+  }
   default:
     return std::nullopt;
   }

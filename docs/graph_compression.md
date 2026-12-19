@@ -1,10 +1,16 @@
 # Graph Compression
 
-KaMinPar/TeraPart offers graph compression to store the input graph with a space-efficient encoding in memory. There are three methods to obtain a compressed graph: compressing an uncompressed graph already in memory, loading and compressing a graph during I/O if it is stored in a supported file format, or using the compressed graph builder interface to create compressed graphs.
+The shared-memory partitioner compresses the input graph by default. Use `--no-compress` to keep CSR and the previous degree-bucket ordering. With compression, KaMinPar keeps the original node order by default and sorts neighborhoods during encoding. Both changes can affect the partition.
+
+The `strong` and `largek-strong` presets and their flow aliases default to CSR so two-way flow refinement can run on the finest level. Use `-c` or `--compress` to override the preset. The CLI uses CSR whenever `--validate`, `--ignore-node-weights` or `--ignore-edge-weights` is requested. The distributed partitioner's defaults are unchanged.
+
+The compressed edge array uses byte offsets. If its payload reaches 4 GiB, use `-DKAMINPAR_64BIT_EDGE_IDS=ON` even if the edge count fits in 32 bits. File readers report an error if offsets exceed the configured range. The partitioner's `copy_graph` falls back to CSR in that case.
 
 ## Compress an Uncompressed Graph
 
-We offer both sequential and parallel interfaces for compressing a graph stored in CSR format. While this method is the simplest to use, it is only practical if the input graph can fit in memory without compression, making it only useful in specific situations.
+With the default context, `KaMinPar::copy_graph` compresses the supplied CSR arrays directly. Set `partitioner.context().compression.enabled = false` before copying to request CSR. The C equivalent is `kaminpar_set_compression(partitioner, false)`. Borrowing arrays keeps them in CSR, and `set_graph` preserves an existing graph's representation. Neither operation changes the preference for subsequent copies.
+
+To construct a compressed graph independently of the partitioner, use the sequential or parallel compression interface.
 
 ```cpp
 #include <kaminpar.h>
@@ -30,21 +36,17 @@ Graph graph = parallel_compress(
 
 ## Compress a Graph during I/O
 
-If the graph to compress is stored on disk in METIS or ParHIP format (see [Graph File Format Documentation](/docs/graph_file_format.md)), you can obtain the graph in compressed format by using the graph compression I/O interface. If the graph is stored in compressed format on disk (see [Graph File Format Documentation](/docs/graph_file_format.md)), then it can also be read directly.
+The default CLI reader (`-f metis-parallel`) builds a temporary CSR and compresses it in parallel. Use `-f metis` for sequential compression during parsing or `-f parhip` for parallel compression from binary input to avoid that temporary graph.
 
-To read a graph from disk, invoke the `read_graph` method with the desired file format, such as `GraphFileFormat::METIS`, `GraphFileFormat::PARHIP`, or `GraphFileFormat::COMPRESSED`, and set the `compress` flag to `true`. The method also accepts a fourth parameter that controls the node ordering in memory. This is unrelated to graph compression, and can be safely ignored by leaving it as `NodeOrdering::NATURAL`.
+In C++, `read_graph` returns a compressed graph by default. Passing `false` requests CSR, including when reading a compatible [compressed binary](graph_file_format.md#compressed-graph-file-format). The optional fourth argument controls node ordering and defaults to `NodeOrdering::NATURAL`. In Python, use `load_graph(..., compress=False)` for CSR.
 
 ```cpp
 #include <kaminpar_io.h>
 
 using namespace kaminpar::shm::io;
 
-std::optional<Graph> graph = read_graph(
-    const std::string &filename,
-    GraphFileFormat file_format,
-    bool compress = false,
-    NodeOrdering ordering = NodeOrdering::NATURAL
-);
+auto graph = read_graph("graph.metis", GraphFileFormat::METIS);
+auto csr = read_graph("graph.metis", GraphFileFormat::METIS, false);
 ```
 
 ## Compress a Graph using the Builder Interface
@@ -260,3 +262,39 @@ After all nodes have been added, build the compressed graph by calling `build()`
 ```cpp
 Graph graph = builder.build();
 ```
+
+## Codec and traversal options
+
+Fresh builds with 32-bit node IDs and weights enable `ADAPTIVE` and `FIXED` by default, including builds with 64-bit edge IDs. AdaptiveGap encodes graphs without edge weights. Graphs with edge weights use StreamVByte. Builds with 64-bit node IDs or weights, including combined builds with dKaMinPar, default to VarInt.
+
+Use a separate build directory for each configuration. To read files created with the previous default VarInt codec, use the original ID and weight widths and build with AdaptiveGap disabled.
+
+```sh
+cmake -S . -B build-varint -DCMAKE_BUILD_TYPE=Release -DKAMINPAR_COMPRESSION_ADAPTIVE=OFF
+cmake --build build-varint --target KaMinParApp
+```
+
+Each name below takes the prefix `KAMINPAR_COMPRESSION_`. Selecting `STREAMVBYTE_ENCODING`, `BATCH`, `ANCHOR` or `PREFIX` in a fresh build disables the AdaptiveGap default. Selecting `BLOCKS` disables `FIXED`.
+
+| Option | Effect |
+| --- | --- |
+| `LP_REUSE` | Decode unweighted rows of up to 256 neighbors into stack storage once per visit in clustering and unrestricted balanced label propagation. Larger rows use the ordinary iterator unless `ADAPTIVE` is enabled. Rows with edge weights always use the ordinary iterator. |
+| `STREAMVBYTE_ENCODING` | Select the existing StreamVByte codec for residuals with at least three gaps. |
+| `BATCH` | Enable StreamVByte and LP reuse. Decode groups of 16 residual gaps into the row buffer on AVX2, with a scalar fallback. |
+| `ANCHOR` | Enable StreamVByte and start unweighted residuals at the first neighbor already encoded in the row or part. Can be combined with `BATCH`. |
+| `ADAPTIVE` | Enable `BATCH` and `ANCHOR`. Select one of 16 bit-width sets for each unweighted residual stream. Short streams can omit zero control bytes. |
+| `PREFIX` | Use a prefix length for degree, interval and neighbor varints. Incompatible with StreamVByte. |
+| `BLOCKS` | Store 28 row ranges per cache line when this saves space and all groups fit in 16-bit relative offsets. Raw access materializes flat offsets. |
+| `FIXED` | Use fixed-width loads and masks on flat offsets. Incompatible with `BLOCKS`. |
+
+StreamVByte requires 32-bit node IDs and weights. Prefix varints require 32-bit node IDs. The `ANCHOR`, `ADAPTIVE` and `PREFIX` formats each have a separate compressed binary signature. Read those files with the same codec used to write them. Reuse, batched traversal and offset options preserve the binary format of the selected codec.
+
+The adaptive width sets and batched prefix sums follow [Ginger's compression design](https://github.com/google/ginger/blob/main/ginger/docs/graph_storage.md). The implementation retains KaMinPar's interval sections, first-neighbor encoding and high-degree parts.
+
+The adaptive iterator decodes up to 16 residual neighbors at a time. It carries the payload position across batches and stops invoking the callback immediately when requested. Short unweighted LP visits reuse the degree and decode into a padded scratch buffer. Only the valid neighbors are visible to the visitor. The padding belongs to the scratch buffer and does not change the stored graph.
+
+With `ADAPTIVE`, LP can also reuse an unweighted row of 257 through 262,144 neighbors. This uses a temporary allocation of up to 1 MiB per active visit. The allocation ends with the visit. Larger rows stream through the ordinary iterator.
+
+The build selects instructions at compile time. AVX2 accelerates gap groups and writes eight consecutive IDs per iteration for short LP intervals. AVX-512F widens those stores to 16 IDs. On x86-64 with AVX2 and BMI2, the adaptive decoder uses PEXT for the first neighbor and multi-byte IDs. It can also read both fields of a short LP interval from one word. AVX-512 VBMI2 with VL can expand sparse controls in one instruction.
+
+The scalar implementation reads the same files. When building for other CPUs, disable native tuning with `-DKAMINPAR_BUILD_WITH_MTUNE_NATIVE=OFF` and choose compiler flags supported by the target.

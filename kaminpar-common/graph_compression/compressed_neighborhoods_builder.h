@@ -7,13 +7,34 @@
  ******************************************************************************/
 #pragma once
 
+#include <algorithm>
+#include <cstring>
+#include <limits>
 #include <span>
+#include <stdexcept>
 
 #include "kaminpar-common/datastructures/compact_static_array.h"
 #include "kaminpar-common/graph_compression/compressed_edges_builder.h"
 #include "kaminpar-common/graph_compression/compressed_neighborhoods.h"
 
 namespace kaminpar {
+
+class CompressedOffsetOverflow : public std::overflow_error {
+public:
+  CompressedOffsetOverflow()
+      : std::overflow_error(
+            "Compressed graph byte offsets exceed the edge ID range. "
+            "Use CSR or build with -DKAMINPAR_64BIT_EDGE_IDS=ON."
+        ) {}
+};
+
+// Byte offsets can exceed the edge ID range even when the edge count fits.
+template <typename EdgeID> EdgeID checked_compressed_offset(const std::size_t offset) {
+  if (offset > std::numeric_limits<EdgeID>::max()) [[unlikely]] {
+    throw CompressedOffsetOverflow();
+  }
+  return static_cast<EdgeID>(offset);
+}
 
 template <typename NodeID, typename EdgeID, typename EdgeWeight>
 class CompressedNeighborhoodsBuilder {
@@ -40,7 +61,8 @@ public:
     const std::size_t max_size = CompressedEdgesBuilder::compressed_edge_array_max_size(
         num_nodes, num_edges, has_edge_weights
     );
-    _nodes.resize(math::byte_width(max_size), num_nodes + 1);
+    // The allocation estimate may need more bytes than a representable offset.
+    _nodes.resize(std::min(sizeof(EdgeID), math::byte_width(max_size)), num_nodes + 1);
   }
 
   /**
@@ -78,11 +100,14 @@ public:
 
     // Store in the last entry of the node array the offset one after the last byte belonging to the
     // last node.
-    _nodes.write(_nodes.size() - 1, static_cast<EdgeID>(compressed_edges_size));
+    _nodes.write(_nodes.size() - 1, checked_compressed_offset<EdgeID>(compressed_edges_size));
 
     // Add an additional 15 bytes to the compressed edge array when stream encoding is enabled to
     // avoid a possible segmentation fault as the stream decoder reads 16-byte chunks.
     if constexpr (CompressedNeighborhoods::kStreamVByteEncoding) {
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+      std::memset(compressed_edges.get() + compressed_edges_size, 0, 15);
+#endif
       compressed_edges_size += 15;
     }
 
@@ -158,7 +183,13 @@ public:
     const std::size_t max_size = CompressedEdgesBuilder::compressed_edge_array_max_size(
         num_nodes, num_edges, has_edge_weights
     );
-    _nodes.resize(math::byte_width(max_size), num_nodes + 1);
+    // The allocation estimate may need more bytes than a representable offset.
+    // Let the workers first-touch their own offsets. The final sentinel
+    // is written in build(), and no entries are read during construction.
+    _nodes = CompactStaticArray<EdgeID>::for_overwrite(
+        std::min(sizeof(EdgeID), math::byte_width(max_size)),
+        static_cast<std::size_t>(num_nodes) + 1
+    );
     _compressed_edges = heap_profiler::overcommit_memory<std::uint8_t>(max_size);
     _compressed_edges_size = 0;
   }
@@ -227,11 +258,14 @@ public:
   [[nodiscard]] CompressedNeighborhoods build() {
     // Store in the last entry of the node array the offset one after the last byte belonging to the
     // last node.
-    _nodes.write(_nodes.size() - 1, _compressed_edges_size);
+    _nodes.write(_nodes.size() - 1, checked_compressed_offset<EdgeID>(_compressed_edges_size));
 
     // Add an additional 15 bytes to the compressed edge array when stream encoding is enabled to
     // avoid a possible segmentation fault as the stream decoder reads 16-byte chunks.
     if constexpr (CompressedNeighborhoods::kStreamVByteEncoding) {
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+      std::memset(_compressed_edges.get() + _compressed_edges_size, 0, 15);
+#endif
       _compressed_edges_size += 15;
     }
 
@@ -258,7 +292,7 @@ public:
 private:
   CompactStaticArray<EdgeID> _nodes;
   heap_profiler::unique_ptr<std::uint8_t> _compressed_edges;
-  EdgeID _compressed_edges_size;
+  std::size_t _compressed_edges_size;
 
   EdgeID _num_edges;
   NodeID _max_degree;

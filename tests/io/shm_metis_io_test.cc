@@ -203,11 +203,20 @@ TEST(ShmMetisIOTest, dispatch_reads_sequential_and_parallel_formats) {
 
   const auto sequential = io::read_graph(filename, io::GraphFileFormat::METIS);
   ASSERT_TRUE(sequential);
+  EXPECT_TRUE(sequential->is_compressed());
   expect_graph_eq(*sequential, expected);
 
   const auto parallel = io::read_graph(filename, io::GraphFileFormat::METIS_PARALLEL);
   ASSERT_TRUE(parallel);
+  EXPECT_TRUE(parallel->is_compressed());
   expect_graph_eq(*parallel, expected);
+
+  for (const auto format : {io::GraphFileFormat::METIS, io::GraphFileFormat::METIS_PARALLEL}) {
+    const auto csr = io::read_graph(filename, format, false);
+    ASSERT_TRUE(csr);
+    EXPECT_TRUE(csr->is_csr());
+    expect_graph_eq(*csr, expected);
+  }
 }
 
 TEST(ShmMetisIOTest, parallel_reader_matches_oracle_with_comments_and_weights) {

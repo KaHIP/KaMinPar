@@ -94,8 +94,51 @@ option(KAMINPAR_COMPRESSION_INTERVAL_ENCODING "Use interval encoding for the com
 option(KAMINPAR_COMPRESSION_STREAMVBYTE_ENCODING "Use StreamVByte encoding for the compressed graph." OFF)
 option(KAMINPAR_COMPRESSION_FAST_DECODING "Use a fast PEXT-based decoding routine for the compressed graph." OFF)
 
-if(KAMINPAR_64BIT_NODE_IDS AND KAMINPAR_COMPRESSION_STREAM_ENCODING)
-  message(FATAL_ERROR "StreamVByte encoding cannot be used with 64-bit NodeIDs.")
+option(KAMINPAR_COMPRESSION_LP_REUSE "Reuse small unweighted compressed rows during LP." OFF)
+option(KAMINPAR_COMPRESSION_BATCH "Decode StreamVByte groups in batches during LP." OFF)
+option(KAMINPAR_COMPRESSION_ANCHOR "Start unweighted StreamVByte at the first neighbor." OFF)
+option(KAMINPAR_COMPRESSION_PREFIX "Use prefix lengths for 32-bit graph varints." OFF)
+option(KAMINPAR_COMPRESSION_BLOCKS "Pack graph offsets into 64-byte blocks when possible." OFF)
+
+# Respect explicitly selected codecs. AdaptiveGap uses StreamVByte for weighted
+# rows, so it requires 32-bit node IDs and weights, but supports 64-bit edge IDs.
+include(CMakeDependentOption)
+set(adaptive_default ON)
+if(KAMINPAR_COMPRESSION_STREAMVBYTE_ENCODING OR KAMINPAR_COMPRESSION_BATCH OR
+   KAMINPAR_COMPRESSION_ANCHOR OR KAMINPAR_COMPRESSION_PREFIX)
+  set(adaptive_default OFF)
+endif()
+cmake_dependent_option(KAMINPAR_COMPRESSION_ADAPTIVE "Use adaptive-width residual gaps for unweighted graphs."
+  ${adaptive_default} "NOT KAMINPAR_64BIT_IDS;NOT KAMINPAR_64BIT_NODE_IDS;NOT KAMINPAR_64BIT_WEIGHTS" OFF)
+cmake_dependent_option(KAMINPAR_COMPRESSION_FIXED "Load compact offsets with a fixed-width read and a mask."
+  ${KAMINPAR_COMPRESSION_ADAPTIVE} "NOT KAMINPAR_COMPRESSION_BLOCKS" OFF)
+
+if(KAMINPAR_COMPRESSION_PREFIX AND (KAMINPAR_64BIT_NODE_IDS OR KAMINPAR_64BIT_IDS))
+  message(FATAL_ERROR "Prefix varints require 32-bit node IDs.")
+endif()
+if(KAMINPAR_COMPRESSION_ADAPTIVE)
+  set(KAMINPAR_COMPRESSION_BATCH ON)
+  set(KAMINPAR_COMPRESSION_ANCHOR ON)
+endif()
+if(KAMINPAR_COMPRESSION_BATCH)
+  set(KAMINPAR_COMPRESSION_LP_REUSE ON)
+endif()
+if(KAMINPAR_COMPRESSION_BATCH OR KAMINPAR_COMPRESSION_ANCHOR)
+  set(KAMINPAR_COMPRESSION_STREAMVBYTE_ENCODING ON)
+endif()
+foreach(feature LP_REUSE BATCH ADAPTIVE ANCHOR PREFIX BLOCKS FIXED)
+  if(KAMINPAR_COMPRESSION_${feature})
+    list(APPEND KAMINPAR_DEFINITIONS "-DKAMINPAR_COMPRESSION_${feature}")
+    message(STATUS "Graph compression: ${feature}")
+  endif()
+endforeach()
+
+if(KAMINPAR_COMPRESSION_PREFIX AND KAMINPAR_COMPRESSION_STREAMVBYTE_ENCODING)
+  message(FATAL_ERROR "Choose either prefix varints or a StreamVByte codec.")
+endif()
+if((KAMINPAR_64BIT_NODE_IDS OR KAMINPAR_64BIT_IDS OR KAMINPAR_64BIT_WEIGHTS)
+    AND KAMINPAR_COMPRESSION_STREAMVBYTE_ENCODING)
+  message(FATAL_ERROR "StreamVByte encoding requires 32-bit node IDs and weights.")
 endif()
 
 ################################################################################

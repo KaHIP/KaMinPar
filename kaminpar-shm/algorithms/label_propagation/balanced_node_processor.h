@@ -75,8 +75,7 @@ public:
   void finish_work_unit(LocalWorker &) {}
 
 private:
-  template <bool kFirstIteration>
-  void visit_impl(const NodeID u, LocalWorker &local) {
+  template <bool kFirstIteration> void visit_impl(const NodeID u, LocalWorker &local) {
     if (!_state.has_communities()) [[likely]] {
       visit_unrestricted<kFirstIteration>(u, local);
       return;
@@ -107,12 +106,19 @@ private:
   }
 
   template <bool kFirstIteration> void visit_unrestricted(const NodeID u, LocalWorker &local) {
-    const BlockID from = _state.cluster(u);
     const NodeID degree = _graph.degree(u);
+    with_lp_row(_graph, u, degree, [&](const auto &row) {
+      visit_row<kFirstIteration>(u, degree, local, row);
+    });
+  }
+
+  template <bool kFirstIteration, typename Row>
+  void visit_row(const NodeID u, const NodeID degree, LocalWorker &local, const Row &row) {
+    const BlockID from = _state.cluster(u);
     // A strict majority of unit edges guarantees that no other block can win.
     const NodeID prefix_limit = _graph.is_edge_weighted() ? degree : degree / 2 + 1;
     bool boundary = false;
-    _graph.adjacent_nodes(u, prefix_limit, [&](const NodeID v) {
+    row.adjacent_nodes(u, prefix_limit, [&](const NodeID v) {
       boundary = _state.cluster(v) != from;
       return boundary;
     });
@@ -129,7 +135,7 @@ private:
     const BlockID to = local.ratings.execute(upper_bound, [&](auto &ratings) {
       // Rescan the prefix on boundary nodes so that interior nodes never enter the rating map.
       const auto collect = [&](auto add_rating) {
-        _graph.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
+        row.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight weight) {
           add_rating(_state.cluster(v), weight);
         });
       };
@@ -151,7 +157,7 @@ private:
       return selected;
     });
 
-    if (to != from && _state.commit(_graph, u, from, to, u_weight)) {
+    if (to != from && _state.commit(row, u, from, to, u_weight)) {
       ++local.stats.moved;
     }
   }

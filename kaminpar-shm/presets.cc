@@ -75,10 +75,7 @@ std::unordered_set<std::string> get_preset_names() {
 
 Context create_default_context() {
   return {
-      .compression =
-          {
-              .enabled = false,
-          },
+      .compression = {},
       .node_ordering = NodeOrdering::DEGREE_BUCKETS,
       .edge_ordering = EdgeOrdering::NATURAL,
       .partitioning = {},
@@ -160,6 +157,8 @@ Context create_eco_context() {
 
 Context create_strong_context() {
   Context ctx = create_default_context();
+  // Two-way flow needs CSR on the finest level.
+  ctx.compression.enabled = false;
 
   ctx.refinement.algorithms = {
       RefinementAlgorithm::OVERLOAD_BALANCER,
@@ -225,6 +224,8 @@ Context create_largek_eco_context() {
 
 Context create_largek_strong_context() {
   Context ctx = create_default_context();
+  // Two-way flow needs CSR on the finest level.
+  ctx.compression.enabled = false;
   use_four_round_pool(ctx);
 
   ctx.refinement.algorithms = {
@@ -273,7 +274,6 @@ Context create_noref_context() {
 namespace {
 
 inline Context terapartify_context(Context ctx) {
-  ctx.compression.enabled = true;
   ctx.partitioning.deep_initial_partitioning_mode = DeepInitialPartitioningMode::SEQUENTIAL;
   return ctx;
 }

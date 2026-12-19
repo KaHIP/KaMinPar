@@ -78,7 +78,9 @@ Graph rearrange_by_degree_buckets(CSRGraph &old_graph) {
   auto node_permutations = graph::rearrange_graph(nodes, edges, node_weights, edge_weights);
 
   KASSERT(
-      debug::validate_graph(n, nodes, edges, node_weights, edge_weights),
+      debug::validate_graph(
+          n, nodes.view(), edges.view(), node_weights.view(), edge_weights.view()
+      ),
       "graph permutation produced an invalid CSR graph",
       assert::heavy
   );
@@ -128,9 +130,6 @@ static void sort_by_compression(
       NodeID prev_adjacent_node = *edges_begin;
       NodeID *rot_begin = edges_begin;
 
-      EdgeWeight *rot_edge_weight_begin = edge_weights;
-      EdgeWeight *rot_edge_weight_end = edge_weights + 1;
-
       for (NodeID *iter = edges_begin + 1; iter != edges_end; ++iter) {
         const NodeID adjacent_node = *iter;
 
@@ -149,15 +148,16 @@ static void sort_by_compression(
               );
 
               if (store_edge_weights) {
+                auto *weights_begin = edge_weights + (rot_begin - edges_begin);
+                auto *weights_end = edge_weights + (rot_end - edges_begin);
                 std::rotate(
-                    std::reverse_iterator<EdgeWeight *>(rot_edge_weight_end + 1),
-                    std::reverse_iterator<EdgeWeight *>(rot_edge_weight_end + 1) + interval_len,
-                    std::reverse_iterator<EdgeWeight *>(rot_edge_weight_begin)
+                    std::reverse_iterator<EdgeWeight *>(weights_end),
+                    std::reverse_iterator<EdgeWeight *>(weights_end) + interval_len,
+                    std::reverse_iterator<EdgeWeight *>(weights_begin)
                 );
               }
 
               rot_begin += interval_len;
-              rot_edge_weight_begin += interval_len;
             }
 
             interval_len = 1;
@@ -165,7 +165,6 @@ static void sort_by_compression(
         }
 
         prev_adjacent_node = adjacent_node;
-        rot_edge_weight_end++;
       }
     };
   };
@@ -201,7 +200,8 @@ static void sort_by_compression(
 
     for (NodeID i = 0; i < part_count; ++i) {
       NodeID *part_edges = edges_begin + i * CompressedGraph::kHighDegreePartLength;
-      EdgeWeight *part_edge_weights = edge_weights + i * CompressedGraph::kHighDegreePartLength;
+      EdgeWeight *part_edge_weights =
+          store_edge_weights ? edge_weights + i * CompressedGraph::kHighDegreePartLength : nullptr;
 
       const bool last_part = i + 1 == part_count;
       NodeID part_length = last_part ? last_part_length : CompressedGraph::kHighDegreePartLength;

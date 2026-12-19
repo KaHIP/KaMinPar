@@ -1,6 +1,8 @@
 /*******************************************************************************
  * @file:   shm_compressed_binary_io_test.cc
  ******************************************************************************/
+#include <algorithm>
+#include <array>
 #include <fstream>
 #include <memory>
 #include <utility>
@@ -60,6 +62,29 @@ TEST(ShmCompressedBinaryIOTest, roundtrips_serial_and_parallel_compression_with_
     ASSERT_TRUE(read);
     expect_graph_eq(*read, expected);
   }
+}
+
+TEST(ShmCompressedBinaryIOTest, roundtrips_large_arrays_with_uneven_copy_boundaries) {
+  // Each serialized array exceeds 1 MiB, with different element widths.
+  constexpr NodeID n = 350003;
+  CompressedGraphBuilder builder(n, 4 * n, true, false);
+  for (NodeID u = 0; u < n; ++u) {
+    std::array<NodeID, 4> row{(u + 1) % n, (u + 7) % n, (u + n - 7) % n, (u + n - 1) % n};
+    builder.add_node(row);
+    builder.add_node_weight(u, 1 + u % 113);
+  }
+  const auto graph = builder.build();
+  const auto &expected = graph.compressed_graph();
+  TempFile file(".compressed");
+  io::compressed_binary::write(file.string(), expected);
+  const auto read = io::compressed_binary::read(file.string());
+  ASSERT_TRUE(read);
+  const auto &actual = read->compressed_graph();
+  EXPECT_TRUE(std::ranges::equal(expected.raw_node_weights(), actual.raw_node_weights()));
+  EXPECT_TRUE(std::ranges::equal(expected.raw_compressed_edges(), actual.raw_compressed_edges()));
+  ASSERT_EQ(expected.raw_nodes().size(), actual.raw_nodes().size());
+  for (NodeID u = 0; u <= n; ++u)
+    ASSERT_EQ(expected.raw_nodes()[u], actual.raw_nodes()[u]);
 }
 
 TEST(ShmCompressedBinaryIOTest, rejects_terminal_offsets_before_or_after_encoded_data) {

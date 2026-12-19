@@ -7,7 +7,9 @@
  ******************************************************************************/
 #pragma once
 
+#include <algorithm>
 #include <span>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -26,6 +28,17 @@
 #include "kaminpar-common/timer.h"
 
 namespace kaminpar::shm {
+
+// A degree fetcher that also exposes validated CSR offsets for chunking.
+struct CSRRowDegrees {
+  std::span<const EdgeID> offsets;
+  NodeID operator()(NodeID u) const {
+    return static_cast<NodeID>(offsets[u + 1] - offsets[u]);
+  }
+};
+
+// A contiguous source can fill an entire chunk starting at a row's first edge.
+struct CSRChunkDegrees : CSRRowDegrees {};
 
 namespace {
 
@@ -50,48 +63,79 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
   // length of the compressed neighborhoods of the previous chunks is determined.
 
   // First step: Create the chunks such that each chunk has about the same number of edges.
-  // @TODO: Parallelize
-  constexpr std::size_t kNumChunks = 5000;
-  const EdgeID max_chunk_order = num_edges / kNumChunks;
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+  using Degrees = std::remove_cvref_t<DegreeFetcher>;
+  constexpr bool kReadChunks = !kHasEdgeWeights && std::is_same_v<Degrees, CSRChunkDegrees>;
+  constexpr bool kUseOffsets =
+      kReadChunks || (!kHasEdgeWeights && std::is_same_v<Degrees, CSRRowDegrees>);
+#else
+  constexpr bool kReadChunks = false;
+  constexpr bool kUseOffsets = false;
+#endif
+  const EdgeID max_chunk_order =
+      kUseOffsets ? std::clamp<EdgeID>(
+                        num_edges / (12 * tbb::this_task_arena::max_concurrency()), 4096, 65536
+                    )
+                  : num_edges / 5000;
   std::vector<std::pair<NodeID, NodeID>> chunks;
 
-  NodeID max_degree = 0;
+  // A worker buffers the encoded chunk plus either a single row or one
+  // contiguous chunk of input. Only a singleton can exceed the chunk limit.
+  EdgeID max_buffered_edges = kUseOffsets ? 0 : max_chunk_order;
   NodeID max_chunk_size = 0;
   TIMED_SCOPE("Compute chunks") {
-    NodeID cur_chunk_start = 0;
-    EdgeID cur_chunk_order = 0;
-
-    for (NodeID u = 0; u < num_nodes; ++u) {
-      const NodeID degree = fetch_degree(u);
-
-      max_degree = std::max(max_degree, degree);
-      cur_chunk_order += degree;
-
-      if (cur_chunk_order >= max_chunk_order) {
-        // If there is a node whose neighborhood is larger than the chunk size limit, create a chunk
-        // consisting only of this node.
-        const bool singleton_chunk = cur_chunk_start == u;
-        if (singleton_chunk) {
-          chunks.emplace_back(cur_chunk_start, u + 1);
-          max_chunk_size = std::max<NodeID>(max_chunk_size, 1);
-
-          cur_chunk_start = u + 1;
-          cur_chunk_order = 0;
-          continue;
-        }
-
-        chunks.emplace_back(cur_chunk_start, u);
-        max_chunk_size = std::max<NodeID>(max_chunk_size, u - cur_chunk_start);
-
-        cur_chunk_start = u;
-        cur_chunk_order = degree;
+    if constexpr (kUseOffsets) {
+      // The offsets are already a prefix sum. Locate the next chunk by
+      // binary search instead of visiting every vertex a second time.
+      const auto offsets = fetch_degree.offsets;
+      constexpr NodeID kMaxRows = 8192;
+      for (NodeID u = 0; u < num_nodes;) {
+        const NodeID limit = u + std::min<NodeID>(num_nodes - u, kMaxRows);
+        const EdgeID stop = offsets[u] + std::min(max_chunk_order, num_edges - offsets[u]);
+        const auto first = offsets.begin() + u;
+        const auto last = std::upper_bound(first + 1, offsets.begin() + limit + 1, stop);
+        const NodeID rows = std::max<NodeID>(1, last - first - 1);
+        chunks.emplace_back(u, u + rows);
+        max_chunk_size = std::max(max_chunk_size, rows);
+        max_buffered_edges = std::max(max_buffered_edges, offsets[u + rows] - offsets[u]);
+        u += rows;
       }
-    }
+    } else {
+      NodeID cur_chunk_start = 0;
+      EdgeID cur_chunk_order = 0;
 
-    // If the last chunk is smaller than the chunk size limit, add it explicitly.
-    if (cur_chunk_start != num_nodes) {
-      chunks.emplace_back(cur_chunk_start, num_nodes);
-      max_chunk_size = std::max<NodeID>(max_chunk_size, num_nodes - cur_chunk_start);
+      for (NodeID u = 0; u < num_nodes; ++u) {
+        const NodeID degree = fetch_degree(u);
+
+        max_buffered_edges = std::max<EdgeID>(max_buffered_edges, degree);
+        cur_chunk_order += degree;
+
+        if (cur_chunk_order >= max_chunk_order) {
+          // If there is a node whose neighborhood is larger than the chunk size limit, create a
+          // chunk consisting only of this node.
+          const bool singleton_chunk = cur_chunk_start == u;
+          if (singleton_chunk) {
+            chunks.emplace_back(cur_chunk_start, u + 1);
+            max_chunk_size = std::max<NodeID>(max_chunk_size, 1);
+
+            cur_chunk_start = u + 1;
+            cur_chunk_order = 0;
+            continue;
+          }
+
+          chunks.emplace_back(cur_chunk_start, u);
+          max_chunk_size = std::max<NodeID>(max_chunk_size, u - cur_chunk_start);
+
+          cur_chunk_start = u;
+          cur_chunk_order = degree;
+        }
+      }
+
+      // If the last chunk is smaller than the chunk size limit, add it explicitly.
+      if (cur_chunk_start != num_nodes) {
+        chunks.emplace_back(cur_chunk_start, num_nodes);
+        max_chunk_size = std::max<NodeID>(max_chunk_size, num_nodes - cur_chunk_start);
+      }
     }
   };
 
@@ -108,20 +152,19 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
       kHasEdgeWeights,
       MaxSizeVector<std::pair<NodeID, EdgeWeight>>,
       MaxSizeVector<NodeID>>;
-  const std::size_t max_capacity = std::max<std::size_t>(max_chunk_order, max_degree);
   tbb::enumerable_thread_specific<Neighbourhood> neighbourhood_ets([&] {
-    return Neighbourhood(max_capacity);
+    return Neighbourhood(max_buffered_edges);
   });
 
   using CompressedEdgesBuilder = kaminpar::CompressedEdgesBuilder<NodeID, EdgeID, EdgeWeight>;
   tbb::enumerable_thread_specific<CompressedEdgesBuilder> edges_builder_ets([&] {
     return CompressedEdgesBuilder(
-        CompressedEdgesBuilder::degree_tag, num_nodes, max_degree, kHasEdgeWeights
+        CompressedEdgesBuilder::degree_tag, num_nodes, max_buffered_edges, kHasEdgeWeights
     );
   });
 
   const std::size_t num_threads = tbb::this_task_arena::max_concurrency();
-  ConcurrentCircularVectorMutex<NodeID, EdgeID> buffer(num_threads);
+  ConcurrentCircularVectorMutex<NodeID, std::size_t> buffer(num_threads);
 
   // Third step: Compress the chunks in parallel.
   tbb::parallel_for<NodeID>(0, chunks.size(), [&](const auto) {
@@ -133,24 +176,48 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
     const NodeID chunk = buffer.next();
     const auto [start, end] = chunks[chunk];
 
-    // Compress the neighborhoods of the nodes in the fetched chunk.
-    for (NodeID u = start; u < end; ++u) {
-      const NodeID degree = fetch_degree(u);
-      if (neighbourhood.size() < degree) {
-        neighbourhood.resize(degree);
+    try {
+      if constexpr (kReadChunks) {
+        const auto nodes = fetch_degree.offsets;
+        const EdgeID first = nodes[start];
+        const EdgeID count = nodes[end] - first;
+        if (neighbourhood.size() < count) {
+          neighbourhood.resize(count);
+        }
+        NeighbourhoodView values(neighbourhood.begin(), count);
+        if (count > 0) {
+          fetch_neighborhood(start, values);
+        }
+        for (NodeID u = start; u < end; ++u) {
+          auto row = values.subspan(nodes[u] - first, nodes[u + 1] - nodes[u]);
+          offsets.push_back(edges_builder.add(u, row));
+        }
+      } else {
+        for (NodeID u = start; u < end; ++u) {
+          const NodeID degree = fetch_degree(u);
+          if (neighbourhood.size() < degree) {
+            neighbourhood.resize(degree);
+          }
+          NeighbourhoodView neighborhood_view(neighbourhood.begin(), degree);
+          fetch_neighborhood(u, neighborhood_view);
+          offsets.push_back(edges_builder.add(u, neighborhood_view));
+          if constexpr (!kUseOffsets) {
+            neighbourhood.clear();
+          }
+        }
       }
-
-      NeighbourhoodView neighborhood_view(neighbourhood.begin(), degree);
-      fetch_neighborhood(u, neighborhood_view);
-
-      const EdgeID local_offset = edges_builder.add(u, neighborhood_view);
-      offsets.push_back(local_offset);
-      neighbourhood.clear();
+    } catch (...) {
+      // next() reserved this chunk's slot. Release it before propagating
+      // e.g. an invalid endpoint, or subsequent chunks can wait forever.
+      (void)buffer.fetch_and_update(chunk, 0);
+      throw;
     }
 
     // Wait for the threads that process previous chunks to finish as well.
-    const EdgeID compressed_neighborhoods_size = edges_builder.size();
-    const EdgeID offset = buffer.fetch_and_update(chunk, compressed_neighborhoods_size);
+    const std::size_t chunk_size = edges_builder.size();
+    const std::size_t offset = buffer.fetch_and_update(chunk, chunk_size);
+    // Check after releasing our slot, before a wrapped offset could overwrite an earlier chunk.
+    checked_compressed_offset<EdgeID>(offset + chunk_size);
 
     // Store the offset into the compressed edge array for each node in the chunk and copy the
     // compressed neighborhoods into the actual compressed edge array.
@@ -160,7 +227,7 @@ template <bool kHasEdgeWeights, typename DegreeFetcher, typename NeighborhoodFet
     }
     offsets.clear();
 
-    builder.add_compressed_edges(offset, edges_builder.size(), edges_builder.compressed_data());
+    builder.add_compressed_edges(offset, chunk_size, edges_builder.compressed_data());
     builder.record_local_statistics(
         edges_builder.max_degree(),
         edges_builder.total_edge_weight(),
@@ -260,7 +327,6 @@ public:
         _cur_edge(0),
         _compressed_neighborhoods_builder(num_nodes, num_edges, has_edge_weights) {
     if (has_node_weights) {
-      _total_node_weight = num_nodes;
       _node_weights.resize(num_nodes, static_cast<NodeWeight>(1), static_array::seq);
     }
   }
@@ -312,10 +378,9 @@ public:
     KASSERT(node < _num_nodes, "Node ID out of bounds");
     KASSERT(weight > 0, "Node weight must be positive");
 
-    // Node weights are initialized with 1, so we need to subtract 1 from the total node weight
-    _total_node_weight -= 1;
-
-    _total_node_weight += weight;
+    // Summing weights here would include the default weights of unread nodes
+    // and could overflow before the reader has validated the total.
+    _unit_node_weights &= weight == 1;
     _node_weights[node] = weight;
   }
 
@@ -323,11 +388,8 @@ public:
     KASSERT(_cur_node == _num_nodes, "Not all nodes have been added");
     KASSERT(_cur_edge == _num_edges, "Not all edges have been added");
 
-    if (_has_node_weights) {
-      const bool unit_node_weights = std::cmp_equal(_total_node_weight, _num_nodes);
-      if (unit_node_weights) {
-        _node_weights.free();
-      }
+    if (_has_node_weights && _unit_node_weights) {
+      _node_weights.free();
     }
 
     return Graph(
@@ -348,7 +410,7 @@ private:
   [[maybe_unused]] EdgeID _cur_edge;
   CompressedNeighborhoodsBuilder _compressed_neighborhoods_builder;
   std::vector<std::pair<NodeID, EdgeWeight>> _neighborhood;
-  NodeWeight _total_node_weight;
+  bool _unit_node_weights = true;
   StaticArray<NodeWeight> _node_weights;
 };
 
@@ -390,7 +452,7 @@ public:
     edges_builder.reset();
 
     edges_builder.add(node, neighbors);
-    _offsets[node + 1] = edges_builder.size();
+    _offsets[node + 1] = checked_compressed_offset<EdgeID>(edges_builder.size());
   }
 
   void
@@ -402,7 +464,7 @@ public:
     edges_builder.reset();
 
     edges_builder.add(node, neighborhood);
-    _offsets[node + 1] = edges_builder.size();
+    _offsets[node + 1] = checked_compressed_offset<EdgeID>(edges_builder.size());
   }
 
   void register_neighborhood(
@@ -434,7 +496,7 @@ public:
       edges_builder.add(node, std::span<std::pair<NodeID, EdgeWeight>>(neighborhood));
     }
 
-    _offsets[node + 1] = edges_builder.size();
+    _offsets[node + 1] = checked_compressed_offset<EdgeID>(edges_builder.size());
   }
 
   void register_neighborhoods(
@@ -458,7 +520,7 @@ public:
       edges_builder.reset();
 
       edges_builder.add(cur_node, neighborhood);
-      _offsets[cur_node + 1] = edges_builder.size();
+      _offsets[cur_node + 1] = checked_compressed_offset<EdgeID>(edges_builder.size());
     }
   }
 
@@ -470,6 +532,9 @@ public:
     parallel::prefix_sum(_offsets.begin(), _offsets.end(), _offsets.begin());
 
     tbb::parallel_for<NodeID>(0, _num_nodes, [&](const NodeID node) {
+      if (_offsets[node + 1] < _offsets[node]) [[unlikely]] {
+        throw CompressedOffsetOverflow();
+      }
       _builder.add_node(node, _offsets[node]);
     });
   }

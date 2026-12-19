@@ -767,9 +767,7 @@ std::optional<Graph> read_graph(
   try {
     const bool sorted = ordering == NodeOrdering::IMPLICIT_DEGREE_BUCKETS;
     if (compress && parallel) {
-      LOG_WARNING << "On-the-fly parallel compression is not implement for METIS graphs. This will "
-                     "use extra memory.";
-
+      // Only the sequential METIS reader compresses rows as it reads them.
       Graph graph = csr_read_parallel(filename, sorted);
       return parallel_compress(graph.csr_graph());
     } else if (compress) {
@@ -779,6 +777,9 @@ std::optional<Graph> read_graph(
     } else {
       return csr_read(filename, sorted);
     }
+  } catch (const CompressedOffsetOverflow &error) {
+    LOG_ERROR << error.what();
+    return std::nullopt;
   } catch (const IOException &) {
     return std::nullopt;
   }

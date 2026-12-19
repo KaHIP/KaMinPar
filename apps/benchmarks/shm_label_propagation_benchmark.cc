@@ -87,14 +87,8 @@ int main(int argc, char *argv[]) {
   ctx.compression.setup(*graph);
   ctx.partition.setup(*graph, k, epsilon);
 
-  if (ctx.node_ordering == NodeOrdering::DEGREE_BUCKETS) {
-    if (ctx.compression.enabled) {
-      LOG_WARNING << "A compressed graph cannot be rearranged by degree buckets. Disabling "
-                     "degree bucket ordering!";
-      ctx.node_ordering = NodeOrdering::NATURAL;
-    } else if (!graph->sorted()) {
-      graph = graph::rearrange_by_degree_buckets(graph->csr_graph());
-    }
+  if (ctx.node_ordering == NodeOrdering::DEGREE_BUCKETS && graph->is_csr() && !graph->sorted()) {
+    graph = graph::rearrange_by_degree_buckets(graph->csr_graph());
   }
   if (graph->sorted()) {
     const NodeID num_isolated_nodes = graph::count_isolated_nodes(*graph);

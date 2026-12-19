@@ -37,6 +37,7 @@ template <typename T> [[nodiscard]] std::span<T> to_span(StaticArray<T> &array) 
 void is_correctly_compressed(const CSRGraph &graph, const CompressedGraph &compressed_graph) {
   ASSERT_EQ(graph.n(), compressed_graph.n());
   ASSERT_EQ(graph.m(), compressed_graph.m());
+  EXPECT_EQ(graph.max_degree(), compressed_graph.max_degree());
   ASSERT_EQ(graph.is_node_weighted(), compressed_graph.is_node_weighted());
   ASSERT_EQ(graph.is_edge_weighted(), compressed_graph.is_edge_weighted());
   ASSERT_EQ(graph.sorted(), compressed_graph.sorted());
@@ -94,6 +95,122 @@ TEST(CompressedGraphBuilderTest, csr_compress_test) {
 TEST(CompressedGraphBuilderTest, parallel_csr_graph_compress_test) {
   test_graph_compression([](const CSRGraph &graph) { return parallel_compress(graph); });
 }
+
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+TEST(CompressedGraphBuilderTest, ReusedRowsPreserveIntervalsLimitsAndEarlyExit) {
+  for (const NodeID degree : {0, 1, 2, 3, 4, 17, 18, 19, 63, 64, 65, 254, 255, 256, 257}) {
+    // Alternate runs and residual gaps. The last group and the last
+    // interval can both end in the middle of a SIMD register.
+    constexpr NodeID n = 1024;
+    std::vector<EdgeID> offsets(n + 1);
+    std::vector<NodeID> edges;
+    for (NodeID i = 0; i < degree; ++i) {
+      edges.push_back(1 + 8 * (i / 4) + (i % 4 == 3 ? 5 : i % 4));
+    }
+    offsets[1] = degree;
+    for (NodeID u = 1, i = 0; u < n; ++u) {
+      if (i < degree && edges[i] == u) {
+        edges.push_back(0);
+        ++i;
+      }
+      offsets[u + 1] = edges.size();
+    }
+    const auto graph = parallel_compress(offsets, edges, {}, {});
+    const auto &compressed = graph.compressed_graph();
+    std::vector<NodeID> expected;
+    compressed.adjacent_nodes(0, [&](const NodeID v) { expected.push_back(v); });
+    ASSERT_EQ(expected.size(), degree);
+    compressed.with_decoded_row(0, degree, [&](const auto &row) {
+      std::vector<NodeID> visited;
+      row.adjacent_nodes(0, degree / 2 + 1, [&](const NodeID v) { visited.push_back(v); });
+      ASSERT_EQ(visited.size(), std::min(degree, degree / 2 + 1));
+      EXPECT_TRUE(std::equal(visited.begin(), visited.end(), expected.begin()));
+      visited.clear();
+      row.adjacent_nodes(0, [&](const NodeID v) {
+        visited.push_back(v);
+        return visited.size() == 17;
+      });
+      ASSERT_EQ(visited.size(), std::min(degree, NodeID{17}));
+      EXPECT_TRUE(std::equal(visited.begin(), visited.end(), expected.begin()));
+      visited.clear();
+      row.adjacent_nodes(0, [&](const NodeID v, const EdgeWeight w) {
+        EXPECT_EQ(w, 1);
+        visited.push_back(v);
+      });
+      EXPECT_EQ(visited, expected);
+    });
+  }
+}
+
+TEST(CompressedGraphBuilderTest, AdaptiveChunkCanContainManySmallCallbackRows) {
+  // The maximum degree is one, but the worker's encoded scratch buffer must
+  // hold the sum of all the rows in a chunk.
+  constexpr NodeID n = 300000;
+  const auto graph = parallel_compress(
+      n,
+      n,
+      [](NodeID) -> NodeID { return 1; },
+      [](const NodeID u, std::span<NodeID> row) { row[0] = u ^ 1; },
+      {},
+      false
+  );
+  const auto &compressed = graph.compressed_graph();
+  ASSERT_EQ(compressed.m(), n);
+  for (NodeID u = 0; u < n; ++u) {
+    ASSERT_EQ(compressed.degree(u), 1);
+    compressed.adjacent_nodes(u, [&](const NodeID v) { EXPECT_EQ(v, u ^ 1); });
+  }
+}
+
+TEST(CompressedGraphBuilderTest, AdaptiveChunkBoundariesWithEmptyRowsAndOversizedHub) {
+  // Empty chunks, repeated offsets and one neighborhood larger than an entire chunk.
+  constexpr NodeID n = 100000;
+  constexpr NodeID hub = 12000;
+  constexpr NodeID leaves = 70000;
+  std::vector<EdgeID> offsets(n + 1);
+  std::vector<NodeID> edges;
+  for (NodeID u = 0; u < n; ++u) {
+    if (u == hub) {
+      for (NodeID i = leaves; i > 0; --i)
+        edges.push_back(hub + i);
+    } else if (u > hub && u <= hub + leaves) {
+      edges.push_back(hub);
+    }
+    offsets[u + 1] = edges.size();
+  }
+  const auto graph = parallel_compress(offsets, edges, {}, {});
+  const auto &compressed = graph.compressed_graph();
+  ASSERT_EQ(compressed.m(), 2 * leaves);
+  EXPECT_EQ(compressed.max_degree(), leaves);
+  compressed.with_decoded_row(hub, leaves, [&](const auto &row) {
+    // Cross a part boundary, stop early, then revisit the complete hub.
+    constexpr NodeID stop = CompressedGraph::kHighDegreePartLength + 1;
+    NodeID seen = 0;
+    row.adjacent_nodes(hub, leaves / 2 + 1, [&](const NodeID v) {
+      ++seen;
+      EXPECT_EQ(v, hub + seen);
+      return seen == stop;
+    });
+    ASSERT_EQ(seen, stop);
+    seen = 0;
+    row.adjacent_nodes(hub, [&](const NodeID v, const EdgeWeight w) {
+      ++seen;
+      EXPECT_EQ(v, hub + seen);
+      EXPECT_EQ(w, 1);
+    });
+    EXPECT_EQ(seen, leaves);
+  });
+  for (NodeID u = 0; u < n; ++u) {
+    ASSERT_EQ(compressed.degree(u), offsets[u + 1] - offsets[u]);
+    NodeID i = 0;
+    compressed.adjacent_nodes(u, [&](const NodeID v) {
+      ++i;
+      EXPECT_EQ(v, u == hub ? hub + i : hub);
+    });
+    ASSERT_EQ(i, compressed.degree(u));
+  }
+}
+#endif
 
 TEST(CompressedGraphBuilderTest, parallel_csr_compress_test) {
   test_graph_compression([](CSRGraph &graph) {

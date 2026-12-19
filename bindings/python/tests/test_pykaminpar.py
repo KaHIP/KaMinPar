@@ -79,6 +79,12 @@ def test_load_graph():
 @pytest.mark.parametrize("filename,file_format", graphs)
 def test_graph_interface(filename, file_format):
     graph = kaminpar.load_graph(filename, file_format)
+    assert graph.is_compressed()
+    csr = kaminpar.load_graph(filename, file_format, compress=False)
+    assert not csr.is_compressed()
+    assert all(
+        sorted(graph.neighbors(u)) == sorted(csr.neighbors(u)) for u in range(graph.n())
+    )
 
     assert graph.n() == 1024
     assert graph.m() == 8226

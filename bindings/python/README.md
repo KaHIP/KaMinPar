@@ -29,8 +29,8 @@ import kaminpar
 # Initialize the KaMinPar algorithm with one thread and the default settings.
 instance = kaminpar.KaMinPar(num_threads=1, ctx=kaminpar.default_context())
 
-# Load a graph stored in METIS format from disk, which can be optionally compressed during IO.
-graph = kaminpar.load_graph("hyperlink.metis", kaminpar.GraphFileFormat.METIS, compress=False)
+# Load a compressed graph from METIS input. Pass compress=False to keep CSR.
+graph = kaminpar.load_graph("hyperlink.metis", kaminpar.GraphFileFormat.METIS)
 
 # Partition the graph into four blocks using imbalance factor 3%.
 partition = instance.compute_partition(graph, k=4, eps=0.03)

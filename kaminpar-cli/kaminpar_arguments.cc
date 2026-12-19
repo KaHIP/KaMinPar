@@ -43,8 +43,13 @@ void create_all_options(CLI::App *app, Context &ctx) {
 CLI::Option_group *create_graph_compression_options(CLI::App *app, Context &ctx) {
   auto *compression = app->add_option_group("Graph Compression");
 
-  compression->add_flag("-c,--compress", ctx.compression.enabled, "Enable graph compression.")
-      ->capture_default_str();
+  compression
+      ->add_flag(
+          "-c,--compress,--no-compress{false}",
+          ctx.compression.enabled,
+          "Compress the input graph by default. Use --no-compress for CSR."
+      )
+      ->default_str(ctx.compression.enabled ? "true" : "false");
 
   return compression;
 }
@@ -148,7 +153,7 @@ CLI::Option_group *create_partitioning_rearrangement_options(CLI::App *app, Cont
       ->transform(CLI::CheckedTransformer(get_node_orderings()).description(""))
       ->description(R"(Criteria by which the nodes of the graph are sorted and rearranged:
   - natural:              Keep the node order of the graph (do not rearrange).
-  - deg-buckets:          Sort the nodes by degree bucket and rearrange accordingly.
+  - deg-buckets:          Rearrange CSR nodes by degree bucket. Compressed input keeps its order.
   - external-deg-buckets: Sort the nodes by degree bucket and rearrange accordingly during IO (slower IO, but reduces RAM usage).
   - implicit-deg-buckets: Nodes of the input graph are already stored in degree bucket order.)")
       ->capture_default_str();

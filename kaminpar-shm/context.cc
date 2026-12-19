@@ -123,6 +123,8 @@ void PartitionContext::setup_min_block_weights(std::vector<BlockWeight> min_bloc
 }
 
 void GraphCompressionContext::setup(const Graph &graph) {
+  // A solver can alternate between borrowed CSR and compressed copies.
+  *this = GraphCompressionContext{.enabled = enabled, .is_compressed = graph.is_compressed()};
   high_degree_encoding = CompressedGraph::kHighDegreeEncoding;
   high_degree_threshold = CompressedGraph::kHighDegreeThreshold;
   high_degree_part_length = CompressedGraph::kHighDegreePartLength;
@@ -130,7 +132,7 @@ void GraphCompressionContext::setup(const Graph &graph) {
   interval_length_treshold = CompressedGraph::kIntervalLengthTreshold;
   streamvbyte_encoding = CompressedGraph::kStreamVByteEncoding;
 
-  if (enabled) {
+  if (is_compressed) {
     const auto &compressed_graph = graph.compressed_graph();
     compression_ratio = compressed_graph.compression_ratio();
     size_reduction = compressed_graph.size_reduction();
@@ -457,11 +459,14 @@ const char *yn(const bool value, const char *yes = "yes", const char *no = "no")
 } // namespace
 
 std::ostream &operator<<(std::ostream &out, const Context &ctx) {
+  const auto ordering =
+      ctx.compression.is_compressed && ctx.node_ordering == NodeOrdering::DEGREE_BUCKETS
+          ? NodeOrdering::NATURAL
+          : ctx.node_ordering;
   out << "Threads:                      " << ctx.parallel.num_threads << "\n";
   out << "Seed:                         " << Random::get_seed() << "\n";
-  out << "Graph:                        " << ctx.debug.graph_name
-      << " [node ordering: " << ctx.node_ordering << "] [edge ordering: " << ctx.edge_ordering
-      << "]\n";
+  out << "Graph:                        " << ctx.debug.graph_name << " [node ordering: " << ordering
+      << "] [edge ordering: " << ctx.edge_ordering << "]\n";
   out << ctx.partition;
 
   cio::print_delimiter("Graph Compression", '-');
@@ -548,15 +553,23 @@ std::ostream &operator<<(std::ostream &out, const PartitioningContext &p_ctx) {
 }
 
 std::ostream &operator<<(std::ostream &out, const GraphCompressionContext &c_ctx) {
-  out << "Enabled:                      " << yn(c_ctx.enabled) << "\n";
+  out << "Enabled:                      " << yn(c_ctx.is_compressed) << "\n";
 
-  if (c_ctx.enabled) {
+  if (c_ctx.is_compressed) {
     out << "Compression Scheme:           Gap Encoding + ";
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+    out << "AdaptiveGap (unweighted), StreamVByte (weighted)\n";
+#elif defined(KAMINPAR_COMPRESSION_ANCHOR)
+    out << "StreamVByte with unweighted anchor\n";
+#elif defined(KAMINPAR_COMPRESSION_PREFIX)
+    out << "PrefixVarint\n";
+#else
     if (c_ctx.streamvbyte_encoding) {
       out << "StreamVByte Encoding\n";
     } else {
       out << "VarInt Encoding\n";
     }
+#endif
 
     out << "  High Degree Encoding:       " << yn(c_ctx.high_degree_encoding) << "\n";
     if (c_ctx.high_degree_encoding) {
@@ -568,7 +581,7 @@ std::ostream &operator<<(std::ostream &out, const GraphCompressionContext &c_ctx
       out << "    Length Threshold:         " << c_ctx.interval_length_treshold << "\n";
     }
 
-    out << "Compresion Ratio:             " << c_ctx.compression_ratio
+    out << "Compression Ratio:            " << c_ctx.compression_ratio
         << " [size reduction: " << (c_ctx.size_reduction / (float)(1024 * 1024)) << " MiB]" << "\n";
     out << "  High Degree Node Count:     " << c_ctx.num_high_degree_nodes << "\n";
     out << "  High Degree Part Count:     " << c_ctx.num_high_degree_parts << "\n";

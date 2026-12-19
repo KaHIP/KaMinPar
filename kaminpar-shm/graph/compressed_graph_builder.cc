@@ -39,9 +39,7 @@ Graph compress(const CSRGraph &graph) {
 }
 
 Graph parallel_compress(const CSRGraph &graph) {
-  const auto fetch_degree = [&](const NodeID u) {
-    return graph.degree(u);
-  };
+  const CSRRowDegrees fetch_degree{graph.raw_nodes().view()};
 
   if (graph.is_edge_weighted()) {
     using Edge = std::pair<NodeID, EdgeWeight>;
@@ -62,17 +60,10 @@ Graph parallel_compress(const CSRGraph &graph) {
     );
   } else {
     const auto fetch_neighborhood = [&](const NodeID u, std::span<NodeID> neighborhood) {
-      // Fill the provided neighborhood array via memcpy since we know the layout of the graph to
-      // compress. Alternatively, copy the neighbors one-by-one as follows:
-      //
-      // NodeID i = 0;
-      // graph.adjacent_nodes(u, [&](const NodeID u) { neighborhood[i++] = u; });
-      //
-
-      const NodeID *raw_edges = graph.raw_edges().data();
-      std::memcpy(
-          neighborhood.data(), raw_edges + graph.first_edge(u), graph.degree(u) * sizeof(NodeID)
-      );
+      if (!neighborhood.empty()) {
+        const NodeID *begin = graph.raw_edges().data() + graph.first_edge(u);
+        std::memcpy(neighborhood.data(), begin, neighborhood.size_bytes());
+      }
     };
 
     return parallel_compress(
@@ -133,9 +124,7 @@ Graph parallel_compress(
   const NodeID n = nodes.size() - 1;
   const EdgeID m = edges.size();
 
-  const auto fetch_degree = [&](const NodeID u) {
-    return nodes[u + 1] - nodes[u];
-  };
+  const CSRRowDegrees fetch_degree{nodes};
 
   const bool store_edge_weights = !edge_weights.empty();
   if (store_edge_weights) {
@@ -155,9 +144,9 @@ Graph parallel_compress(
     );
   } else {
     const auto fetch_neighborhood = [&](const NodeID u, std::span<NodeID> neighborhood) {
-      const EdgeID begin = nodes[u];
-      const EdgeID end = nodes[u + 1];
-      std::memcpy(neighborhood.data(), edges.data() + begin, (end - begin) * sizeof(NodeID));
+      if (!neighborhood.empty()) {
+        std::memcpy(neighborhood.data(), edges.data() + nodes[u], neighborhood.size_bytes());
+      }
     };
 
     return parallel_compress(

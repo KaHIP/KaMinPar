@@ -7,6 +7,8 @@
  ******************************************************************************/
 #pragma once
 
+#include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -69,6 +71,27 @@ public:
   [[nodiscard]] const std::uint8_t *fetch_raw(const std::size_t position) const {
     require_available(position, 0);
     return _data + position;
+  }
+
+  // Copy a contiguous range without faulting the entire mapping into this
+  // process. pread leaves the file position alone when used by several workers.
+  void read_into(std::size_t offset, void *target, std::size_t bytes) const {
+    require_available(offset, bytes);
+    auto *next = static_cast<std::uint8_t *>(target);
+    while (bytes > 0) {
+      // Large buffers may exceed the size supported by a single pread.
+      const auto count = std::min<std::size_t>(bytes, 1u << 30);
+      const auto n = ::pread(_file, next, count, static_cast<off_t>(offset));
+      if (n < 0 && errno == EINTR) {
+        continue;
+      }
+      if (n <= 0) {
+        throw IOException("Failed to read binary graph data");
+      }
+      next += n;
+      offset += n;
+      bytes -= n;
+    }
   }
 
   void require_available(const std::size_t position, const std::size_t bytes) const {
