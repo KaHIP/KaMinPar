@@ -2,6 +2,7 @@
  * @file:   shm_parhip_io_test.cc
  * @brief:  Unit tests for shared-memory ParHiP graph IO.
  ******************************************************************************/
+#include <algorithm>
 #include <cstdint>
 #include <fstream>
 #include <limits>
@@ -14,6 +15,7 @@
 #include "kaminpar-io/graph_compression_binary.h"
 #include "kaminpar-io/kaminpar_io.h"
 #include "kaminpar-io/parhip_parser.h"
+#include "kaminpar-io/storage_selection.h"
 #include "kaminpar-io/util/binary_util.h"
 #include "tests/io/shm_io_helpers.h"
 
@@ -100,6 +102,12 @@ void write_direct_parhip(const std::string &filename, const GraphSnapshot &snaps
 }
 
 void expect_parhip_rejected(const std::string &filename) {
+  EXPECT_FALSE(io::read_graph_auto(filename, io::GraphFileFormat::PARHIP));
+  EXPECT_FALSE(
+      io::read_graph_auto(
+          filename, io::GraphFileFormat::PARHIP, io::GraphStoragePolicy::REQUIRE_COMPRESSION
+      )
+  );
   for (const bool compress : {false, true}) {
     for (const NodeOrdering ordering :
          {NodeOrdering::NATURAL, NodeOrdering::EXTERNAL_DEGREE_BUCKETS}) {
@@ -107,9 +115,29 @@ void expect_parhip_rejected(const std::string &filename) {
       EXPECT_FALSE(io::parhip::read_graph(filename, compress, ordering));
     }
   }
+  for (const auto order : {io::CompressionOrder::SHINGLE, io::CompressionOrder::BFS}) {
+    EXPECT_FALSE(io::parhip::read_compressed_graph(filename, order));
+  }
 }
 
 void expect_parhip_read_variants(const std::string &filename, const GraphSnapshot &expected) {
+  const auto automatic = io::read_graph_auto(filename, io::GraphFileFormat::PARHIP);
+  ASSERT_TRUE(automatic);
+  EXPECT_FALSE(automatic->is_compressed());
+  expect_graph_eq(*automatic, expected);
+
+  auto used_order = io::CompressionOrder::SHINGLE;
+  const auto compressed = io::read_graph_auto(
+      filename,
+      io::GraphFileFormat::PARHIP,
+      io::GraphStoragePolicy::REQUIRE_COMPRESSION,
+      &used_order
+  );
+  ASSERT_TRUE(compressed);
+  EXPECT_TRUE(compressed->is_compressed());
+  EXPECT_EQ(used_order, io::CompressionOrder::INPUT);
+  expect_graph_eq(*compressed, expected);
+
   for (const bool compress : {false, true}) {
     for (const NodeOrdering ordering :
          {NodeOrdering::NATURAL, NodeOrdering::EXTERNAL_DEGREE_BUCKETS}) {
@@ -122,6 +150,11 @@ void expect_parhip_read_variants(const std::string &filename, const GraphSnapsho
         expect_graph_eq(*graph, expected);
       }
     }
+  }
+  for (const auto order : {io::CompressionOrder::SHINGLE, io::CompressionOrder::BFS}) {
+    const auto graph = io::parhip::read_compressed_graph(filename, order);
+    ASSERT_TRUE(graph);
+    expect_graph_eq_by_unique_node_weight(*graph, expected);
   }
 }
 
@@ -153,6 +186,47 @@ TEST(ShmParhipIOTest, direct_fixtures_read_as_csr_and_compressed) {
   }
 }
 
+TEST(ShmParhipIOTest, automatic_storage_distinguishes_local_and_dispersed_bicliques) {
+  // Generate virtual bicliques without allocating the graph.
+  const auto choose = [](const NodeID n, const NodeID opposite_side, const bool regular) {
+    const auto degree = [&](const NodeID u) -> EdgeID {
+      return regular ? 32 : ((u & 64) ? 4 : 64);
+    };
+    const auto range = [&](const NodeID u) {
+      const EdgeID first = static_cast<EdgeID>(u) * 64;
+      return std::pair{first, first + degree(u)};
+    };
+    return io::choose_compression_order(
+        n, (regular ? 32u : 34u) * n, range, [&](const EdgeID e) -> NodeID {
+          const auto u = static_cast<NodeID>(e / 64);
+          return ((u ^ opposite_side) & ~(static_cast<NodeID>(degree(u)) - 1)) + e % 64;
+        }
+    );
+  };
+  constexpr NodeID n = 1u << 23;
+  EXPECT_EQ(choose(n, 128, false), io::CompressionOrder::INPUT);
+  EXPECT_EQ(choose(n, n / 2, false), io::CompressionOrder::SHINGLE);
+  EXPECT_EQ(choose(n, n / 2, true), io::CompressionOrder::BFS);
+  EXPECT_EQ(choose(1u << 19, 1u << 18, false), io::CompressionOrder::INPUT);
+}
+
+TEST(ShmParhipIOTest, mapped_probe_can_stop_before_fetching_distant_rows) {
+  constexpr NodeID n = 1u << 23;
+  unsigned rows = 0;
+  const auto order = io::choose_compression_order(
+      n,
+      32u * n,
+      [&](const NodeID u) {
+        ++rows;
+        return std::pair<EdgeID, EdgeID>{32u * u, 32u * u + 32};
+      },
+      [&](const EdgeID e) -> NodeID { return (e / 32) ^ (n / 2); },
+      [] { return true; }
+  );
+  EXPECT_EQ(order, io::CompressionOrder::INPUT);
+  EXPECT_EQ(rows, 8u);
+}
+
 TEST(ShmParhipIOTest, binary_reader_reads_unaligned_scalars) {
   TempFile file(".bin");
   constexpr std::uint64_t expected = 0x0123456789abcdefull;
@@ -179,6 +253,124 @@ TEST(ShmParhipIOTest, external_degree_bucket_read_preserves_weight_identified_gr
     EXPECT_EQ(graph->is_compressed(), compress);
     EXPECT_TRUE(graph->sorted());
     expect_graph_eq_by_unique_node_weight(*graph, expected);
+  }
+}
+
+TEST(ShmParhipIOTest, fallback_requires_both_isolates_and_concentrated_degree) {
+  // 512 leaves make exactly half the arcs incident to one hub. With 540
+  // vertices, exactly one twentieth of the vertices are isolated.
+  for (const NodeID n : {539u, 540u}) {
+    for (const bool extra_edge : {false, true}) {
+      GraphSnapshot input;
+      input.n = n;
+      input.m = 1024;
+      input.adjacency.resize(n);
+      for (NodeID u = 1; u <= 512; ++u) {
+        input.adjacency[0].push_back({u, 1});
+        input.adjacency[u].push_back({0, 1});
+      }
+      if (extra_edge) {
+        input.adjacency[1].push_back({2, 1});
+        input.adjacency[2].push_back({1, 1});
+        input.m += 2;
+      }
+      EXPECT_EQ(
+          io::use_degree_bucket_fallback(
+              n, input.m, [&](NodeID u) -> EdgeID { return input.adjacency[u].size(); }
+          ),
+          n == 540 && !extra_edge
+      );
+      for (const auto format : {io::GraphFileFormat::METIS, io::GraphFileFormat::PARHIP}) {
+        TempFile file;
+        io::write_graph(file.string(), format, make_graph(input));
+        const auto graph = io::read_graph_auto(file.string(), format);
+        ASSERT_TRUE(graph);
+        EXPECT_FALSE(graph->is_compressed());
+      }
+    }
+  }
+}
+
+TEST(ShmParhipIOTest, compression_order_preserves_weights_and_original_ids) {
+  const GraphSnapshot expected = weighted_test_snapshot();
+  for (const auto format :
+       {io::GraphFileFormat::PARHIP,
+        io::GraphFileFormat::METIS,
+        io::GraphFileFormat::METIS_PARALLEL}) {
+    TempFile file;
+    io::write_graph(file.string(), format, make_graph(expected));
+    for (const auto order : {io::CompressionOrder::SHINGLE, io::CompressionOrder::BFS}) {
+      auto graph = io::read_compressed_graph(file.string(), format, order);
+      ASSERT_TRUE(graph);
+      EXPECT_FALSE(graph->sorted());
+      expect_graph_eq_by_unique_node_weight(*graph, expected);
+      const auto &compressed = graph->compressed_graph();
+      for (NodeID u = 0; u < expected.n; ++u) {
+        EXPECT_EQ(
+            compressed.node_weight(compressed.map_original_node(u)), expected.node_weights[u]
+        );
+      }
+    }
+  }
+}
+
+TEST(ShmParhipIOTest, wide_frontier_and_shingle_ties_match_serial_orders) {
+  // A wide, reversed first frontier. Each child has two possible parents.
+  // A final component and an isolate exercise the restart and empty-row cases.
+  constexpr NodeID width = 9000;
+  GraphSnapshot input;
+  input.n = 2 * width + 4;
+  input.adjacency.resize(input.n);
+  const auto connect = [&](const NodeID u, const NodeID v) {
+    input.adjacency[u].push_back({v, 1});
+    input.adjacency[v].push_back({u, 1});
+    input.m += 2;
+  };
+  for (NodeID i = 0; i < width; ++i) {
+    connect(0, width - i);
+    connect(i + 1, width + i + 1);
+    connect(i + 1, width + 1 + (i + 1) % width);
+  }
+  connect(2 * width + 1, 2 * width + 2);
+  TempFile file(".parhip");
+  write_direct_parhip(file.string(), input);
+  for (const auto order : {io::CompressionOrder::SHINGLE, io::CompressionOrder::BFS}) {
+    std::vector<NodeID> serial;
+    if (order == io::CompressionOrder::SHINGLE) {
+      std::vector<NodeID> keys(input.n, kInvalidNodeID);
+      for (NodeID u = 0; u < input.n; ++u) {
+        serial.push_back(u);
+        for (const auto edge : input.adjacency[u]) {
+          keys[u] = std::min(keys[u], edge.target);
+        }
+      }
+      std::stable_sort(serial.begin(), serial.end(), [&](NodeID u, NodeID v) {
+        return keys[u] < keys[v];
+      });
+    } else {
+      std::vector<bool> seen(input.n);
+      for (NodeID root = 0; root < input.n; ++root) {
+        if (seen[root]) {
+          continue;
+        }
+        auto head = serial.size();
+        serial.push_back(root);
+        seen[root] = true;
+        for (; head < serial.size(); ++head) {
+          for (const auto edge : input.adjacency[serial[head]]) {
+            if (!seen[edge.target]) {
+              seen[edge.target] = true;
+              serial.push_back(edge.target);
+            }
+          }
+        }
+      }
+    }
+    const auto graph = io::read_compressed_graph(file.string(), io::GraphFileFormat::PARHIP, order);
+    ASSERT_TRUE(graph);
+    for (NodeID i = 0; i < input.n; ++i) {
+      ASSERT_EQ(graph->compressed_graph().map_original_node(serial[i]), i);
+    }
   }
 }
 
@@ -406,6 +598,23 @@ TEST(ShmParhipIOTest, compressed_binary_roundtrips_compressed_graphs) {
   ASSERT_TRUE(read);
   EXPECT_TRUE(read->is_compressed());
   expect_graph_eq(*read, expected);
+
+  const auto automatic = io::read_graph_auto(
+      file.string(), io::GraphFileFormat::COMPRESSED, io::GraphStoragePolicy::REQUIRE_COMPRESSION
+  );
+  ASSERT_TRUE(automatic);
+  EXPECT_TRUE(automatic->is_compressed());
+  expect_graph_eq(*automatic, expected);
+}
+
+TEST(ShmParhipIOTest, compression_context_follows_the_loaded_representation) {
+  Graph csr = make_graph(weighted_test_snapshot());
+  Graph compressed = parallel_compress(csr.csr_graph());
+  auto ctx = create_default_context();
+  ctx.compression.setup(compressed);
+  EXPECT_TRUE(ctx.compression.enabled);
+  ctx.compression.setup(csr);
+  EXPECT_FALSE(ctx.compression.enabled);
 }
 
 TEST(ShmParhipIOTest, compressed_binary_rejects_missing_file_and_wrong_magic) {

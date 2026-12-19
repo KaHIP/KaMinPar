@@ -2,6 +2,29 @@
 
 KaMinPar/TeraPart offers graph compression to store the input graph with a space-efficient encoding in memory. There are three methods to obtain a compressed graph: compressing an uncompressed graph already in memory, loading and compressing a graph during I/O if it is stored in a supported file format, or using the compressed graph builder interface to create compressed graphs.
 
+## Automatic selection in the shared-memory partitioner
+
+For a single shared-memory partitioning run, KaMinPar samples the input to reduce the combined time to read the graph and compute a partition. The sample is independent of the partition seed. Use `-v` to print the choice.
+
+| Options | Storage and vertex order for METIS and ParHIP |
+| --- | --- |
+| `-P default` | Choose CSR with degree buckets, compressed BFS or compressed shingle. |
+| `-c` or `--compress` | Always compress. Choose input order, BFS or shingle. |
+| `--compression-order input`, `bfs` or `shingle` | Always compress in the specified order. This takes precedence over automatic ordering with `-c`. |
+| `--no-compress` | Force CSR. Incompatible with `--compression-order`. |
+
+With `-c`, every successful read returns a compressed graph. When the sample favors keeping the original numbering or the probe times out, KaMinPar compresses in input order. If a reordered graph exceeds the build's compressed offset range, KaMinPar retries in input order and reports a read error if that also fails. To reproduce the previous `-c` behavior, use `--compression-order input`.
+
+Small or sparse graphs skip reordering. On larger inputs the selector samples up to 192 rows. It skips reordering when many sampled neighbors already have nearby IDs, or when a dense, heterogeneous graph's node-ID table fits within 16 MiB. For dispersed IDs, it looks for overlap among the neighborhoods of each row's sampled endpoints, excluding the row vertex itself. On graphs with heterogeneous degrees, repeated pairs of minimum neighbor IDs favor shingle. On large, nearly regular graphs, a repeated minimum favors BFS. Both tests require a match for at least one in seven probed endpoints.
+
+With `-P default` and optional compression, KaMinPar keeps degree-bucketed CSR when at least 5% of vertices are isolated and vertices of degree at least 256 account for at least half the adjacency entries. This quality check runs only when the sample favors reordering. It is skipped with `-c`.
+
+The TeraPart presets alone keep input-order compression. Add `-c` to enable automatic ordering. Explicit `--node-order` or `--edge-order` disables the selector. Graph validation and options for ignoring weights keep their CSR path when compression is optional. A precompressed file is used directly. In the C++ I/O library, `io::read_graph_auto(filename, format)` uses the default selection policy. Pass `io::GraphStoragePolicy::REQUIRE_COMPRESSION` as its third argument to require compression. The existing `io::read_graph` interface keeps its explicit storage behavior.
+
+Shingle groups vertices by their smallest neighbor ID, using the random input IDs as the MinHash ranking. BFS numbers vertices in FIFO order and restarts at the smallest unseen ID in each remaining component. Both methods return the partition in the original input numbering. The shingle ordering follows [Chierichetti et al., *On Compressing Social Networks*, §4.3](https://doi.org/10.1145/1557019.1557049).
+
+ParHIP samples and reorders directly from the memory-mapped adjacency array. Parallel METIS samples the CSR it already builds. With `-c -f metis`, the sequential reader scans eligible files to index every 32nd vertex line before sampling. It compresses directly from the file in input order and builds temporary CSR only for BFS or shingle. Both file-based probes have a 32 ms budget for sparse reads, excluding the METIS indexing pass. A cold file can therefore lead to a different choice than a cached copy. During partitioning the original-to-new map takes one node ID per vertex.
+
 ## Compress an Uncompressed Graph
 
 We offer both sequential and parallel interfaces for compressing a graph stored in CSR format. While this method is the simplest to use, it is only practical if the input graph can fit in memory without compression, making it only useful in specific situations.

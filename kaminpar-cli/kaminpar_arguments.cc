@@ -43,7 +43,13 @@ void create_all_options(CLI::App *app, Context &ctx) {
 CLI::Option_group *create_graph_compression_options(CLI::App *app, Context &ctx) {
   auto *compression = app->add_option_group("Graph Compression");
 
-  compression->add_flag("-c,--compress", ctx.compression.enabled, "Enable graph compression.")
+  compression
+      ->add_flag(
+          "-c,--compress,!--no-compress",
+          ctx.compression.enabled,
+          "Select storage and vertex order automatically by default. Require compression "
+          "with -c or force CSR with --no-compress."
+      )
       ->capture_default_str();
 
   return compression;

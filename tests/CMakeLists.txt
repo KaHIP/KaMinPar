@@ -327,6 +327,29 @@ if(KAMINPAR_BUILD_APPS)
         set_tests_properties(shm_cli_vcycle_${bounds}_weights PROPERTIES
             PASS_REGULAR_EXPRESSION "RESULT cut=[^\n]* k=4")
     endforeach()
+    add_test(NAME shm_cli_automatic_storage
+        COMMAND KaMinParApp -G "${CMAKE_CURRENT_SOURCE_DIR}/io/rgg16.metis"
+            -k 2 -t 1 -v --disable-colors)
+    set_tests_properties(shm_cli_automatic_storage PROPERTIES
+        PASS_REGULAR_EXPRESSION "Automatic graph storage: csr.*RESULT"
+        FAIL_REGULAR_EXPRESSION "Compression Scheme:")
+    add_test(NAME shm_cli_automatic_compression_order
+        COMMAND KaMinParApp -G "${CMAKE_CURRENT_SOURCE_DIR}/io/rgg16.metis"
+            -k 2 -t 1 -c -v --disable-colors)
+    set_tests_properties(shm_cli_automatic_compression_order PROPERTIES
+        PASS_REGULAR_EXPRESSION "Automatic graph storage: input.*Compression Scheme:.*RESULT")
+    add_test(NAME shm_cli_force_input_compression
+        COMMAND KaMinParApp -G "${CMAKE_CURRENT_SOURCE_DIR}/io/rgg16.metis"
+            -k 2 -t 1 -c --compression-order input -v --disable-colors)
+    set_tests_properties(shm_cli_force_input_compression PROPERTIES
+        PASS_REGULAR_EXPRESSION "Compression Scheme:.*RESULT"
+        FAIL_REGULAR_EXPRESSION "Automatic graph storage:")
+    add_test(NAME shm_cli_force_csr
+        COMMAND KaMinParApp -G "${CMAKE_CURRENT_SOURCE_DIR}/io/rgg16.metis"
+            -k 2 -t 1 --no-compress -v --disable-colors)
+    set_tests_properties(shm_cli_force_csr PROPERTIES
+        PASS_REGULAR_EXPRESSION "RESULT"
+        FAIL_REGULAR_EXPRESSION "Automatic graph storage:;Compression Scheme:")
     add_test(NAME shm_cli_component_choices
         COMMAND "${CMAKE_COMMAND}" "-DAPP=$<TARGET_FILE:KaMinParApp>"
             "-DHELP_CHOICES=unbuffered-naive"

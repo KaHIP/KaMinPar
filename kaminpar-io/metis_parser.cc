@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <limits>
@@ -22,6 +23,7 @@
 #include <tbb/parallel_for.h>
 #include <tbb/task_arena.h>
 
+#include "kaminpar-io/storage_selection.h"
 #include "kaminpar-io/util/file_toker.h"
 #include "kaminpar-io/util/io_validation.h"
 
@@ -117,7 +119,7 @@ void finish_line(MappedFileToker &toker) {
   consume_line_end(toker);
 }
 
-MetisHeader parse_header(MappedFileToker &toker) {
+MetisHeader parse_header(MappedFileToker &toker, const bool warn = true) {
   skip_comment_and_empty_lines(toker);
 
   const std::uint64_t num_nodes = toker.scan_uint();
@@ -131,7 +133,7 @@ MetisHeader parse_header(MappedFileToker &toker) {
   const bool has_node_weights = (format % 100) / 10; // == x1x
   const bool has_edge_weights = format % 10;         // == xx1
 
-  if (has_node_sizes) {
+  if (has_node_sizes && warn) {
     LOG_WARNING << "ignoring node sizes";
   }
 
@@ -756,6 +758,62 @@ Graph compress_read(const std::string &filename, const bool sorted) {
   }
 
   return builder.build();
+}
+
+std::optional<CompressionOrder> select_compression_order(const std::string &filename) try {
+  MappedFileToker toker(filename);
+  const MetisHeader header = parse_header(toker, false);
+
+  // Sequential METIS compresses directly from the file. Index every 32nd row
+  // only if the sampler requests a neighborhood, so input-order compression
+  // still works without materializing CSR.
+  constexpr std::size_t kStride = 32;
+  std::vector<std::size_t> checkpoints;
+  std::vector<NodeID> neighbors;
+  std::chrono::steady_clock::time_point deadline;
+  const auto expired = [&] {
+    return std::chrono::steady_clock::now() >= deadline;
+  };
+  const auto range = [&](const NodeID u) {
+    if (checkpoints.empty()) {
+      for (std::size_t i = 0; i < header.num_nodes; ++i) {
+        skip_comment_lines(toker);
+        raise_if(
+            !toker.valid_position(),
+            "input contains fewer vertex lines than specified in the header"
+        );
+        if (i % kStride == 0) {
+          checkpoints.push_back(toker.position());
+        }
+        toker.skip_line();
+      }
+      // Start the sparse probe budget after the sequential scan. In particular,
+      // avoid repeatedly parsing very long rows on graphs dominated by hubs.
+      deadline = std::chrono::steady_clock::now() + kCompressionOrderProbeBudget;
+    } else if (expired()) {
+      return std::pair{EdgeID{0}, EdgeID{0}};
+    }
+
+    toker.seek(checkpoints[u / kStride]);
+    for (std::size_t i = 0; i < u % kStride; ++i) {
+      toker.skip_line();
+      skip_comment_lines(toker);
+    }
+    const std::size_t begin = toker.position();
+    toker.skip_line();
+    // The sampler consumes each row before requesting the next one.
+    neighbors = parse_chunk(toker, {begin, toker.position()}, header).edges;
+    return std::pair{EdgeID{0}, static_cast<EdgeID>(neighbors.size())};
+  };
+  return choose_compression_order(
+      header.num_nodes,
+      checked_adjacency_entries(header),
+      range,
+      [&](const EdgeID e) { return neighbors[e]; },
+      expired
+  );
+} catch (const IOException &) {
+  return std::nullopt;
 }
 
 std::optional<Graph> read_graph(

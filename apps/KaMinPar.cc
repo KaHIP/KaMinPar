@@ -8,9 +8,11 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <system_error>
+#include <unordered_map>
 
 #if __has_include(<numa.h>)
 #include <numa.h>
@@ -44,6 +46,7 @@ using namespace kaminpar::shm;
 namespace {
 
 struct ApplicationContext {
+  std::string preset = "default";
   bool dump_config = false;
   bool show_version = false;
 
@@ -74,6 +77,7 @@ struct ApplicationContext {
   std::string graph_cache_directory = "";
   io::GraphFileFormat input_graph_file_format = io::GraphFileFormat::METIS_PARALLEL;
 
+  io::CompressionOrder compression_order = io::CompressionOrder::INPUT;
   bool ignore_node_weights = false;
   bool ignore_edge_weights = false;
 
@@ -92,7 +96,10 @@ void setup_context(CLI::App &cli, ApplicationContext &app, Context &ctx) {
   cli.set_config("-C,--config", "", "Read parameters from a TOML configuration file.", false);
   cli.add_option_function<std::string>(
          "-P,--preset",
-         [&](const std::string preset) { ctx = create_context_by_preset_name(preset); }
+         [&](const std::string preset) {
+           app.preset = preset;
+           ctx = create_context_by_preset_name(preset);
+         }
   )
       ->check(CLI::IsMember(get_preset_names()))
       ->description(R"(Use configuration preset:
@@ -229,6 +236,21 @@ The output should be stored in a file and can be used by the -C,--config option.
   - parhip
   - compressed)")
       ->capture_default_str();
+  cli.add_option(
+         "--compression-order",
+         app.compression_order,
+         "Force compression in the specified vertex order (input, bfs, shingle)."
+  )
+      ->transform(
+          CLI::CheckedTransformer(
+              std::unordered_map<std::string, io::CompressionOrder>{
+                  {"input", io::CompressionOrder::INPUT},
+                  {"shingle", io::CompressionOrder::SHINGLE},
+                  {"bfs", io::CompressionOrder::BFS}
+              },
+              CLI::ignore_case
+          )
+      );
   cli.add_option(
          "--graph-cache-dir",
          app.graph_cache_directory,
@@ -374,6 +396,71 @@ std::string find_graph_in_cache_directory(const ApplicationContext &app) {
   return cached_graph_filename.string();
 }
 
+std::optional<Graph>
+read_input_graph(const CLI::App &cli, const ApplicationContext &app, Context &ctx) {
+  const auto &filename = app.graph_filename;
+  const auto format = app.input_graph_file_format;
+  const bool explicit_compression = cli.count("--compress") != 0;
+  const bool compress = ctx.compression.enabled;
+
+  if (cli.count("--compression-order")) {
+    if (explicit_compression && !compress) {
+      LOG_ERROR << "A compression order requires compression.";
+      return std::nullopt;
+    }
+    if (app.compression_order == io::CompressionOrder::INPUT) {
+      return io::read_graph(filename, format, true, ctx.node_ordering);
+    }
+    if (format == io::GraphFileFormat::COMPRESSED ||
+        ctx.node_ordering == NodeOrdering::EXTERNAL_DEGREE_BUCKETS ||
+        ctx.node_ordering == NodeOrdering::IMPLICIT_DEGREE_BUCKETS) {
+      LOG_ERROR << "Shingle and BFS ordering require a METIS or ParHIP input without "
+                   "degree-bucket ordering during I/O.";
+      return std::nullopt;
+    }
+    ctx.node_ordering = NodeOrdering::NATURAL;
+    return io::read_compressed_graph(filename, format, app.compression_order);
+  }
+
+  // Explicit layout choices override sampling. Presets that already require
+  // compression keep input order unless the user also passes -c.
+  const bool fixed_layout = cli.count("--node-order") || cli.count("--edge-order") ||
+                            format == io::GraphFileFormat::COMPRESSED;
+  const bool requires_csr = app.validate || app.ignore_node_weights || app.ignore_edge_weights;
+  if (fixed_layout || (compress && !explicit_compression) ||
+      (!compress && (explicit_compression || requires_csr))) {
+    return io::read_graph(filename, format, compress, ctx.node_ordering);
+  }
+
+  auto policy = io::GraphStoragePolicy::AUTOMATIC;
+  if (compress) {
+    policy = io::GraphStoragePolicy::REQUIRE_COMPRESSION;
+  } else if (app.preset == "default" && ctx.node_ordering == NodeOrdering::DEGREE_BUCKETS) {
+    policy = io::GraphStoragePolicy::AUTOMATIC_WITH_DEGREE_BUCKET_FALLBACK;
+  }
+  io::CompressionOrder order;
+  auto graph = io::read_graph_auto(filename, format, policy, &order);
+  if (!graph) {
+    return std::nullopt;
+  }
+  if (graph->is_compressed()) {
+    ctx.node_ordering = NodeOrdering::NATURAL;
+  }
+  if (app.verbosity >= 1) {
+    const char *storage = graph->is_compressed() ? "input" : "csr";
+    if (order == io::CompressionOrder::BFS) {
+      storage = "bfs";
+    } else if (order == io::CompressionOrder::SHINGLE) {
+      storage = "shingle";
+    }
+    LOG << "Automatic graph storage: " << storage;
+    if (policy == io::GraphStoragePolicy::AUTOMATIC_WITH_DEGREE_BUCKET_FALLBACK) {
+      LOG << "Automatic degree buckets: " << (graph->is_compressed() ? "no" : "yes");
+    }
+  }
+  return graph;
+}
+
 void output_rearranged_graph(const ApplicationContext &app, const std::vector<BlockID> &partition) {
   if (app.rearranged_graph_filename.empty()) {
     return;
@@ -510,20 +597,15 @@ int main(int argc, char *argv[]) {
   // Read the input graph and allocate memory for the partition
   START_HEAP_PROFILER("Input Graph Allocation");
   Graph graph = TIMED_SCOPE("Read input graph") {
-    if (auto graph = io::read_graph(
-            app.graph_filename,
-            app.input_graph_file_format,
-            ctx.compression.enabled,
-            ctx.node_ordering
-        )) {
-      return std::move(*graph);
+    auto input = read_input_graph(cli, app, partitioner.context());
+    if (!input) {
+      LOG_ERROR << "Failed to read the input graph.";
+      std::exit(EXIT_FAILURE);
     }
-
-    LOG_ERROR << "Failed to read the input graph.";
-    std::exit(EXIT_FAILURE);
+    return std::move(*input);
   };
 
-  if (app.ignore_node_weights && !ctx.compression.enabled) {
+  if (app.ignore_node_weights && !graph.is_compressed()) {
     auto &csr_graph = graph.csr_graph();
     graph = Graph(
         std::make_unique<CSRGraph>(
@@ -537,7 +619,7 @@ int main(int argc, char *argv[]) {
     LOG_WARNING << "Cannot ignore node weights: only supported for uncompressed graphs.";
   }
 
-  if (app.ignore_edge_weights && !ctx.compression.enabled) {
+  if (app.ignore_edge_weights && !graph.is_compressed()) {
     auto &csr_graph = graph.csr_graph();
     graph = Graph(
         std::make_unique<CSRGraph>(
@@ -551,7 +633,7 @@ int main(int argc, char *argv[]) {
     LOG_WARNING << "Cannot ignore edge weights: only supported for uncompressed graphs.";
   }
 
-  if (app.validate && !ctx.compression.enabled) {
+  if (app.validate && !graph.is_compressed()) {
     shm::validate_undirected_graph(graph);
   } else if (app.validate) {
     LOG_WARNING << "Cannot validate the input graph: only supported for uncompressed graphs.";
