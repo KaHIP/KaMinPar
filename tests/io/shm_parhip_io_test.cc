@@ -255,13 +255,13 @@ TEST(ShmParhipIOTest, write_graph_roundtrips_and_uses_expected_header) {
 
   const auto read = io::read_graph(file.string(), io::GraphFileFormat::PARHIP);
   ASSERT_TRUE(read);
+  EXPECT_TRUE(read->is_compressed());
   expect_graph_eq(*read, expected);
 
-  const auto compressed =
-      io::read_graph(file.string(), io::GraphFileFormat::PARHIP, true, NodeOrdering::NATURAL);
-  ASSERT_TRUE(compressed);
-  EXPECT_TRUE(compressed->is_compressed());
-  expect_graph_eq(*compressed, expected);
+  const auto csr = io::read_graph(file.string(), io::GraphFileFormat::PARHIP, false);
+  ASSERT_TRUE(csr);
+  EXPECT_TRUE(csr->is_csr());
+  expect_graph_eq(*csr, expected);
 }
 
 TEST(ShmParhipIOTest, parhip_reader_rejects_malformed_files) {
@@ -454,17 +454,29 @@ TEST(ShmParhipIOTest, parhip_reader_checks_weight_totals_across_validation_chunk
 }
 
 TEST(ShmParhipIOTest, compressed_binary_roundtrips_compressed_graphs) {
-  const GraphSnapshot expected = weighted_test_snapshot();
-  Graph graph = make_graph(expected);
-  Graph compressed = parallel_compress(graph.csr_graph());
-  TempFile file(".compressed");
+  for (const bool weighted : {false, true}) {
+    SCOPED_TRACE(weighted);
+    const GraphSnapshot expected =
+        weighted ? weighted_test_snapshot() : rgg16_snapshot(false, false);
+    Graph graph = make_graph(expected);
+    Graph compressed = parallel_compress(graph.csr_graph());
+    TempFile file(".compressed");
 
-  io::write_graph(file.string(), io::GraphFileFormat::COMPRESSED, compressed);
-  const auto read = io::read_graph(file.string(), io::GraphFileFormat::COMPRESSED);
+    io::write_graph(file.string(), io::GraphFileFormat::COMPRESSED, compressed);
+    const auto read = io::read_graph(file.string(), io::GraphFileFormat::COMPRESSED);
+    ASSERT_TRUE(read);
+    EXPECT_TRUE(read->is_compressed());
+    expect_graph_eq(*read, expected);
 
-  ASSERT_TRUE(read);
-  EXPECT_TRUE(read->is_compressed());
-  expect_graph_eq(*read, expected);
+    const auto csr = io::read_graph(file.string(), io::GraphFileFormat::COMPRESSED, false);
+    ASSERT_TRUE(csr);
+    ASSERT_TRUE(csr->is_csr());
+    expect_graph_eq(*csr, expected);
+    EXPECT_EQ(csr->csr_graph().max_degree(), graph.csr_graph().max_degree());
+    EXPECT_EQ(csr->csr_graph().max_edge_weight(), graph.csr_graph().max_edge_weight());
+    EXPECT_EQ(csr->csr_graph().raw_node_weights().empty(), !weighted);
+    EXPECT_EQ(csr->csr_graph().raw_edge_weights().empty(), !weighted);
+  }
 }
 
 TEST(ShmParhipIOTest, compressed_binary_rejects_missing_file_and_wrong_magic) {

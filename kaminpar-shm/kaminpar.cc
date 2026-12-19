@@ -244,6 +244,25 @@ void KaMinPar::copy_graph(
   const bool has_node_weights = !vwgt.empty();
   const bool has_edge_weights = !adjwgt.empty();
 
+  KASSERT(
+      shm::debug::validate_graph(n, xadj, adjncy, vwgt, adjwgt),
+      "invalid input graph",
+      assert::heavy
+  );
+  if (_ctx.compression.enabled) {
+    try {
+      set_graph(parallel_compress(
+          xadj,
+          adjncy.first(m),
+          vwgt.first(has_node_weights ? n : 0),
+          adjwgt.first(has_edge_weights ? m : 0)
+      ));
+      return;
+    } catch (const CompressedOffsetOverflow &error) {
+      LOG_WARNING << error.what() << " Copying the input in CSR.";
+    }
+  }
+
   StaticArray<EdgeID> nodes(n + 1);
   StaticArray<NodeID> edges(m);
   StaticArray<NodeWeight> node_weights(has_node_weights ? n : 0);
@@ -266,8 +285,6 @@ void KaMinPar::copy_graph(
   auto csr_graph = std::make_unique<CSRGraph>(
       std::move(nodes), std::move(edges), std::move(node_weights), std::move(edge_weights), false
   );
-  KASSERT(shm::debug::validate_graph(*csr_graph), "invalid input graph", assert::heavy);
-
   set_graph(Graph(std::move(csr_graph)));
 }
 
@@ -420,19 +437,13 @@ EdgeWeight KaMinPar::compute_partition(std::span<BlockID> partition) try {
   START_HEAP_PROFILER("Partitioning");
   START_TIMER("Partitioning");
 
-  if (!_was_rearranged) {
-    if (_ctx.node_ordering == NodeOrdering::DEGREE_BUCKETS) {
-      if (_ctx.compression.enabled) {
-        LOG_WARNING << "A compressed graph cannot be rearranged by degree buckets. Disabling "
-                       "degree bucket ordering!";
-        _ctx.node_ordering = NodeOrdering::NATURAL;
-      } else if (!_graph_ptr->sorted()) {
-        CSRGraph &csr_graph = _graph_ptr->csr_graph();
-        _graph_ptr = std::make_unique<Graph>(graph::rearrange_by_degree_buckets(csr_graph));
-      }
+  if (!_was_rearranged && _graph_ptr->is_csr()) {
+    if (_ctx.node_ordering == NodeOrdering::DEGREE_BUCKETS && !_graph_ptr->sorted()) {
+      CSRGraph &csr_graph = _graph_ptr->csr_graph();
+      _graph_ptr = std::make_unique<Graph>(graph::rearrange_by_degree_buckets(csr_graph));
     }
 
-    if (_ctx.edge_ordering == EdgeOrdering::COMPRESSION && !_ctx.compression.enabled) {
+    if (_ctx.edge_ordering == EdgeOrdering::COMPRESSION) {
       CSRGraph &csr_graph = _graph_ptr->csr_graph();
       graph::reorder_edges_by_compression(csr_graph);
     }

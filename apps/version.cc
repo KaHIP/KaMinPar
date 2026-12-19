@@ -63,6 +63,9 @@ void print_version() {
   std::cout << "  Page profiling: disabled\n";
 #endif
   std::cout << "  Graph Compression:\n";
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+  std::cout << "    AdaptiveGap encoding: enabled for unweighted graphs\n";
+#endif
 #ifdef KAMINPAR_COMPRESSION_EDGE_WEIGHT
   std::cout << "    Edge weight compression: enabled\n";
 #else

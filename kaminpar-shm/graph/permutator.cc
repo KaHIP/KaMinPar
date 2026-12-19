@@ -78,7 +78,9 @@ Graph rearrange_by_degree_buckets(CSRGraph &old_graph) {
   auto node_permutations = graph::rearrange_graph(nodes, edges, node_weights, edge_weights);
 
   KASSERT(
-      debug::validate_graph(n, nodes, edges, node_weights, edge_weights),
+      debug::validate_graph(
+          n, nodes.view(), edges.view(), node_weights.view(), edge_weights.view()
+      ),
       "graph permutation produced an invalid CSR graph",
       assert::heavy
   );

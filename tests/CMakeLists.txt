@@ -316,6 +316,11 @@ if (KAMINPAR_BUILD_DISTRIBUTED)
 endif ()
 
 if(KAMINPAR_BUILD_APPS)
+    add_test(NAME shm_cli_graph_compression
+        COMMAND "${CMAKE_COMMAND}" "-DAPP=$<TARGET_FILE:KaMinParApp>"
+            "-DGRAPH=${CMAKE_CURRENT_SOURCE_DIR}/io/rgg16-vwgt-adjwgt.metis"
+            "-DADAPTIVE=${KAMINPAR_COMPRESSION_ADAPTIVE}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckGraphCompression.cmake")
     foreach(bounds IN ITEMS absolute relative)
         if(bounds STREQUAL "absolute")
             set(block_limits -B 5 5 5 5)
