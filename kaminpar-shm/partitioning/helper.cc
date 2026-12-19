@@ -99,6 +99,17 @@ PartitionContext create_twoway_context(
 
   // @todo: how to adapt the inferred epsilon when dealing with arbitrary block weights?
   if (input_partition.has_uniform_block_weights() && use_adaptive_epsilon) {
+    // Each child of an equal split can use at most the combined capacity
+    // of its final blocks. A discrete split may still require later repair.
+    const BlockWeight child_limit = max_block_weights[0];
+    const bool can_enforce_limit = current_k > 1 && num_sub_blocks_b0 == num_sub_blocks_b1 &&
+                                   math::div_ceil(graph.total_node_weight(), 2) <= child_limit &&
+                                   graph.max_node_weight() <= child_limit;
+    if (can_enforce_limit && num_sub_blocks == 2) {
+      p_ctx.setup(graph, std::move(max_block_weights), false);
+      return p_ctx;
+    }
+
     // It can be beneficial to artifically "restrict" the maximum block weights of *this*
     // bipartition, ensuring that there is enough wiggle room for further bipartitioning of the
     // sub-blocks: this is based on the "adapted epsilon" strategy of KaHyPar.
@@ -124,6 +135,11 @@ PartitionContext create_twoway_context(
         << ", will be relaxed with parameters max node weight " << graph.max_node_weight();
 
     p_ctx.setup(graph, std::move(max_block_weights), true);
+    // Keep tighter adaptive limits. Relaxation must not make a child
+    // heavier than all its descendants can accommodate together.
+    if (can_enforce_limit && p_ctx.max_block_weight(0) > child_limit) {
+      p_ctx.setup(graph, {child_limit, child_limit}, false);
+    }
   } else {
     DBG << "[" << current_block << "/" << current_k
         << "]-> using original epsilon: " << input_partition.epsilon()

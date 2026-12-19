@@ -2,11 +2,69 @@
 
 #include <gtest/gtest.h>
 
+#include "tests/shm/graph_helpers.h"
+
+#include "kaminpar-shm/partitioning/helper.h"
 #include "kaminpar-shm/partitioning/partition_utils.h"
 
 namespace {
 using namespace kaminpar::shm;
 using namespace kaminpar::shm::partitioning;
+
+TEST(PartitionUtilsTest, TargetsFinalLimitsWhenSplittingAHeavyParent) {
+  // A final block may weigh 103. The parent of weight 204 admits 102 + 102.
+  // Relaxing for the heaviest vertex would also admit 112 + 92.
+  const auto graph =
+      kaminpar::shm::testing::make_graph({0, 0, 0, 0, 0}, {}, {100, 100, 100, 100}, {});
+  PartitionContext ctx;
+  ctx.setup(graph, 4, 0.03);
+  const auto subgraph =
+      kaminpar::shm::testing::make_graph({0, 0, 0, 0, 0, 0}, {}, {70, 32, 60, 32, 10}, {});
+  const auto split = create_twoway_context(ctx, true, 0, 2, subgraph);
+  EXPECT_EQ(split.max_block_weight(0), 103);
+  EXPECT_EQ(split.max_block_weight(1), 103);
+}
+
+TEST(PartitionUtilsTest, KeepsRelaxationWhenTheParentExceedsTheFinalLimits) {
+  const auto graph =
+      kaminpar::shm::testing::make_graph({0, 0, 0, 0, 0}, {}, {100, 100, 100, 100}, {});
+  PartitionContext ctx;
+  ctx.setup(graph, 4, 0.03);
+  const auto subgraph =
+      kaminpar::shm::testing::make_graph({0, 0, 0, 0, 0}, {}, {52, 52, 52, 52}, {});
+  const auto split = create_twoway_context(ctx, true, 0, 2, subgraph);
+  EXPECT_GT(split.max_block_weight(0), 103);
+  EXPECT_GT(split.max_block_weight(1), 103);
+}
+
+TEST(PartitionUtilsTest, RespectsTheCombinedCapacityOfEachPairBeforeTheLastSplit) {
+  // Both children will split again. A child above 206 cannot fit in two final blocks of 103.
+  const auto graph = kaminpar::shm::testing::make_graph(
+      {0, 0, 0, 0, 0, 0, 0, 0, 0}, {}, {100, 100, 100, 100, 100, 100, 100, 100}, {}
+  );
+  PartitionContext ctx;
+  ctx.setup(graph, 8, 0.03);
+  const auto subgraph = kaminpar::shm::testing::make_graph(
+      {0, 0, 0, 0, 0, 0, 0, 0, 0}, {}, {51, 51, 51, 51, 51, 51, 51, 51}, {}
+  );
+  const auto split = create_twoway_context(ctx, true, 0, 2, subgraph);
+  EXPECT_EQ(split.max_block_weight(0), 206);
+  EXPECT_EQ(split.max_block_weight(1), 206);
+}
+
+TEST(PartitionUtilsTest, PreservesTighterAdaptiveLimitsBeforeTheLastSplit) {
+  const auto graph = kaminpar::shm::testing::make_graph(
+      {0, 0, 0, 0, 0, 0, 0, 0, 0}, {}, {100, 100, 100, 100, 100, 100, 100, 100}, {}
+  );
+  PartitionContext ctx;
+  ctx.setup(graph, 8, 0.03);
+  const auto subgraph = kaminpar::shm::testing::make_graph(
+      {0, 0, 0, 0, 0, 0, 0, 0, 0}, {}, {32, 32, 32, 32, 32, 32, 32, 32}, {}
+  );
+  const auto split = create_twoway_context(ctx, true, 0, 2, subgraph);
+  EXPECT_EQ(split.max_block_weight(0), 162);
+  EXPECT_EQ(split.max_block_weight(1), 162);
+}
 
 TEST(PartitionUtilsTest, TwoBlocks) {
   EXPECT_EQ(compute_final_k(0, 1, 2), 2);
