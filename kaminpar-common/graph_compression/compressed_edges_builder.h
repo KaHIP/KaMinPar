@@ -212,6 +212,7 @@ public:
     if (degree == 0) [[unlikely]] {
       return offset;
     }
+    _max_degree = std::max(_max_degree, degree);
 
     if constexpr (kIsWeightedNeighbor) {
       std::sort(neighborhood.begin(), neighborhood.end(), [](const auto &a, const auto &b) {

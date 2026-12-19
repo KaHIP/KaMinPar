@@ -325,7 +325,6 @@ public:
         _cur_edge(0),
         _compressed_neighborhoods_builder(num_nodes, num_edges, has_edge_weights) {
     if (has_node_weights) {
-      _total_node_weight = num_nodes;
       _node_weights.resize(num_nodes, static_cast<NodeWeight>(1), static_array::seq);
     }
   }
@@ -377,10 +376,9 @@ public:
     KASSERT(node < _num_nodes, "Node ID out of bounds");
     KASSERT(weight > 0, "Node weight must be positive");
 
-    // Node weights are initialized with 1, so we need to subtract 1 from the total node weight
-    _total_node_weight -= 1;
-
-    _total_node_weight += weight;
+    // Summing weights here would include the default weights of unread nodes
+    // and could overflow before the reader has validated the total.
+    _unit_node_weights &= weight == 1;
     _node_weights[node] = weight;
   }
 
@@ -388,11 +386,8 @@ public:
     KASSERT(_cur_node == _num_nodes, "Not all nodes have been added");
     KASSERT(_cur_edge == _num_edges, "Not all edges have been added");
 
-    if (_has_node_weights) {
-      const bool unit_node_weights = std::cmp_equal(_total_node_weight, _num_nodes);
-      if (unit_node_weights) {
-        _node_weights.free();
-      }
+    if (_has_node_weights && _unit_node_weights) {
+      _node_weights.free();
     }
 
     return Graph(
@@ -413,7 +408,7 @@ private:
   [[maybe_unused]] EdgeID _cur_edge;
   CompressedNeighborhoodsBuilder _compressed_neighborhoods_builder;
   std::vector<std::pair<NodeID, EdgeWeight>> _neighborhood;
-  NodeWeight _total_node_weight;
+  bool _unit_node_weights = true;
   StaticArray<NodeWeight> _node_weights;
 };
 

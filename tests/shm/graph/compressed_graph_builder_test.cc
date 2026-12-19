@@ -37,6 +37,7 @@ template <typename T> [[nodiscard]] std::span<T> to_span(StaticArray<T> &array) 
 void is_correctly_compressed(const CSRGraph &graph, const CompressedGraph &compressed_graph) {
   ASSERT_EQ(graph.n(), compressed_graph.n());
   ASSERT_EQ(graph.m(), compressed_graph.m());
+  EXPECT_EQ(graph.max_degree(), compressed_graph.max_degree());
   ASSERT_EQ(graph.is_node_weighted(), compressed_graph.is_node_weighted());
   ASSERT_EQ(graph.is_edge_weighted(), compressed_graph.is_edge_weighted());
   ASSERT_EQ(graph.sorted(), compressed_graph.sorted());
@@ -180,6 +181,7 @@ TEST(CompressedGraphBuilderTest, AdaptiveChunkBoundariesWithEmptyRowsAndOversize
   const auto graph = parallel_compress(offsets, edges, {}, {});
   const auto &compressed = graph.compressed_graph();
   ASSERT_EQ(compressed.m(), 2 * leaves);
+  EXPECT_EQ(compressed.max_degree(), leaves);
   compressed.with_decoded_row(hub, leaves, [&](const auto &row) {
     // Cross a part boundary, stop early, then revisit the complete hub.
     constexpr NodeID stop = CompressedGraph::kHighDegreePartLength + 1;
