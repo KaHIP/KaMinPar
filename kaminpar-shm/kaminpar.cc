@@ -437,7 +437,11 @@ EdgeWeight KaMinPar::compute_partition(std::span<BlockID> partition) try {
   START_HEAP_PROFILER("Partitioning");
   START_TIMER("Partitioning");
 
-  if (!_was_rearranged && _graph_ptr->is_csr()) {
+  if (_graph_ptr->is_compressed()) {
+    _graph_ptr->compressed_graph().set_degree_bucket_iteration(
+        _ctx.node_ordering == NodeOrdering::DEGREE_BUCKETS
+    );
+  } else if (!_was_rearranged && _graph_ptr->is_csr()) {
     if (_ctx.node_ordering == NodeOrdering::DEGREE_BUCKETS && !_graph_ptr->sorted()) {
       CSRGraph &csr_graph = _graph_ptr->csr_graph();
       _graph_ptr = std::make_unique<Graph>(graph::rearrange_by_degree_buckets(csr_graph));

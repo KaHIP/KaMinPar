@@ -1,6 +1,8 @@
 # Graph Compression
 
-The shared-memory partitioner compresses the input graph by default. Use `--no-compress` to keep CSR and the previous degree-bucket ordering. With compression, KaMinPar keeps the original node order by default and sorts neighborhoods during encoding. Both changes can affect the partition.
+The shared-memory partitioner compresses the input graph by default. Pass `--no-compress` to keep CSR.
+
+With the default `--node-order deg-buckets`, KaMinPar rearranges CSR rows by degree. On compressed input it keeps the original node IDs to preserve small gaps between neighbors. The default label propagation clusterer groups visits by degree using a temporary array with one node ID per non-isolated vertex. This leaves the encoded rows and output numbering intact. Use `--node-order natural` to disable degree grouping. Neighborhood sorting and parallel execution can still affect the cut at a fixed seed.
 
 The `strong` and `largek-strong` presets and their flow aliases default to CSR so two-way flow refinement can run on the finest level. Use `-c` or `--compress` to override the preset. The CLI uses CSR whenever `--validate`, `--ignore-node-weights` or `--ignore-edge-weights` is requested. The distributed partitioner's defaults are unchanged.
 
@@ -36,7 +38,7 @@ Graph graph = parallel_compress(
 
 ## Compress a Graph during I/O
 
-The default CLI reader (`-f metis-parallel`) builds a temporary CSR and compresses it in parallel. Use `-f metis` for sequential compression during parsing or `-f parhip` for parallel compression from binary input to avoid that temporary graph.
+The default CLI reader (`-f metis-parallel`) splits the input into windows of complete rows. Workers count the rows to determine vertex IDs, compress neighborhoods in parallel, and copy the encoded chunks to their final offsets. The reader releases consumed input pages as it advances. Scratch space depends on the number of workers and the longest rows. Explicit edge weights are checked until the first non-unit weight is found so that all-unit inputs can use the unweighted encoding. The reader never materializes a full CSR during compression. Use `-f metis` for sequential input or `-f parhip` for parallel binary input.
 
 In C++, `read_graph` returns a compressed graph by default. Passing `false` requests CSR, including when reading a compatible [compressed binary](graph_file_format.md#compressed-graph-file-format). The optional fourth argument controls node ordering and defaults to `NodeOrdering::NATURAL`. In Python, use `load_graph(..., compress=False)` for CSR.
 

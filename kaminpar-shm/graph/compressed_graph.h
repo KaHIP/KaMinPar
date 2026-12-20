@@ -331,6 +331,15 @@ public:
     return _sorted;
   }
 
+  // Iteration order is independent of the physical order of the encoded rows.
+  void set_degree_bucket_iteration(const bool enabled) {
+    _degree_bucket_iteration = enabled && !_sorted;
+  }
+
+  [[nodiscard]] bool use_degree_bucket_iteration() const {
+    return _degree_bucket_iteration;
+  }
+
   [[nodiscard]] inline std::size_t number_of_buckets() const final {
     return _number_of_buckets;
   }
@@ -487,6 +496,7 @@ private:
 
   StaticArray<NodeID> _permutation;
   bool _sorted;
+  bool _degree_bucket_iteration = false;
   std::vector<NodeID> _buckets = std::vector<NodeID>(kNumberOfDegreeBuckets<NodeID> + 1);
   std::size_t _number_of_buckets = 0;
 

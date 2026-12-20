@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <type_traits>
 
 #include <tbb/concurrent_vector.h>
 #include <tbb/task_arena.h>
@@ -167,6 +168,12 @@ private:
     if (_workspace.config.iteration_order == LabelPropagationIterationOrder::IN_ORDER) {
       _workspace.in_order.initialize(_graph.n());
     } else {
+      if constexpr (std::is_same_v<Graph, CompressedGraph>) {
+        if (_graph.use_degree_bucket_iteration()) {
+          _workspace.chunk_shuffled.initialize_by_degree(_graph);
+          return;
+        }
+      }
       _workspace.chunk_shuffled.initialize(_graph);
     }
   }

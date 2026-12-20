@@ -6,6 +6,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -22,8 +23,12 @@
 #include "kaminpar-shm/kaminpar.h"
 
 #include "kaminpar-common/assert.h"
+#include "kaminpar-common/datastructures/cache_aligned_vector.h"
+#include "kaminpar-common/datastructures/static_array.h"
+#include "kaminpar-common/degree_buckets.h"
 #include "kaminpar-common/math.h"
 #include "kaminpar-common/parallel/atomic.h"
+#include "kaminpar-common/parallel/loops.h"
 #include "kaminpar-common/random.h"
 
 namespace kaminpar::shm {
@@ -129,20 +134,75 @@ public:
       const NodeID from = 0,
       const NodeID to = std::numeric_limits<NodeID>::max()
   ) {
-    _chunks.clear();
-    _buckets.clear();
-    init_chunks(graph, max_degree, from, to);
+    reset();
+    const std::size_t max_bucket =
+        std::min<std::size_t>(math::floor_log2(max_degree), graph.number_of_buckets());
+    init_chunks(graph, max_bucket, from, std::min(to, graph.n()), [&](const std::size_t b) {
+      return std::pair{graph.first_node_in_bucket(b), graph.first_invalid_node_in_bucket(b)};
+    });
+  }
+
+  /*!
+   * Use the same degree buckets and chunk sizes as a reordered CSR without
+   * renumbering compressed rows or their endpoints. Only the visit order is
+   * needed, so no inverse permutation is materialized.
+   */
+  template <typename Graph> void initialize_by_degree(const Graph &graph) {
+    reset();
+    constexpr std::size_t kBuckets = kNumberOfDegreeBuckets<NodeID>;
+    const std::size_t workers =
+        std::min<std::size_t>(tbb::this_task_arena::max_concurrency(), graph.n());
+    CacheAlignedVector<std::array<NodeID, kBuckets>> offsets(workers);
+    const auto bucket = [&](const NodeID u) {
+      return degree_bucket(graph.degree(u));
+    };
+    parallel::deterministic_for<NodeID>(
+        0, graph.n(), [&](const NodeID from, const NodeID to, const int worker) {
+          auto &counts = offsets[worker];
+          for (NodeID u = from; u < to; ++u) {
+            ++counts[bucket(u)];
+          }
+        }
+    );
+
+    // Each worker owns a consecutive input range in both passes. Prefix
+    // sums in worker order keep the original ID order inside each bucket.
+    std::array<NodeID, kBuckets + 1> boundaries{};
+    NodeID size = 0;
+    for (std::size_t b = 1; b < kBuckets; ++b) {
+      for (auto &local : offsets) {
+        const NodeID count = local[b];
+        local[b] = size;
+        size += count;
+      }
+      boundaries[b + 1] = size;
+    }
+    _order.resize(size, static_array::noinit);
+    parallel::deterministic_for<NodeID>(
+        0, graph.n(), [&](const NodeID from, const NodeID to, const int worker) {
+          auto &next = offsets[worker];
+          for (NodeID u = from; u < to; ++u) {
+            const auto b = bucket(u);
+            if (b != 0) {
+              _order[next[b]++] = u;
+            }
+          }
+        }
+    );
+    init_chunks(graph, kBuckets, 0, size, [&](const std::size_t b) {
+      return std::pair{boundaries[b], boundaries[b + 1]};
+    });
   }
 
   void reset() {
+    _order.free();
     _chunks.clear();
     _buckets.clear();
   }
 
   void free() {
-    _chunks.clear();
+    reset();
     _chunks.shrink_to_fit();
-    _buckets.clear();
     _buckets.shrink_to_fit();
 
     _sub_chunk_permutation_ets.clear();
@@ -181,13 +241,12 @@ public:
         const NodeID base = chunk.start + kPermutationSize * sub_chunk_permutation[sub_chunk];
         if (chunk.end - base >= kPermutationSize) {
           for (const NodeID offset : node_permutation) {
-            local(base + offset);
+            local(node_at(base + offset));
           }
         } else {
           for (const NodeID offset : node_permutation) {
-            const NodeID u = base + offset;
-            if (u < chunk.end) {
-              local(u);
+            if (offset < chunk.end - base) {
+              local(node_at(base + offset));
             }
           }
         }
@@ -208,37 +267,33 @@ private:
     std::size_t end;
   };
 
-  template <typename Graph>
+  [[nodiscard]] NodeID node_at(const NodeID pos) const {
+    return _order.empty() ? pos : _order[pos];
+  }
+
+  template <typename Graph, typename BucketRange>
   void init_chunks(
-      const Graph &graph, const NodeID max_degree, const NodeID from, const NodeID requested_to
+      const Graph &graph,
+      const std::size_t max_bucket,
+      const NodeID from,
+      const NodeID to,
+      BucketRange &&range
   ) {
-    const NodeID to = std::min(requested_to, graph.n());
     KASSERT(from <= to, "invalid node iteration range");
 
-    const std::size_t max_bucket =
-        std::min<std::size_t>(math::floor_log2(max_degree), graph.number_of_buckets());
     const EdgeID max_chunk_size = std::max<EdgeID>(kMinChunkSize, std::sqrt(graph.m()));
     const NodeID max_node_chunk_size = std::max<NodeID>(kMinChunkSize, std::sqrt(graph.n()));
 
-    NodeID position = 0;
     for (std::size_t bucket = 0; bucket < max_bucket; ++bucket) {
-      if (position + graph.bucket_size(bucket) < from || graph.bucket_size(bucket) == 0) {
-        position += graph.bucket_size(bucket);
+      const auto [first, last] = range(bucket);
+      const NodeID bucket_start = std::max(first, from);
+      const NodeID bucket_end = std::min(last, to);
+      if (bucket_start >= bucket_end) {
         continue;
       }
-      if (position >= to) {
-        break;
-      }
 
-      NodeID remaining_bucket_size = graph.bucket_size(bucket);
-      if (from > graph.first_node_in_bucket(bucket)) {
-        remaining_bucket_size -= from - graph.first_node_in_bucket(bucket);
-      }
-      const std::size_t bucket_size =
-          std::min<NodeID>({remaining_bucket_size, to - position, to - from});
-
-      parallel::Atomic<NodeID> offset = 0;
-      const std::size_t bucket_start = std::max(graph.first_node_in_bucket(bucket), from);
+      const NodeID bucket_size = bucket_end - bucket_start;
+      parallel::Atomic<std::size_t> offset = 0;
 
       tbb::parallel_for(
           static_cast<int>(0), tbb::this_task_arena::max_concurrency(), [&](const int) {
@@ -246,18 +301,20 @@ private:
             auto &num_chunks = _num_chunks_ets.local();
 
             while (offset < bucket_size) {
-              const NodeID begin = offset.fetch_add(max_node_chunk_size, std::memory_order_relaxed);
+              const std::size_t begin =
+                  offset.fetch_add(max_node_chunk_size, std::memory_order_relaxed);
               if (begin >= bucket_size) {
                 break;
               }
-              const NodeID end = std::min<NodeID>(begin + max_node_chunk_size, bucket_size);
+              const NodeID end =
+                  begin + std::min<std::size_t>(max_node_chunk_size, bucket_size - begin);
 
               EdgeID current_chunk_size = 0;
               NodeID chunk_start = bucket_start + begin;
 
               for (NodeID i = begin; i < end; ++i) {
                 const NodeID u = bucket_start + i;
-                current_chunk_size += graph.degree(u);
+                current_chunk_size += graph.degree(node_at(u));
                 if (current_chunk_size >= max_chunk_size) {
                   chunks.push_back({chunk_start, u + 1});
                   chunk_start = u + 1;
@@ -295,7 +352,6 @@ private:
       });
 
       _buckets.push_back({chunks_start, _chunks.size()});
-      position += graph.bucket_size(bucket);
     }
 
     KASSERT(
@@ -312,7 +368,7 @@ private:
           }
 
           for (NodeID i = 0; i < to - from; ++i) {
-            KASSERT(graph.degree(from + i) == 0u || hit[i]);
+            KASSERT(graph.degree(node_at(from + i)) == 0u || hit[i]);
           }
           return true;
         }(),
@@ -334,6 +390,7 @@ private:
   tbb::enumerable_thread_specific<std::size_t> _num_chunks_ets;
   tbb::enumerable_thread_specific<std::vector<Chunk>> _chunks_ets;
 
+  StaticArray<NodeID> _order;
   std::vector<Chunk> _chunks;
   std::vector<Bucket> _buckets;
 };

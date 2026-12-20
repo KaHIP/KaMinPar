@@ -10,6 +10,7 @@
 
 #include <gmock/gmock.h>
 
+#include "kaminpar-shm/graph/compressed_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 namespace kaminpar::shm {
@@ -76,6 +77,25 @@ TEST(ShmEndToEndTest, respects_storage_across_borrowed_copied_and_supplied_graph
   EXPECT_TRUE(shm.context().compression.is_compressed);
   shm.copy_graph(nodes, edges);
   EXPECT_TRUE(shm.graph()->is_csr());
+}
+
+TEST(ShmEndToEndTest, compressed_iteration_order_follows_the_context_on_repeated_calls) {
+  std::vector<EdgeID> nodes{0, 1, 3, 5, 6};
+  std::vector<NodeID> edges{1, 0, 2, 1, 3, 2};
+  std::vector<BlockID> partition(4);
+  KaMinPar shm(1, create_default_context());
+  shm.set_output_level(OutputLevel::QUIET);
+  shm.copy_graph(nodes, edges);
+  ASSERT_TRUE(shm.graph()->is_compressed());
+  for (const auto order :
+       {NodeOrdering::DEGREE_BUCKETS, NodeOrdering::NATURAL, NodeOrdering::DEGREE_BUCKETS}) {
+    shm.context().node_ordering = order;
+    EXPECT_EQ(shm.compute_partition(2, 0.03, partition), 1);
+    const auto &graph = shm.graph()->compressed_graph();
+    EXPECT_EQ(graph.use_degree_bucket_iteration(), order == NodeOrdering::DEGREE_BUCKETS);
+    EXPECT_FALSE(graph.sorted());
+    EXPECT_FALSE(graph.permuted());
+  }
 }
 
 TEST(ShmEndToEndTest, clears_minimum_block_weights_between_runs) {

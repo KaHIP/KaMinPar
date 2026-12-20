@@ -153,7 +153,7 @@ CLI::Option_group *create_partitioning_rearrangement_options(CLI::App *app, Cont
       ->transform(CLI::CheckedTransformer(get_node_orderings()).description(""))
       ->description(R"(Criteria by which the nodes of the graph are sorted and rearranged:
   - natural:              Keep the node order of the graph (do not rearrange).
-  - deg-buckets:          Rearrange CSR nodes by degree bucket. Compressed input keeps its order.
+  - deg-buckets:          Rearrange CSR nodes by degree bucket. On compressed input, group visits during chunk-shuffled LP clustering.
   - external-deg-buckets: Sort the nodes by degree bucket and rearrange accordingly during IO (slower IO, but reduces RAM usage).
   - implicit-deg-buckets: Nodes of the input graph are already stored in degree bucket order.)")
       ->capture_default_str();

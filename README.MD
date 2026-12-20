@@ -181,8 +181,8 @@ mpirun -n <nproc> ./build/apps/dKaMinPar <graph filename> <number of blocks> [-P
 
 The computed partition is written to a text file (controlled via `-o <filename>`), where the n-th line contains the block ID (0-based) of the n-th node.
 
-**KaMinPar compresses the input graph by default.** Pass `--no-compress` to keep the graph in CSR and use the previous degree-bucket ordering.
-Compressed input keeps its original node order by default, so the resulting partition can differ even with the same seed.
+**KaMinPar compresses the input graph by default.** Pass `--no-compress` to keep the graph in CSR.
+The default clustering algorithm visits nodes by degree bucket in both representations. Compressed graphs retain the original node IDs, so partitions can still differ at the same seed.
 The standard build uses [AdaptiveGap](docs/graph_compression.md) for graphs without edge weights and StreamVByte for graphs with edge weights.
 Builds with 64-bit node IDs or weights use VarInt by default.
 
@@ -195,7 +195,7 @@ The main shared-memory presets are
 
 The `strong` and `largek-strong` presets accept `-c` to request compression explicitly.
 Validation and weight removal (`--validate`, `--ignore-node-weights`, `--ignore-edge-weights`) always use CSR.
-For large inputs, `-f metis` and `-f parhip` compress while reading. The default `-f metis-parallel` builds a temporary CSR first.
+The default `-f metis-parallel` reader compresses neighborhoods directly in parallel. The sequential METIS and binary ParHIP readers also compress during input.
 
 These presets automatically reduce initial bipartitioning work as the requested number of blocks grows.
 The repetition bounds for each split decrease smoothly from 10–50 rounds to 4.

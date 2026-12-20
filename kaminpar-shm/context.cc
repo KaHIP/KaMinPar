@@ -459,14 +459,19 @@ const char *yn(const bool value, const char *yes = "yes", const char *no = "no")
 } // namespace
 
 std::ostream &operator<<(std::ostream &out, const Context &ctx) {
-  const auto ordering =
-      ctx.compression.is_compressed && ctx.node_ordering == NodeOrdering::DEGREE_BUCKETS
-          ? NodeOrdering::NATURAL
-          : ctx.node_ordering;
+  const bool indirect_buckets =
+      ctx.compression.is_compressed && ctx.node_ordering == NodeOrdering::DEGREE_BUCKETS;
+  const auto ordering = indirect_buckets ? NodeOrdering::NATURAL : ctx.node_ordering;
   out << "Threads:                      " << ctx.parallel.num_threads << "\n";
   out << "Seed:                         " << Random::get_seed() << "\n";
   out << "Graph:                        " << ctx.debug.graph_name << " [node ordering: " << ordering
       << "] [edge ordering: " << ctx.edge_ordering << "]\n";
+  if (indirect_buckets &&
+      ctx.coarsening.clustering.algorithm == ClusteringAlgorithm::LABEL_PROPAGATION &&
+      ctx.coarsening.clustering.lp.iteration_order ==
+          LabelPropagationIterationOrder::CHUNK_SHUFFLED) {
+    out << "LP clustering visits:         degree buckets on compressed input\n";
+  }
   out << ctx.partition;
 
   cio::print_delimiter("Graph Compression", '-');

@@ -1,12 +1,14 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include <gmock/gmock.h>
+#include <tbb/task_arena.h>
 
 #include "tests/shm/graph_factories.h"
 #include "tests/shm/graph_helpers.h"
@@ -117,6 +119,89 @@ TEST(IterationOrderTest, ChunkShuffledVisitsEveryNonIsolatedNodeExactlyOnce) {
     EXPECT_EQ(hits[u].load(), 1);
   }
   EXPECT_EQ(kernel.stop_checks(), 0);
+}
+
+TEST(IterationOrderTest, DegreeBucketsPreserveIDsAcrossChunksAndOmitIsolates) {
+  // The range spans several chunks and does not end on a permutation boundary.
+  struct GraphDegrees {
+    NodeID n() const {
+      return 70003;
+    }
+    EdgeID m() const {
+      return 10 * n();
+    }
+    NodeID degree(const NodeID u) const {
+      return u % 7 == 0 ? 0 : (1u << (u % 6));
+    }
+  } graph;
+  ChunkShuffledIterationOrder::Permutations permutations;
+  ChunkShuffledIterationOrder order(permutations);
+  for (const int threads : {1, 4}) {
+    tbb::task_arena arena(threads);
+    std::vector<std::atomic<int>> hits(graph.n());
+    CoverageKernel kernel(hits);
+    arena.execute([&] {
+      order.initialize_by_degree(graph);
+      order.for_each(kernel);
+    });
+    for (NodeID u = 0; u < graph.n(); ++u) {
+      ASSERT_EQ(hits[u].load(), graph.degree(u) != 0) << u;
+    }
+  }
+
+  // The same workspace can be reused by an ordinary CSR coarse level.
+  Graph path = make_path_graph(77);
+  order.initialize(path.csr_graph(), std::numeric_limits<NodeID>::max(), 7, 72);
+  std::vector<std::atomic<int>> hits(path.n());
+  CoverageKernel kernel(hits);
+  order.for_each(kernel);
+  for (NodeID u = 0; u < path.n(); ++u) {
+    EXPECT_EQ(hits[u].load(), 7 <= u && u < 72);
+  }
+}
+
+TEST(IterationOrderTest, DegreeBucketsClearPreviousPlanForEmptyAndEdgelessGraphs) {
+  ChunkShuffledIterationOrder::Permutations permutations;
+  ChunkShuffledIterationOrder order(permutations);
+  Graph path = make_path_graph(77);
+  for (const NodeID nodes : {0, 77}) {
+    order.initialize_by_degree(path.csr_graph());
+    Graph graph = make_graph(std::vector<EdgeID>(nodes + 1, 0), {});
+    order.initialize_by_degree(graph.csr_graph());
+    std::vector<std::atomic<int>> hits(path.n());
+    CoverageKernel kernel(hits);
+    order.for_each(kernel);
+    for (const auto &hit : hits) {
+      EXPECT_EQ(hit.load(), 0);
+    }
+  }
+}
+
+TEST(IterationOrderTest, DegreeBucketsVisitSmallerDegreesFirstOnOneThread) {
+  Graph csr = make_graph({0, 3, 4, 4, 6, 8}, {1, 3, 4, 0, 0, 4, 0, 3});
+  Graph graph = compress(csr.csr_graph());
+  ChunkShuffledIterationOrder::Permutations permutations;
+  ChunkShuffledIterationOrder order(permutations);
+  order.initialize_by_degree(graph.compressed_graph());
+  struct Record {
+    std::vector<NodeID> nodes;
+    bool should_stop() const {
+      return false;
+    }
+    Record &make_local(Random &) {
+      return *this;
+    }
+    bool operator()(const NodeID u) {
+      nodes.push_back(u);
+      return false;
+    }
+    void finish() {}
+  } kernel;
+  tbb::task_arena arena(1);
+  arena.execute([&] { order.for_each(kernel); });
+  ASSERT_EQ(kernel.nodes.size(), 4);
+  EXPECT_EQ(kernel.nodes.front(), 1);
+  EXPECT_THAT(kernel.nodes, ::testing::UnorderedElementsAre(0, 1, 3, 4));
 }
 
 TEST(IterationOrderTest, StopRequestIsCheckedBeforeStartingWorkUnits) {
