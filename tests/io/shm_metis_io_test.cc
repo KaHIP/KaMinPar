@@ -231,11 +231,15 @@ TEST(ShmMetisIOTest, parallel_reader_matches_oracle_with_comments_and_weights) {
   for (const int threads : {1, 2, 4}) {
     SCOPED_TRACE(threads);
     tbb::task_arena arena(threads);
-    const auto parallel = arena.execute([&] {
-      return io::metis::read_graph(file.string(), false, NodeOrdering::NATURAL, true);
-    });
-    ASSERT_TRUE(parallel);
-    expect_snapshot_eq(make_snapshot(*parallel), make_snapshot(*sequential));
+    for (const bool compress : {false, true}) {
+      SCOPED_TRACE(compress);
+      const auto parallel = arena.execute([&] {
+        return io::metis::read_graph(file.string(), compress, NodeOrdering::NATURAL, true);
+      });
+      ASSERT_TRUE(parallel);
+      EXPECT_EQ(parallel->is_compressed(), compress);
+      expect_snapshot_eq(make_snapshot(*parallel), make_snapshot(*sequential));
+    }
   }
 }
 
@@ -244,9 +248,11 @@ TEST(ShmMetisIOTest, explicit_unit_weights_are_compacted) {
   write_text(file.string(), explicit_unit_weight_metis_fixture());
   const GraphSnapshot expected = explicit_unit_weight_snapshot();
 
-  for (const bool parallel : {false, true}) {
+  for (const auto &[parallel, compress] : {std::pair{false, false}, {true, false}, {true, true}}) {
     SCOPED_TRACE(parallel);
-    const auto graph = io::metis::read_graph(file.string(), false, NodeOrdering::NATURAL, parallel);
+    SCOPED_TRACE(compress);
+    const auto graph =
+        io::metis::read_graph(file.string(), compress, NodeOrdering::NATURAL, parallel);
     ASSERT_TRUE(graph);
     EXPECT_FALSE(graph->is_node_weighted());
     EXPECT_FALSE(graph->is_edge_weighted());
@@ -272,9 +278,16 @@ TEST(ShmMetisIOTest, readers_skip_declared_node_sizes) {
   expected.total_node_weight = 2;
   expected.total_edge_weight = 2;
 
-  const auto graph = io::metis::read_graph(file.string(), false, NodeOrdering::NATURAL, false);
-  ASSERT_TRUE(graph);
-  expect_graph_eq(*graph, expected);
+  for (const bool parallel : {false, true}) {
+    for (const bool compress : {false, true}) {
+      SCOPED_TRACE(parallel);
+      SCOPED_TRACE(compress);
+      const auto graph =
+          io::metis::read_graph(file.string(), compress, NodeOrdering::NATURAL, parallel);
+      ASSERT_TRUE(graph);
+      expect_graph_eq(*graph, expected);
+    }
+  }
 }
 
 TEST(ShmMetisIOTest, readers_reject_malformed_graphs) {
@@ -453,6 +466,44 @@ TEST(MappedFileTokerTest, rejects_invalid_and_overflowing_unsigned_integers) {
   }
 }
 
+TEST(MappedFileTokerTest, vertex_ids_match_checked_parser_at_every_byte_boundary) {
+  TempFile file(".txt");
+  std::string input;
+  constexpr std::size_t kWidth = 18;
+  for (std::size_t n = 0; n <= 8; ++n) {
+    for (int c = 0; c <= 255; ++c) {
+      input += std::string("98765432", n) + static_cast<char>(c) + std::string(kWidth - n - 1, ' ');
+    }
+  }
+  write_text(file.string(), input);
+  kaminpar::io::MappedFileToker parent(file.string());
+  for (std::size_t i = 0; i < input.size(); i += kWidth) {
+    kaminpar::io::MappedFileToker scalar(parent, i, i + kWidth);
+    kaminpar::io::MappedFileToker fast(parent, i, i + kWidth);
+    if (scalar.current_is_digit()) {
+      EXPECT_EQ(fast.scan_vertex_id(), scalar.scan_uint()) << i;
+      EXPECT_EQ(fast.position(), scalar.position()) << i;
+    } else {
+      EXPECT_THROW(fast.scan_vertex_id(), kaminpar::io::IOException);
+    }
+  }
+}
+
+TEST(MappedFileTokerTest, vertex_ids_respect_the_end_of_a_chunk_and_check_overflow) {
+  TempFile file(".txt");
+  write_text(file.string(), "18446744073709551616");
+  kaminpar::io::MappedFileToker parent(file.string());
+  std::uint64_t expected = 0;
+  for (std::size_t end = 1; end < parent.length(); ++end) {
+    expected = expected * 10 + (parent.contents()[end - 1] - '0');
+    kaminpar::io::MappedFileToker toker(parent, 0, end);
+    EXPECT_EQ(toker.scan_vertex_id(), expected);
+    EXPECT_FALSE(toker.valid_position());
+  }
+  EXPECT_THROW(parent.scan_vertex_id(), kaminpar::io::IOException);
+  EXPECT_EQ(parent.position(), 19);
+}
+
 TEST(MappedFileTokerTest, respects_chunk_bounds_inside_integer) {
   TempFile file(".txt");
   write_text(file.string(), "18446744073709551616");
@@ -508,12 +559,87 @@ TEST(ShmMetisIOTest, parallel_reader_matches_large_multichunk_oracle) {
   for (const int threads : thread_counts) {
     SCOPED_TRACE(threads);
     tbb::task_arena arena(threads);
-    const auto parallel = arena.execute([&] {
-      return io::metis::read_graph(file.string(), false, NodeOrdering::NATURAL, true);
-    });
-    ASSERT_TRUE(parallel);
-    expect_graph_eq(*parallel, fixture.snapshot);
+    for (const bool compress : {false, true}) {
+      SCOPED_TRACE(compress);
+      const auto parallel = arena.execute([&] {
+        return io::metis::read_graph(file.string(), compress, NodeOrdering::NATURAL, true);
+      });
+      ASSERT_TRUE(parallel);
+      EXPECT_EQ(parallel->is_compressed(), compress);
+      expect_graph_eq(*parallel, fixture.snapshot);
+    }
   }
+}
+
+TEST(ShmMetisIOTest, parallel_compression_handles_long_rows_comments_and_isolates) {
+  constexpr NodeID leaves = 100000;
+  TempFile file(".metis");
+  {
+    std::ofstream out(file.string());
+    out << leaves + 3 << ' ' << leaves << "\r\n  % isolated vertex\r\n  \r\n";
+    for (NodeID u = leaves + 2; u > 2; --u) {
+      out << u << ' ';
+    }
+    out << "\r\n";
+    for (NodeID u = 0; u < leaves; ++u) {
+      if (u % 10 == 0) {
+        out << " # interleaved comment\r\n";
+      }
+      out << "2\r\n";
+    }
+    out << "\r\n% no final newline";
+  }
+  const auto csr = io::metis::read_graph(file.string(), false, NodeOrdering::NATURAL, false);
+  ASSERT_TRUE(csr);
+  const auto expected = make_snapshot(*csr);
+  for (const int threads : {1, 4}) {
+    SCOPED_TRACE(threads);
+    tbb::task_arena arena(threads);
+    const auto graph = arena.execute([&] {
+      return io::metis::read_graph(file.string(), true, NodeOrdering::NATURAL, true);
+    });
+    ASSERT_TRUE(graph);
+    ASSERT_TRUE(graph->is_compressed());
+    EXPECT_EQ(graph->compressed_graph().max_degree(), leaves);
+    expect_graph_eq(*graph, expected);
+  }
+}
+
+TEST(ShmMetisIOTest, parallel_compression_checks_weights_and_counts_across_windows) {
+  TempFile file(".metis");
+  tbb::task_arena arena(1);
+  // Whole chunks containing only comments contribute neither rows nor bytes.
+  std::string prefix = "4 2 11\n1 2 1\n1 1 1\n";
+  for (int i = 0; i < 10; ++i) {
+    prefix += (i % 2 == 0 ? "%" : "#") + std::string(1 << 19, 'a') + "\n";
+  }
+  auto read = [&](const std::string &tail) {
+    write_text(file.string(), prefix + tail);
+    return arena.execute([&] {
+      return io::metis::read_graph(file.string(), true, NodeOrdering::NATURAL, true);
+    });
+  };
+  const auto unit = read("1 4 1\n1 3 1");
+  ASSERT_TRUE(unit);
+  expect_graph_eq(*unit, explicit_unit_weight_snapshot());
+
+  const auto weighted = read("1 4 7\n5 3 7");
+  ASSERT_TRUE(weighted);
+  auto expected = explicit_unit_weight_snapshot();
+  expected.node_weighted = expected.edge_weighted = true;
+  expected.node_weights[3] = 5;
+  expected.adjacency[2][0].weight = expected.adjacency[3][0].weight = 7;
+  expected.total_node_weight = 8;
+  expected.total_edge_weight = 16;
+  expect_graph_eq(*weighted, expected);
+
+  EXPECT_FALSE(read("1 4 1\n"));
+  EXPECT_FALSE(read("1 4 1\n1 3 1\n1\n"));
+  EXPECT_FALSE(read("1 4 1\n1 2 1 3 1\n"));
+  EXPECT_FALSE(read("1 4 1\n1\n"));
+  EXPECT_FALSE(read("1 4 1\n1 4 1\n"));
+  EXPECT_FALSE(read("1 4 1\n1 3 0\n"));
+  EXPECT_FALSE(read("1 4 1\n1 3 " + std::to_string(std::numeric_limits<EdgeWeight>::max())));
 }
 
 TEST(ShmMetisIOTest, parallel_reader_cancels_after_multichunk_parse_error) {
@@ -529,10 +655,13 @@ TEST(ShmMetisIOTest, parallel_reader_cancels_after_multichunk_parse_error) {
   }
 
   tbb::task_arena arena(4);
-  const auto graph = arena.execute([&] {
-    return io::metis::read_graph(file.string(), false, NodeOrdering::NATURAL, true);
-  });
-  EXPECT_FALSE(graph);
+  for (const bool compress : {false, true}) {
+    SCOPED_TRACE(compress);
+    const auto graph = arena.execute([&] {
+      return io::metis::read_graph(file.string(), compress, NodeOrdering::NATURAL, true);
+    });
+    EXPECT_FALSE(graph);
+  }
 }
 
 } // namespace kaminpar::shm::testing

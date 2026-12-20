@@ -8,7 +8,9 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <string>
 
@@ -117,6 +119,37 @@ public:
     if (valid_position()) {
       advance();
     }
+  }
+
+  // Vertex IDs typically have several digits. Read a word at a time, keeping
+  // a ninth byte in bounds so we can distinguish an eight-digit ID from a
+  // longer token. Fall back to the checked parser at chunk ends.
+  inline std::uint64_t scan_vertex_id() {
+    if constexpr (std::endian::native == std::endian::little) {
+      if (_position < _end && _end - _position >= 9) {
+        std::uint64_t word;
+        std::memcpy(&word, _contents + _position, sizeof(word));
+
+        // The first non-digit sets its high bit in at least one of the
+        // following operations. Earlier ASCII digits cannot carry or borrow.
+        const auto stop = ((word + 0x4646464646464646ull) | (word - 0x3030303030303030ull)) &
+                          0x8080808080808080ull;
+        const int digits = std::countr_zero(stop) / 8;
+        if (digits > 0 &&
+            (digits < 8 || static_cast<unsigned>(_contents[_position + 8] - '0') > 9)) {
+          _position += digits;
+          skip_spaces();
+
+          // Align the decimal digits at the high end, then combine pairs of
+          // 1, 2 and 4 digits in parallel within the word.
+          const auto values = (word & 0x0f0f0f0f0f0f0f0full) << (8 * (8 - digits));
+          const auto pairs = (values * 10 + (values >> 8)) & 0x00ff00ff00ff00ffull;
+          const auto quads = (pairs * 100 + (pairs >> 16)) & 0x0000ffff0000ffffull;
+          return (quads & 0xffffu) * 10000 + (quads >> 32);
+        }
+      }
+    }
+    return scan_uint();
   }
 
   inline std::uint64_t scan_uint() {
@@ -244,6 +277,20 @@ public:
 
   [[nodiscard]] inline const char *contents() const {
     return _contents;
+  }
+
+  // Drop the resident pages of a completed input window. The mapping remains
+  // readable. Include a shared boundary page only after its last row was read.
+  void release_pages(const std::size_t begin, const std::size_t end) const {
+    if (begin > end || end > _length) {
+      throw IOException("Invalid input file window");
+    }
+    static const std::size_t page_size = ::getpagesize();
+    const std::size_t first = begin - begin % page_size;
+    const std::size_t last = end - end % page_size;
+    if (first < last) {
+      ::madvise(_contents + first, last - first, MADV_DONTNEED);
+    }
   }
 
 private:

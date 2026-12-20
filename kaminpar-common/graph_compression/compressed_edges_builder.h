@@ -84,11 +84,9 @@ public:
     // Empty rows write no bytes. A worker therefore needs space for at
     // most one row header per edge in the chunk, even in a very large graph.
     std::size_t rows = num_nodes;
-#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
     if constexpr (!kActualNumEdges) {
       rows = std::min<std::size_t>(num_nodes, num_edges);
     }
-#endif
     std::size_t max_size = (rows + 1) * edge_id_width + num_edges * node_id_width;
 
     if constexpr (kHighDegreeEncoding) {

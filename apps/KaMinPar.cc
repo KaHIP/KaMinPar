@@ -225,7 +225,7 @@ The output should be stored in a file and can be used by the -C,--config option.
       )
       ->description(R"(Graph file formats:
   - metis          (compress while reading)
-  - metis-parallel (default, builds a temporary CSR before compression)
+  - metis-parallel (default, compress in parallel while reading)
   - parhip
   - compressed)")
       ->capture_default_str();
