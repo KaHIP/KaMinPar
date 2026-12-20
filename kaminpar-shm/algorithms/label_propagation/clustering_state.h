@@ -234,6 +234,11 @@ public:
     return _current_num_clusters <= _desired_num_clusters;
   }
 
+  [[nodiscard]] bool can_remove_clusters(const NodeID count) const {
+    const NodeID current = num_clusters();
+    return current >= count && current - count >= _desired_num_clusters;
+  }
+
   [[nodiscard]] NodeID num_clusters() const {
     return _current_num_clusters;
   }

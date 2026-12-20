@@ -15,7 +15,19 @@
 
 namespace kaminpar::shm::io::compressed_binary {
 //! Magic number to identify a compressed graph binary file.
-constexpr std::uint64_t kMagicNumber = 0x434F4D5052455353;
+// Refuse incompatible experimental payloads, including in older readers.
+constexpr std::uint64_t kMagicNumber = [] {
+  constexpr std::uint64_t base = 0x434F4D5052455353;
+#if defined(KAMINPAR_COMPRESSION_ADAPTIVE)
+  return base ^ 0x100;
+#elif defined(KAMINPAR_COMPRESSION_ANCHOR)
+  return base ^ 0x200;
+#elif defined(KAMINPAR_COMPRESSION_PREFIX)
+  return base ^ 0x400;
+#else
+  return base;
+#endif
+}();
 
 void write(const std::string &filename, const CompressedGraph &graph);
 

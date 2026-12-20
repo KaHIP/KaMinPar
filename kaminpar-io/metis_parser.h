@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Sequential METIS parser.
+ * Sequential and parallel METIS parsers.
  *
  * @file:   metis_parser.h
  * @author: Daniel Seemaier

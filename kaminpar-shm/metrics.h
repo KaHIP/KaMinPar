@@ -22,6 +22,9 @@ namespace kaminpar::shm::metrics {
 [[nodiscard]] EdgeWeight edge_cut_seq(const CSRGraph &pgraph, std::span<const BlockID> partition);
 [[nodiscard]] EdgeWeight edge_cut(const CSRGraph &graph, std::span<const BlockID> partition);
 
+// The partition must stay unchanged and use the graph's internal node IDs.
+[[nodiscard]] EdgeWeight edge_cut(const Graph &graph, std::span<const BlockID> partition);
+
 template <typename PartitionedGraph> double imbalance(const PartitionedGraph &p_graph) {
   const double perfect_block_weight =
       std::ceil(1.0 * p_graph.graph().total_node_weight() / p_graph.k());

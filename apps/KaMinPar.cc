@@ -97,10 +97,10 @@ void setup_context(CLI::App &cli, ApplicationContext &app, Context &ctx) {
       ->check(CLI::IsMember(get_preset_names()))
       ->description(R"(Use configuration preset:
   - fast:     fastest (especially for small graphs), but lowest quality
-  - default:  balances speed and quality, adapting initial partitioning to k
-  - terapart: same as default, but use graph compression to reduce peak memory consumption
+  - default:  compresses the input and adapts initial partitioning to k
+  - terapart: uses sequential initial partitioning to further reduce peak memory
   - eco:      slower, but higher quality (unc. LP + unc. FM)
-  - strong:   even slower, but even higher quality (unc. LP + unc. FM + Flow))");
+  - strong:   uses CSR for fine-level flow refinement (unc. LP + unc. FM + Flow))");
 
   // Mandatory
   auto *mandatory = cli.add_option_group("Application")->require_option(1);
@@ -224,8 +224,8 @@ The output should be stored in a file and can be used by the -C,--config option.
           )
       )
       ->description(R"(Graph file formats:
-  - metis
-  - metis-parallel
+  - metis          (compress while reading)
+  - metis-parallel (default, compress in parallel while reading)
   - parhip
   - compressed)")
       ->capture_default_str();
@@ -379,7 +379,7 @@ void output_rearranged_graph(const ApplicationContext &app, const std::vector<Bl
     return;
   }
 
-  auto graph = io::read_graph(app.graph_filename, app.input_graph_file_format);
+  auto graph = io::read_graph(app.graph_filename, app.input_graph_file_format, false);
   if (!graph) {
     LOG_ERROR << "Could not output rearranged graph as the input graph cannot be read.";
     return;
@@ -472,6 +472,11 @@ int main(int argc, char *argv[]) {
   }
   app.graph_filename = find_graph_in_cache_directory(app);
 
+  // These preprocessing operations need mutable CSR arrays.
+  if (app.validate || app.ignore_node_weights || app.ignore_edge_weights) {
+    ctx.compression.enabled = false;
+  }
+
 #ifdef KAMINPAR_ENABLE_TBB_MALLOC
   // If available, use huge pages for large allocations
   scalable_allocation_mode(TBBMALLOC_USE_HUGE_PAGES, !app.no_huge_pages);
@@ -519,11 +524,17 @@ int main(int argc, char *argv[]) {
       return std::move(*graph);
     }
 
-    LOG_ERROR << "Failed to read the input graph.";
+    if (app.input_graph_file_format == io::GraphFileFormat::COMPRESSED) {
+      LOG_ERROR << "Failed to read the compressed graph. Check that the codec, ID and weight "
+                   "widths match the writer. For legacy VarInt files build with "
+                   "-DKAMINPAR_COMPRESSION_ADAPTIVE=OFF.";
+    } else {
+      LOG_ERROR << "Failed to read the input graph.";
+    }
     std::exit(EXIT_FAILURE);
   };
 
-  if (app.ignore_node_weights && !ctx.compression.enabled) {
+  if (app.ignore_node_weights) {
     auto &csr_graph = graph.csr_graph();
     graph = Graph(
         std::make_unique<CSRGraph>(
@@ -533,11 +544,9 @@ int main(int argc, char *argv[]) {
             csr_graph.take_raw_edge_weights()
         )
     );
-  } else if (app.ignore_node_weights) {
-    LOG_WARNING << "Cannot ignore node weights: only supported for uncompressed graphs.";
   }
 
-  if (app.ignore_edge_weights && !ctx.compression.enabled) {
+  if (app.ignore_edge_weights) {
     auto &csr_graph = graph.csr_graph();
     graph = Graph(
         std::make_unique<CSRGraph>(
@@ -547,14 +556,10 @@ int main(int argc, char *argv[]) {
             StaticArray<EdgeWeight>()
         )
     );
-  } else if (app.ignore_edge_weights) {
-    LOG_WARNING << "Cannot ignore edge weights: only supported for uncompressed graphs.";
   }
 
-  if (app.validate && !ctx.compression.enabled) {
+  if (app.validate) {
     shm::validate_undirected_graph(graph);
-  } else if (app.validate) {
-    LOG_WARNING << "Cannot validate the input graph: only supported for uncompressed graphs.";
   }
 
   if (static_cast<std::uint64_t>(graph.m()) >

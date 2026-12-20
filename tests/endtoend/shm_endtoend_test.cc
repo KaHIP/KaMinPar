@@ -5,10 +5,12 @@
  * @author: Daniel Seemaier
  * @date:   06.10.023
  ******************************************************************************/
+#include <utility>
 #include <vector>
 
 #include <gmock/gmock.h>
 
+#include "kaminpar-shm/graph/compressed_graph.h"
 #include "kaminpar-shm/kaminpar.h"
 
 namespace kaminpar::shm {
@@ -41,6 +43,58 @@ TEST(ShmEndToEndTest, lists_and_constructs_preset_aliases) {
   }
   for (const auto &name : names) {
     EXPECT_NO_THROW(create_context_by_preset_name(name)) << name;
+  }
+}
+
+TEST(ShmEndToEndTest, respects_storage_across_borrowed_copied_and_supplied_graphs) {
+  std::vector<EdgeID> nodes{0, 1, 3, 5, 6};
+  std::vector<NodeID> edges{1, 0, 2, 1, 3, 2};
+  std::vector<BlockID> partition(4);
+  KaMinPar shm(1, create_default_context());
+  shm.set_output_level(OutputLevel::QUIET);
+  ASSERT_TRUE(shm.context().compression.enabled);
+
+  shm.copy_graph(nodes, edges);
+  ASSERT_TRUE(shm.graph()->is_compressed());
+  EXPECT_EQ(shm.compute_partition(2, 0.03, partition), 1);
+  EXPECT_TRUE(shm.context().compression.is_compressed);
+  auto compressed = shm.take_graph();
+
+  auto borrowed_nodes = nodes;
+  auto borrowed_edges = edges;
+  shm.borrow_and_mutate_graph(borrowed_nodes, borrowed_edges);
+  ASSERT_TRUE(shm.graph()->is_csr());
+  EXPECT_EQ(shm.compute_partition(2, 0.03, partition), 1);
+  EXPECT_FALSE(shm.context().compression.is_compressed);
+  EXPECT_TRUE(shm.graph()->sorted());
+  EXPECT_TRUE(shm.context().compression.enabled);
+  shm.copy_graph(nodes, edges);
+  EXPECT_TRUE(shm.graph()->is_compressed());
+
+  shm.context().compression.enabled = false;
+  shm.set_graph(std::move(compressed));
+  EXPECT_EQ(shm.compute_partition(2, 0.03, partition), 1);
+  EXPECT_TRUE(shm.context().compression.is_compressed);
+  shm.copy_graph(nodes, edges);
+  EXPECT_TRUE(shm.graph()->is_csr());
+}
+
+TEST(ShmEndToEndTest, compressed_iteration_order_follows_the_context_on_repeated_calls) {
+  std::vector<EdgeID> nodes{0, 1, 3, 5, 6};
+  std::vector<NodeID> edges{1, 0, 2, 1, 3, 2};
+  std::vector<BlockID> partition(4);
+  KaMinPar shm(1, create_default_context());
+  shm.set_output_level(OutputLevel::QUIET);
+  shm.copy_graph(nodes, edges);
+  ASSERT_TRUE(shm.graph()->is_compressed());
+  for (const auto order :
+       {NodeOrdering::DEGREE_BUCKETS, NodeOrdering::NATURAL, NodeOrdering::DEGREE_BUCKETS}) {
+    shm.context().node_ordering = order;
+    EXPECT_EQ(shm.compute_partition(2, 0.03, partition), 1);
+    const auto &graph = shm.graph()->compressed_graph();
+    EXPECT_EQ(graph.use_degree_bucket_iteration(), order == NodeOrdering::DEGREE_BUCKETS);
+    EXPECT_FALSE(graph.sorted());
+    EXPECT_FALSE(graph.permuted());
   }
 }
 
@@ -179,26 +233,35 @@ TEST(ShmEndToEndTest, partitions_unweighted_walshaw_data_graph) {
   auto &xadj = data::xadj;
   auto &adjncy = data::adjncy;
   const NodeID n = xadj.size() - 1;
+  constexpr BlockID k = 16;
 
-  EdgeWeight reported_cut = 0;
+  EdgeWeight csr_cut = 0;
 
-  { // Copy graph
+  for (const bool compress : {true, false}) {
+    SCOPED_TRACE(compress);
     std::vector<BlockID> partition(n);
     KaMinPar::reseed(0);
     KaMinPar shm(1, create_default_context()); // 1 thread: deterministic
     shm.set_output_level(OutputLevel::QUIET);
+    shm.context().compression.enabled = compress;
     shm.copy_graph(xadj, adjncy);
-    shm.set_k(16);
+    ASSERT_EQ(shm.graph()->is_compressed(), compress);
+    shm.set_k(k);
     shm.set_uniform_max_block_weights(0.03);
 
-    reported_cut = shm.compute_partition(partition);
+    const EdgeWeight reported_cut = shm.compute_partition(partition);
+    if (!compress) {
+      csr_cut = reported_cut;
+    }
 
     // Cut should be around 1200 -- 1300
     EXPECT_LE(reported_cut, 2000);
 
-    // Make sure that the reported cut matches the resulting partition
     EdgeWeight expected_cut = 0;
+    std::vector<BlockWeight> block_weights(k);
     for (NodeID u = 0; u < n; ++u) {
+      ASSERT_LT(partition[u], k);
+      ++block_weights[partition[u]];
       for (EdgeID e = xadj[u]; e < xadj[u + 1]; ++e) {
         if (partition[u] != partition[adjncy[e]]) {
           ++expected_cut;
@@ -206,19 +269,22 @@ TEST(ShmEndToEndTest, partitions_unweighted_walshaw_data_graph) {
       }
     }
     EXPECT_EQ(reported_cut, expected_cut / 2);
+    for (BlockID b = 0; b < k; ++b) {
+      EXPECT_LE(block_weights[b], shm.context().partition.max_block_weight(b));
+    }
   }
 
-  { // Take graph
+  { // Borrow graph
     std::vector<BlockID> partition(n);
     KaMinPar::reseed(0);
     KaMinPar shm(1, create_default_context()); // 1 thread: deterministic
     shm.set_output_level(OutputLevel::QUIET);
     shm.borrow_and_mutate_graph(xadj, adjncy);
-    shm.set_k(16);
+    shm.set_k(k);
     shm.set_uniform_max_block_weights(0.03);
 
-    // Cut should be the same as before
-    EXPECT_EQ(shm.compute_partition(partition), reported_cut);
+    // Borrowed and copied CSR use the same node and neighbor order.
+    EXPECT_EQ(shm.compute_partition(partition), csr_cut);
   }
 }
 

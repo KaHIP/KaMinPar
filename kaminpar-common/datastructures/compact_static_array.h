@@ -8,6 +8,7 @@
  ******************************************************************************/
 #pragma once
 
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -186,6 +187,18 @@ public:
   CompactStaticArray(CompactStaticArray &&) noexcept = default;
   CompactStaticArray &operator=(CompactStaticArray &&) noexcept = default;
 
+  // The caller must write every value before reading the array. Only the
+  // padding accessed by a full-width load at the last position needs zeroing.
+  [[nodiscard]] static CompactStaticArray
+  for_overwrite(const std::size_t byte_width, const std::size_t num_values) {
+    KASSERT(byte_width >= 1u && byte_width <= sizeof(Int));
+    const auto bytes = num_values * byte_width;
+    const auto padding = sizeof(Int) - byte_width;
+    std::unique_ptr<std::uint8_t[]> values(new std::uint8_t[bytes + padding]);
+    std::memset(values.get() + bytes, 0, padding);
+    return {byte_width, bytes + padding, std::move(values)};
+  }
+
   /*!
    * Resizes the array.
    *
@@ -241,6 +254,10 @@ public:
     KASSERT(math::byte_width(value) <= _byte_width);
 
     std::uint8_t *data = _values.get() + pos * _byte_width;
+    if (_byte_width == sizeof(Int) && std::endian::native == std::endian::little) {
+      std::memcpy(data, &value, sizeof(Int));
+      return;
+    }
     for (std::size_t i = 0; i < _byte_width; ++i) {
       *data++ = value & 0b11111111;
       value >>= 8;

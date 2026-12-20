@@ -7,7 +7,9 @@
  ******************************************************************************/
 #pragma once
 
+#include <algorithm>
 #include <memory>
+#include <new>
 #include <vector>
 
 namespace kaminpar {
@@ -33,12 +35,21 @@ public:
     return _max_capacity == other._max_capacity;
   }
 
+  // Let vector cap its own growth. Returning a smaller allocation than it
+  // requested would leave its end-of-storage pointer outside the allocation.
+  size_type max_size() const noexcept {
+    return _max_capacity;
+  }
+
   T *allocate(size_type n) {
-    return Base::allocate(std::min(n, _max_capacity));
+    if (n > _max_capacity) {
+      throw std::bad_array_new_length();
+    }
+    return Base::allocate(n);
   }
 
   void deallocate(T *p, size_type n) {
-    return Base::deallocate(p, std::min(n, _max_capacity));
+    Base::deallocate(p, n);
   }
 
 private:

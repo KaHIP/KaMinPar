@@ -72,6 +72,10 @@ void kaminpar_free(kaminpar_t *kaminpar);
 void kaminpar_set_output_level(kaminpar_t *kaminpar, kaminpar_output_level_t output_level);
 void kaminpar_set_max_timer_depth(kaminpar_t *kaminpar, int max_timer_depth);
 
+// Choose compressed storage (default) or CSR for subsequent kaminpar_copy_graph calls.
+// Borrowed arrays always remain in CSR.
+void kaminpar_set_compression(kaminpar_t *kaminpar, bool enabled);
+
 void kaminpar_copy_graph(
     kaminpar_t *kaminpar,
     kaminpar_node_id_t n,

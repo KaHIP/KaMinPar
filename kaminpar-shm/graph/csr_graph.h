@@ -512,10 +512,10 @@ bool validate_graph(const CSRGraph &graph, bool undirected = true, NodeID num_ps
 
 bool validate_graph(
     const NodeID n,
-    const StaticArray<EdgeID> &xadj,
-    const StaticArray<NodeID> &adjncy,
-    const StaticArray<NodeWeight> &vwgt,
-    const StaticArray<EdgeWeight> &adjwgt,
+    std::span<const EdgeID> xadj,
+    std::span<const NodeID> adjncy,
+    std::span<const NodeWeight> vwgt,
+    std::span<const EdgeWeight> adjwgt,
     bool undirected = true,
     NodeID num_pseudo_nodes = 0
 );

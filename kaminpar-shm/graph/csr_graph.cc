@@ -37,15 +37,17 @@ CSRGraph::CSRGraph()
 CSRGraph::CSRGraph(const Graph &graph)
     : _nodes(graph.n() + 1),
       _edges(graph.m()),
-      _node_weights(graph.n()),
-      _edge_weights(graph.m()),
+      _node_weights(graph.is_node_weighted() ? graph.n() : 0),
+      _edge_weights(graph.is_edge_weighted() ? graph.m() : 0),
       _sorted(graph.sorted()),
       _buckets(kNumberOfDegreeBuckets<NodeID> + 1) {
   reified(graph, [&](const auto &graph) {
     _nodes.front() = 0;
     graph.pfor_nodes([&](const NodeID u) {
       _nodes[u + 1] = graph.degree(u);
-      _node_weights[u] = graph.node_weight(u);
+      if (!_node_weights.empty()) {
+        _node_weights[u] = graph.node_weight(u);
+      }
     });
     parallel::prefix_sum(_nodes.begin(), _nodes.end(), _nodes.begin());
 
@@ -53,7 +55,9 @@ CSRGraph::CSRGraph(const Graph &graph)
       EdgeID e = _nodes[u];
       graph.adjacent_nodes(u, [&](const NodeID v, const EdgeWeight w) {
         _edges[e] = v;
-        _edge_weights[e] = w;
+        if (!_edge_weights.empty()) {
+          _edge_weights[e] = w;
+        }
         e += 1;
       });
     });
@@ -61,7 +65,9 @@ CSRGraph::CSRGraph(const Graph &graph)
     _max_node_weight = graph.max_node_weight();
     _total_node_weight = graph.total_node_weight();
     _total_edge_weight = graph.total_edge_weight();
-    _max_degree = graph.max_degree();
+    _max_edge_weight = _edge_weights.empty() ? 1 : parallel::max_element(_edge_weights);
+    // Older compressed files may have a zero maximum degree even for nonempty graphs.
+    _max_degree = parallel::max_difference(_nodes.begin(), _nodes.end());
     init_degree_buckets();
   });
 }
@@ -261,10 +267,10 @@ bool validate_graph(
 ) {
   return validate_graph(
       graph.n(),
-      graph.raw_nodes(),
-      graph.raw_edges(),
-      graph.raw_node_weights(),
-      graph.raw_edge_weights(),
+      graph.raw_nodes().view(),
+      graph.raw_edges().view(),
+      graph.raw_node_weights().view(),
+      graph.raw_edge_weights().view(),
       check_undirected,
       num_pseudo_nodes
   );
@@ -272,10 +278,10 @@ bool validate_graph(
 
 bool validate_graph(
     const NodeID n,
-    const StaticArray<EdgeID> &xadj,
-    const StaticArray<NodeID> &adjncy,
-    const StaticArray<NodeWeight> &vwgt,
-    const StaticArray<EdgeWeight> &adjwgt,
+    std::span<const EdgeID> xadj,
+    std::span<const NodeID> adjncy,
+    std::span<const NodeWeight> vwgt,
+    std::span<const EdgeWeight> adjwgt,
     const bool check_undirected,
     const NodeID num_pseudo_nodes
 ) {
@@ -290,6 +296,10 @@ bool validate_graph(
   }
 
   const EdgeID m = xadj[n];
+  if (adjncy.size() < m) {
+    LOG_WARNING << "adjncy is not large enough: " << adjncy.size() << " < " << m;
+    return false;
+  }
 
   if (!adjwgt.empty() && adjwgt.size() < m) {
     LOG_WARNING << "adjwgt is not large enough: " << adjwgt.size() << " < " << xadj[n];

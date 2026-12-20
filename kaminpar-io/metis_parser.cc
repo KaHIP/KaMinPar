@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Sequential METIS parser.
+ * Sequential and parallel METIS parsers.
  *
  * @file:   metis_parser.cc
  * @author: Daniel Seemaier
@@ -11,27 +11,34 @@
 #include <atomic>
 #include <cctype>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <thread>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
+#include <tbb/global_control.h>
 #include <tbb/parallel_for.h>
+#include <tbb/parallel_pipeline.h>
 #include <tbb/task_arena.h>
 
 #include "kaminpar-io/util/file_toker.h"
 #include "kaminpar-io/util/io_validation.h"
 
 #include "kaminpar-shm/graph/compressed_graph.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/graph/csr_graph.h"
 #include "kaminpar-shm/graph/graph.h"
-#include "kaminpar-shm/graph/compressed_graph_builder.h"
 
 #include "kaminpar-common/assert.h"
 #include "kaminpar-common/datastructures/static_array.h"
+#include "kaminpar-common/graph_compression/compressed_neighborhoods_builder.h"
 #include "kaminpar-common/logger.h"
 
 namespace kaminpar::shm::io::metis {
@@ -157,19 +164,20 @@ MetisHeader parse_header(MappedFileToker &toker) {
   };
 }
 
-template <typename NextNodeCB, typename NextEdgeCB>
+template <typename FinishNodeCB, typename NextEdgeCB>
 void parse_graph(
     MappedFileToker &toker,
     const MetisHeader header,
-    NextNodeCB &&next_node_cb,
+    const std::uint64_t first_node,
+    const std::uint64_t num_nodes,
+    FinishNodeCB &&finish_node_cb,
     NextEdgeCB &&next_edge_cb
 ) {
-  static_assert(std::is_invocable_v<NextNodeCB, std::uint64_t>);
+  static_assert(std::is_invocable_v<FinishNodeCB, NodeID, NodeWeight>);
   static_assert(std::is_invocable_v<NextEdgeCB, std::uint64_t, std::uint64_t>);
-  constexpr bool stoppable = std::is_invocable_r_v<bool, NextNodeCB, std::uint64_t>;
+  constexpr bool stoppable = std::is_invocable_r_v<bool, FinishNodeCB, NodeID, NodeWeight>;
 
-  bool has_exited_preemptively = false;
-  for (std::uint64_t u = 0; u < header.num_nodes; ++u) {
+  for (std::uint64_t u = first_node; u < first_node + num_nodes; ++u) {
     skip_comment_lines(toker);
     raise_if(
         !toker.valid_position(), "input contains fewer vertex lines than specified in the header"
@@ -186,17 +194,9 @@ void parse_graph(
       ensure_fits<NodeWeight>(node_weight, "node weight is too large for the node weight type");
       raise_if(node_weight == 0u, "zero node weights are not supported");
     }
-    if constexpr (stoppable) {
-      if (next_node_cb(node_weight)) {
-        has_exited_preemptively = true;
-        break;
-      }
-    } else {
-      next_node_cb(node_weight);
-    }
 
     while (toker.current_is_digit()) {
-      const std::uint64_t raw_v = toker.scan_uint();
+      const std::uint64_t raw_v = toker.scan_vertex_id();
       raise_if(raw_v == 0, "METIS vertex IDs must be one-based");
       const std::uint64_t v = raw_v - 1;
 
@@ -215,14 +215,17 @@ void parse_graph(
     }
 
     finish_line(toker);
+    if constexpr (stoppable) {
+      if (finish_node_cb(u, node_weight)) {
+        return;
+      }
+    } else {
+      finish_node_cb(u, node_weight);
+    }
   }
 
-  if (!has_exited_preemptively) {
-    skip_comment_and_empty_lines(toker);
-    raise_if(
-        toker.valid_position(), "input contains more vertex lines than specified in the header"
-    );
-  }
+  skip_comment_and_empty_lines(toker);
+  raise_if(toker.valid_position(), "input contains more vertex lines than specified in the header");
 }
 
 struct FileChunk {
@@ -322,7 +325,7 @@ parse_chunk(const MappedFileToker &mapped_file, const FileChunk chunk, const Met
     }
 
     while (toker.current_is_digit()) {
-      const std::uint64_t raw_v = toker.scan_uint();
+      const std::uint64_t raw_v = toker.scan_vertex_id();
       raise_if(raw_v == 0, "METIS vertex IDs must be one-based");
       const std::uint64_t v = raw_v - 1;
 
@@ -417,7 +420,7 @@ Graph csr_read(const std::string &filename, const bool sorted) {
     edge_weights.resize(expected_nnz, static_array::noinit);
   }
 
-  NodeID u = 0;
+  nodes[0] = 0;
   EdgeID e = 0;
 
   std::int64_t total_node_weight = 0;
@@ -426,17 +429,17 @@ Graph csr_read(const std::string &filename, const bool sorted) {
   parse_graph(
       toker,
       header,
-      [&](const std::uint64_t weight) {
-        nodes[u] = e;
+      0,
+      header.num_nodes,
+      [&](const NodeID u, const NodeWeight weight) {
+        nodes[static_cast<std::size_t>(u) + 1] = e;
 
         if (header.has_node_weights) {
           add_weight<NodeWeight>(
               total_node_weight, weight, "total node weight does not fit into the node weight type"
           );
-          node_weights[u] = static_cast<NodeWeight>(weight);
+          node_weights[u] = weight;
         }
-
-        u += 1;
       },
       [&](const std::uint64_t weight, const std::uint64_t v) {
         raise_if(
@@ -455,11 +458,9 @@ Graph csr_read(const std::string &filename, const bool sorted) {
       }
   );
 
-  raise_if(u != header.num_nodes, "input contains fewer vertex lines than specified in the header");
   raise_if(
       e != expected_nnz, "input contains fewer adjacency entries than specified in the header"
   );
-  nodes[u] = e;
 
   if (!header.has_node_weights) {
     ensure_fits<NodeWeight>(
@@ -688,6 +689,271 @@ Graph csr_read_parallel(const std::string &filename, const bool sorted) {
   return Graph(std::make_unique<CSRGraph>(std::move(csr_graph)));
 }
 
+namespace {
+
+constexpr std::size_t kReleaseBytes = 1 << 22;
+
+// Both self-loop validation and the first gap in each row need the global
+// vertex ID. Count rows without tokenizing the edges.
+std::size_t count_vertex_lines(const MappedFileToker &file, const FileChunk chunk) {
+  const char *p = file.contents() + chunk.begin;
+  const char *end = file.contents() + chunk.end;
+  std::size_t count = 0;
+  while (p < end) {
+    while (p < end && *p == ' ') {
+      ++p;
+    }
+    if (p == end) {
+      break;
+    }
+    count += *p != '%' && *p != '#';
+    const auto *newline = static_cast<const char *>(std::memchr(p, '\n', end - p));
+    p = newline == nullptr ? end : newline + 1;
+  }
+  return count;
+}
+
+// Weighted and unweighted neighborhoods have different binary formats. Preserve
+// the parallel reader's compaction of explicit unit weights. For a genuinely
+// weighted graph the probe stops as soon as it finds a non-unit row.
+bool has_nonunit_edge_weights(const MappedFileToker &file, const MetisHeader header) {
+  MappedFileToker toker(file, file.position(), file.length());
+  std::size_t begin = 0;
+  bool weighted = false;
+  parse_graph(
+      toker,
+      header,
+      0,
+      header.num_nodes,
+      [&](const NodeID, const NodeWeight) {
+        if (toker.position() - begin >= kReleaseBytes) {
+          toker.release_pages(begin, toker.position());
+          begin = toker.position();
+        }
+        return weighted;
+      },
+      [&](const std::uint64_t weight, const std::uint64_t) { weighted |= weight != 1; }
+  );
+  return weighted;
+}
+
+using MetisEncoder = CompressedEdgesBuilder<NodeID, EdgeID, EdgeWeight>;
+
+struct CompressedChunk {
+  FileChunk file;
+  std::size_t num_nodes;
+  NodeID first_node;
+  EdgeID num_edges;
+  std::int64_t node_weight;
+  std::size_t byte_offset;
+  std::vector<EdgeID> offsets;
+  std::optional<MetisEncoder> encoder;
+  EdgeID capacity = 0;
+};
+
+template <bool weighted>
+void compress_chunk(
+    const MappedFileToker &file,
+    const MetisHeader header,
+    CompressedChunk &chunk,
+    StaticArray<NodeWeight> &node_weights
+) {
+  using Neighbor = std::conditional_t<weighted, std::pair<NodeID, EdgeWeight>, NodeID>;
+  MappedFileToker toker(file, chunk.file.begin, chunk.file.end);
+  std::vector<Neighbor> row;
+  auto &encoder = *chunk.encoder;
+  encoder.reset();
+  chunk.offsets.clear();
+  chunk.offsets.reserve(chunk.num_nodes);
+  chunk.node_weight = 0;
+  chunk.num_edges = 0;
+  std::int64_t edge_weight = 0;
+
+  parse_graph(
+      toker,
+      header,
+      chunk.first_node,
+      chunk.num_nodes,
+      [&](const NodeID u, const NodeWeight weight) {
+        ensure_fits<NodeID>(row.size(), "degree is too large for the node ID type");
+        chunk.offsets.push_back(encoder.add(u, std::span<Neighbor>(row)));
+        row.clear();
+        if (header.has_node_weights) {
+          add_weight<NodeWeight>(
+              chunk.node_weight, weight, "total node weight does not fit into the node weight type"
+          );
+          node_weights[u] = weight;
+        }
+      },
+      [&](const std::uint64_t weight, const std::uint64_t v) {
+        raise_if(chunk.num_edges >= chunk.capacity, "too many adjacency entries in chunk");
+        ++chunk.num_edges;
+        if constexpr (weighted) {
+          add_weight<EdgeWeight>(
+              edge_weight, weight, "total edge weight does not fit into the edge weight type"
+          );
+          row.emplace_back(static_cast<NodeID>(v), static_cast<EdgeWeight>(weight));
+        } else {
+          row.push_back(static_cast<NodeID>(v));
+        }
+      }
+  );
+}
+
+Graph compress_read_parallel(const std::string &filename, const bool sorted) {
+  MappedFileToker file(filename);
+  const MetisHeader header = parse_header(file);
+  const EdgeID nnz = checked_adjacency_entries(header);
+  // Every weight must be positive, so the counts bound the totals from below.
+  ensure_fits<NodeWeight>(
+      header.num_nodes, "total node weight does not fit into the node weight type"
+  );
+  ensure_fits<EdgeWeight>(nnz, "total edge weight does not fit into the edge weight type");
+  const std::size_t data_size = file.length() - file.position();
+  raise_if(
+      header.num_nodes > data_size || nnz > data_size / 2 + data_size % 2,
+      "METIS input is truncated"
+  );
+  const bool weighted =
+      header.has_edge_weights && nnz > 0 && has_nonunit_edge_weights(file, header);
+
+  ParallelCompressedNeighborhoodsBuilder<NodeID, EdgeID, EdgeWeight> builder(
+      header.num_nodes, nnz, weighted
+  );
+  StaticArray<NodeWeight> node_weights;
+  if (header.has_node_weights) {
+    node_weights.resize(header.num_nodes, static_array::noinit);
+  }
+
+  // Number and commit chunks in file order. The expensive stages can overlap
+  // across windows, including when a single row takes much longer to encode.
+  constexpr std::size_t kChunkBytes = 1 << 17;
+  const std::size_t workers = std::min<std::size_t>(
+      tbb::this_task_arena::max_concurrency(),
+      tbb::global_control::active_value(tbb::global_control::max_allowed_parallelism)
+  );
+  std::vector<CompressedChunk> chunks(std::min(4 * workers, 1 + data_size / kChunkBytes));
+  std::size_t pos = file.position();
+  std::size_t released = 0;
+  std::size_t slot = 0;
+  std::uint64_t next_node = 0;
+  EdgeID next_edge = 0;
+  std::size_t next_byte = 0;
+  std::int64_t total_node_weight = 0;
+  std::int64_t total_edge_weight = 0;
+
+  using Item = CompressedChunk *;
+  using Mode = tbb::filter_mode;
+  const auto split =
+      tbb::make_filter<void, Item>(Mode::serial_in_order, [&](tbb::flow_control &flow) -> Item {
+        if (pos == file.length()) {
+          flow.stop();
+          return nullptr;
+        }
+        auto &chunk = chunks[slot++ % chunks.size()];
+        const auto end =
+            file.advance_to_line_begin(pos + std::min(kChunkBytes, file.length() - pos));
+        chunk.file = {pos, end};
+        pos = end;
+        return &chunk;
+      });
+  const auto count = tbb::make_filter<Item, Item>(Mode::parallel, [&](Item item) {
+    auto &chunk = *item;
+    chunk.num_nodes = count_vertex_lines(file, chunk.file);
+    // Two endpoints need a separator. Round up small chunks to reuse the
+    // same scratch space even when a row straddles the next window.
+    const std::size_t bytes = chunk.file.end - chunk.file.begin;
+    const EdgeID capacity =
+        std::min<std::size_t>(nnz, std::max(kChunkBytes, bytes / 2 + bytes % 2));
+    if (!chunk.encoder || chunk.capacity < capacity) {
+      chunk.capacity = capacity;
+      chunk.encoder.emplace(MetisEncoder::degree_tag, header.num_nodes, capacity, weighted);
+    }
+    return item;
+  });
+  const auto number = tbb::make_filter<Item, Item>(Mode::serial_in_order, [&](Item item) {
+    raise_if(
+        item->num_nodes > header.num_nodes - next_node,
+        "input contains more vertex lines than specified in the header"
+    );
+    item->first_node = next_node;
+    next_node += item->num_nodes;
+    return item;
+  });
+  const auto compress = tbb::make_filter<Item, Item>(Mode::parallel, [&](Item item) {
+    if (weighted) {
+      compress_chunk<true>(file, header, *item, node_weights);
+    } else {
+      compress_chunk<false>(file, header, *item, node_weights);
+    }
+    return item;
+  });
+  const auto locate = tbb::make_filter<Item, Item>(Mode::serial_in_order, [&](Item item) {
+    auto &chunk = *item;
+    raise_if(
+        chunk.num_edges > nnz - next_edge,
+        "input contains more adjacency entries than specified in the header"
+    );
+    next_edge += chunk.num_edges;
+    add_weight<NodeWeight>(
+        total_node_weight,
+        chunk.node_weight,
+        "total node weight does not fit into the node weight type"
+    );
+    if (weighted) {
+      add_weight<EdgeWeight>(
+          total_edge_weight,
+          chunk.encoder->total_edge_weight(),
+          "total edge weight does not fit into the edge weight type"
+      );
+    }
+    chunk.byte_offset = next_byte;
+    next_byte = checked_compressed_offset<EdgeID>(
+        checked_add(next_byte, chunk.encoder->size(), "compressed graph is too large")
+    );
+    return item;
+  });
+  const auto copy = tbb::make_filter<Item, Item>(Mode::parallel, [&](Item item) {
+    const auto &chunk = *item;
+    const auto &encoder = *chunk.encoder;
+    for (std::size_t j = 0; j < chunk.num_nodes; ++j) {
+      builder.add_node(chunk.first_node + j, chunk.byte_offset + chunk.offsets[j]);
+    }
+    builder.add_compressed_edges(chunk.byte_offset, encoder.size(), encoder.compressed_data());
+    builder.record_local_statistics(
+        encoder.max_degree(),
+        encoder.total_edge_weight(),
+        encoder.num_high_degree_nodes(),
+        encoder.num_high_degree_parts(),
+        encoder.num_interval_nodes(),
+        encoder.num_intervals()
+    );
+    return item;
+  });
+  // Retire tokens in the same order as the input ring, so its slot can safely
+  // be reused. Batch page releases to avoid a system call for every chunk.
+  const auto retire = tbb::make_filter<Item, void>(Mode::serial_in_order, [&](Item item) {
+    if (item->file.end - released >= kReleaseBytes) {
+      file.release_pages(released, item->file.end);
+      released = item->file.end;
+    }
+  });
+  tbb::parallel_pipeline(chunks.size(), split & count & number & compress & locate & copy & retire);
+
+  raise_if(
+      next_node != header.num_nodes,
+      "input contains fewer vertex lines than specified in the header"
+  );
+  raise_if(next_edge != nnz, "input contains fewer adjacency entries than specified in the header");
+  if (header.has_node_weights &&
+      static_cast<std::uint64_t>(total_node_weight) == header.num_nodes) {
+    node_weights.free();
+  }
+  return Graph(std::make_unique<CompressedGraph>(builder.build(), std::move(node_weights), sorted));
+}
+
+} // namespace
+
 Graph compress_read(const std::string &filename, const bool sorted) {
   MappedFileToker toker(filename);
   const MetisHeader header = parse_header(toker);
@@ -698,28 +964,23 @@ Graph compress_read(const std::string &filename, const bool sorted) {
   );
   std::vector<std::pair<NodeID, EdgeWeight>> neighbourhood;
 
-  NodeID node = 0;
   EdgeID edge = 0;
   std::int64_t total_node_weight = 0;
   std::int64_t total_edge_weight = 0;
   parse_graph(
       toker,
       header,
-      [&](const std::uint64_t weight) {
-        if (node > 0) {
-          builder.add_node(neighbourhood);
-          neighbourhood.clear();
-        }
-
+      0,
+      header.num_nodes,
+      [&](const NodeID node, const NodeWeight weight) {
+        builder.add_node(neighbourhood);
+        neighbourhood.clear();
         if (header.has_node_weights) {
           add_weight<NodeWeight>(
               total_node_weight, weight, "total node weight does not fit into the node weight type"
           );
-          builder.add_node_weight(node, static_cast<NodeWeight>(weight));
+          builder.add_node_weight(node, weight);
         }
-
-        node += 1;
-        return false;
       },
       [&](const std::uint64_t weight, const std::uint64_t v) {
         raise_if(
@@ -736,9 +997,6 @@ Graph compress_read(const std::string &filename, const bool sorted) {
       }
   );
   raise_if(
-      node != header.num_nodes, "input contains fewer vertex lines than specified in the header"
-  );
-  raise_if(
       edge != expected_nnz, "input contains fewer adjacency entries than specified in the header"
   );
   if (!header.has_node_weights) {
@@ -750,9 +1008,6 @@ Graph compress_read(const std::string &filename, const bool sorted) {
     ensure_fits<EdgeWeight>(
         expected_nnz, "total edge weight does not fit into the edge weight type"
     );
-  }
-  if (node > 0) {
-    builder.add_node(neighbourhood);
   }
 
   return builder.build();
@@ -767,11 +1022,7 @@ std::optional<Graph> read_graph(
   try {
     const bool sorted = ordering == NodeOrdering::IMPLICIT_DEGREE_BUCKETS;
     if (compress && parallel) {
-      LOG_WARNING << "On-the-fly parallel compression is not implement for METIS graphs. This will "
-                     "use extra memory.";
-
-      Graph graph = csr_read_parallel(filename, sorted);
-      return parallel_compress(graph.csr_graph());
+      return compress_read_parallel(filename, sorted);
     } else if (compress) {
       return compress_read(filename, sorted);
     } else if (parallel) {
@@ -779,6 +1030,9 @@ std::optional<Graph> read_graph(
     } else {
       return csr_read(filename, sorted);
     }
+  } catch (const CompressedOffsetOverflow &error) {
+    LOG_ERROR << error.what();
+    return std::nullopt;
   } catch (const IOException &) {
     return std::nullopt;
   }

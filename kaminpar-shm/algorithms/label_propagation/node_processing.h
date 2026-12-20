@@ -17,6 +17,21 @@
 
 namespace kaminpar::shm::lp {
 
+// Keep the lifetime local to a single visit, including the activation after a move.
+template <typename Graph, typename F>
+KAMINPAR_INLINE void with_lp_row(const Graph &graph, const NodeID u, const NodeID degree, F &&f) {
+#ifdef KAMINPAR_COMPRESSION_LP_REUSE
+  if constexpr (requires { graph.with_decoded_row(u, degree, f); }) {
+    graph.with_decoded_row(u, degree, f);
+    return;
+  }
+#else
+  (void)u;
+  (void)degree;
+#endif
+  f(graph);
+}
+
 struct RoundStats {
   NodeID moved = 0;
 };
@@ -124,8 +139,7 @@ template <typename Processor>
   return NodeProcessingKernel<Processor, NodeProcessingPhase::FIRST_FINAL>(processor);
 }
 
-template <typename Processor>
-[[nodiscard]] auto make_first_iter_kernel(Processor &processor) {
+template <typename Processor> [[nodiscard]] auto make_first_iter_kernel(Processor &processor) {
   return NodeProcessingKernel<Processor, NodeProcessingPhase::ALL_FIRST_ITER>(processor);
 }
 

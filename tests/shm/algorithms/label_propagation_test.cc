@@ -1,12 +1,14 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include <gmock/gmock.h>
+#include <tbb/task_arena.h>
 
 #include "tests/shm/graph_factories.h"
 #include "tests/shm/graph_helpers.h"
@@ -24,6 +26,7 @@
 #include "kaminpar-shm/algorithms/label_propagation/rating_map.h"
 #include "kaminpar-shm/algorithms/label_propagation/rating_map_pool.h"
 #include "kaminpar-shm/algorithms/label_propagation/uniform_tie_set.h"
+#include "kaminpar-shm/coarsening/clustering/lp_clusterer.h"
 #include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/graph/graph.h"
 
@@ -119,6 +122,89 @@ TEST(IterationOrderTest, ChunkShuffledVisitsEveryNonIsolatedNodeExactlyOnce) {
   EXPECT_EQ(kernel.stop_checks(), 0);
 }
 
+TEST(IterationOrderTest, DegreeBucketsPreserveIDsAcrossChunksAndOmitIsolates) {
+  // The range spans several chunks and does not end on a permutation boundary.
+  struct GraphDegrees {
+    NodeID n() const {
+      return 70003;
+    }
+    EdgeID m() const {
+      return 10 * n();
+    }
+    NodeID degree(const NodeID u) const {
+      return u % 7 == 0 ? 0 : (1u << (u % 6));
+    }
+  } graph;
+  ChunkShuffledIterationOrder::Permutations permutations;
+  ChunkShuffledIterationOrder order(permutations);
+  for (const int threads : {1, 4}) {
+    tbb::task_arena arena(threads);
+    std::vector<std::atomic<int>> hits(graph.n());
+    CoverageKernel kernel(hits);
+    arena.execute([&] {
+      EXPECT_EQ(order.initialize_by_degree(graph), (graph.n() + 6) / 7);
+      order.for_each(kernel);
+    });
+    for (NodeID u = 0; u < graph.n(); ++u) {
+      ASSERT_EQ(hits[u].load(), graph.degree(u) != 0) << u;
+    }
+  }
+
+  // The same workspace can be reused by an ordinary CSR coarse level.
+  Graph path = make_path_graph(77);
+  order.initialize(path.csr_graph(), std::numeric_limits<NodeID>::max(), 7, 72);
+  std::vector<std::atomic<int>> hits(path.n());
+  CoverageKernel kernel(hits);
+  order.for_each(kernel);
+  for (NodeID u = 0; u < path.n(); ++u) {
+    EXPECT_EQ(hits[u].load(), 7 <= u && u < 72);
+  }
+}
+
+TEST(IterationOrderTest, DegreeBucketsClearPreviousPlanForEmptyAndEdgelessGraphs) {
+  ChunkShuffledIterationOrder::Permutations permutations;
+  ChunkShuffledIterationOrder order(permutations);
+  Graph path = make_path_graph(77);
+  for (const NodeID nodes : {0, 77}) {
+    EXPECT_EQ(order.initialize_by_degree(path.csr_graph()), 0);
+    Graph graph = make_graph(std::vector<EdgeID>(nodes + 1, 0), {});
+    EXPECT_EQ(order.initialize_by_degree(graph.csr_graph()), nodes);
+    std::vector<std::atomic<int>> hits(path.n());
+    CoverageKernel kernel(hits);
+    order.for_each(kernel);
+    for (const auto &hit : hits) {
+      EXPECT_EQ(hit.load(), 0);
+    }
+  }
+}
+
+TEST(IterationOrderTest, DegreeBucketsVisitSmallerDegreesFirstOnOneThread) {
+  Graph csr = make_graph({0, 3, 4, 4, 6, 8}, {1, 3, 4, 0, 0, 4, 0, 3});
+  Graph graph = compress(csr.csr_graph());
+  ChunkShuffledIterationOrder::Permutations permutations;
+  ChunkShuffledIterationOrder order(permutations);
+  order.initialize_by_degree(graph.compressed_graph());
+  struct Record {
+    std::vector<NodeID> nodes;
+    bool should_stop() const {
+      return false;
+    }
+    Record &make_local(Random &) {
+      return *this;
+    }
+    bool operator()(const NodeID u) {
+      nodes.push_back(u);
+      return false;
+    }
+    void finish() {}
+  } kernel;
+  tbb::task_arena arena(1);
+  arena.execute([&] { order.for_each(kernel); });
+  ASSERT_EQ(kernel.nodes.size(), 4);
+  EXPECT_EQ(kernel.nodes.front(), 1);
+  EXPECT_THAT(kernel.nodes, ::testing::UnorderedElementsAre(0, 1, 3, 4));
+}
+
 TEST(IterationOrderTest, StopRequestIsCheckedBeforeStartingWorkUnits) {
   std::vector<std::atomic<int>> hits(64);
   for (auto &hit : hits) {
@@ -133,6 +219,32 @@ TEST(IterationOrderTest, StopRequestIsCheckedBeforeStartingWorkUnits) {
   for (const auto &hit : hits) {
     EXPECT_EQ(hit.load(), 0);
   }
+}
+
+TEST(LPClusteringTest, GroupsSkippedIsolatesEvenAfterSuccessfulCoarsening) {
+  // Two independent edges and four isolated vertices in the original ID space.
+  Graph csr = make_graph({0, 0, 1, 2, 2, 2, 3, 4, 4}, {2, 1, 6, 5});
+  Graph graph = compress(csr.csr_graph());
+  LabelPropagationCoarseningContext config;
+  config.two_hop_threshold = 0.0;
+  LPClustering clusterer(config);
+  clusterer.set_max_cluster_weight(4);
+  StaticArray<NodeID> clustering(graph.n());
+
+  tbb::task_arena arena(1);
+  arena.execute([&] {
+    for (const bool by_degree : {true, false}) {
+      graph.compressed_graph().set_degree_bucket_iteration(by_degree);
+      clusterer.compute_clustering(clustering, graph, false);
+      EXPECT_EQ(clustering[1], clustering[2]);
+      EXPECT_EQ(clustering[5], clustering[6]);
+      for (const NodeID u : {0, 3, 4, 7}) {
+        EXPECT_EQ(clustering[u], by_degree ? clustering[0] : u);
+        EXPECT_NE(clustering[u], clustering[1]);
+        EXPECT_NE(clustering[u], clustering[5]);
+      }
+    }
+  });
 }
 
 TEST(ActiveSetTest, SupportsParallelAlgorithmLifecycle) {

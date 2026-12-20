@@ -173,7 +173,7 @@ To partition a graph in [Metis](docs/graph_file_format.md) format, run:
 
 ```shell
 # KaMinPar: shared-memory partitioning
-./build/apps/KaMinPar <graph filename> <number of blocks> [-P default|terapart|eco|strong] [-t <nproc>] [-e <eps, e.g., 0.03 for 3%>] [-o <output partition>]
+./build/apps/KaMinPar <graph filename> <number of blocks> [-P default|terapart|eco|strong] [--no-compress] [-t <nproc>] [-e <eps, e.g., 0.03 for 3%>] [-o <output partition>]
 
 # dKaMinPar: distributed partitioning
 mpirun -n <nproc> ./build/apps/dKaMinPar <graph filename> <number of blocks> [-P default|strong|xterapart] [-e <eps, e.g., 0.03 for 3%>] [-o <output partition>]
@@ -181,12 +181,21 @@ mpirun -n <nproc> ./build/apps/dKaMinPar <graph filename> <number of blocks> [-P
 
 The computed partition is written to a text file (controlled via `-o <filename>`), where the n-th line contains the block ID (0-based) of the n-th node.
 
-For shared-memory partitioning with `KaMinPar`, the main configuration presets are:
+**KaMinPar compresses the input graph by default.** Pass `--no-compress` to keep the graph in CSR.
+The default clustering algorithm visits nodes by degree bucket in both representations. Compressed graphs retain the original node IDs, so partitions can still differ at the same seed.
+The standard build uses [AdaptiveGap](docs/graph_compression.md) for graphs without edge weights and StreamVByte for graphs with edge weights.
+Builds with 64-bit node IDs or weights use VarInt by default.
 
-* `-P default`: fast partitioning with quality comparable to Metis.
-* `-P terapart`: same partition quality as `default`, but with reduced memory consumption (slightly slower).
-* `-P eco`: better quality than `default` through additional FM refinement at the cost of increased runtime.
-* `-P strong`: better quality than `eco` through additional flow refinement at the cost of increased runtime.
+The main shared-memory presets are
+
+* `-P default` balances speed and partition quality.
+* `-P terapart` uses sequential initial partitioning to further reduce peak memory consumption.
+* `-P eco` adds FM refinement to improve quality at the cost of increased runtime.
+* `-P strong` adds flow refinement and uses CSR so that two-way flow refinement can run on the finest level.
+
+The `strong` and `largek-strong` presets accept `-c` to request compression explicitly.
+Validation and weight removal (`--validate`, `--ignore-node-weights`, `--ignore-edge-weights`) always use CSR.
+The default `-f metis-parallel` reader compresses neighborhoods directly in parallel. The sequential METIS and binary ParHIP readers also compress during input.
 
 These presets automatically reduce initial bipartitioning work as the requested number of blocks grows.
 The repetition bounds for each split decrease smoothly from 10–50 rounds to 4.
@@ -275,7 +284,8 @@ using namespace kaminpar;
 
 KaMinPar shm(int num_threads, shm::create_default_context());
 
-// Pass a copy of the graph:
+// copy_graph compresses the input by default. To keep the copy in CSR, use
+// shm.context().compression.enabled = false;
 shm.copy_graph(
   std::span<const EdgeID> xadj, 
   std::span<const NodeID> adjncy, 
@@ -309,6 +319,9 @@ shm.set_uniform_max_block_weights(double epsilon); // -e <...>
 // Compute the partition:
 EdgeWeight cut = shm.compute_partition(std::span<BlockID> out_partition);
 ```
+
+Borrowed arrays stay in CSR. Calling `set_graph` preserves the supplied graph's representation.
+In C, call `kaminpar_set_compression(partitioner, false)` before `kaminpar_copy_graph` to request a CSR copy.
 
 > [!TIP]
 > If you want to partition a graph that does not fit into memory, you can use our [Builder interface](docs/graph_compression.md) to construct a graph while compressing it on-the-fly.

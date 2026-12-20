@@ -97,6 +97,7 @@ PYBIND11_MODULE(kaminpar_python, m) {
   pybind11::class_<Graph>(m, "Graph")
       .def("n", &Graph::n, "Number of nodes")
       .def("m", &Graph::m, "Number of edges")
+      .def("is_compressed", &Graph::is_compressed, "Whether the graph uses compressed storage")
       .def("is_node_weighted", &Graph::is_node_weighted, "Whether the graph has node weights")
       .def("is_edge_weighted", &Graph::is_edge_weighted, "Whether the graph has edge weights")
       .def(
@@ -143,7 +144,7 @@ PYBIND11_MODULE(kaminpar_python, m) {
       "Load a graph from a file",
       "filename"_a,
       "format"_a,
-      "compress"_a = false
+      "compress"_a = true
   );
 
   m.def(

@@ -1,7 +1,10 @@
+#include <array>
+
 #include <gmock/gmock.h>
 
 #include "tests/shm/graph_helpers.h"
 
+#include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/metrics.h"
 
 namespace kaminpar::shm::testing {
@@ -12,6 +15,24 @@ public:
       {0, 4, 5, 6, 7, 8}, {1, 2, 3, 4, 0, 0, 0, 0}, {4, 1, 1, 1, 1}, {3, 3, 3, 3, 3, 3, 3, 3}
   );
 };
+
+TEST(MetricsTest, immutable_partition_uses_internal_node_ids_and_edge_weights) {
+  // A star with a nontrivial neighborhood and an isolated last vertex.
+  const std::vector<EdgeID> offsets{0, 6, 7, 8, 9, 10, 11, 12, 12};
+  const std::vector<NodeID> edges{1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0};
+  const std::array<BlockID, 8> partition{1, 1, 0, 1, 2, 0, 1, 2};
+  for (const bool weighted : {false, true}) {
+    const auto graph = weighted
+                           ? make_graph(offsets, edges, {}, {1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6})
+                           : make_graph(offsets, edges);
+    const auto compressed = compress(graph.csr_graph());
+    const EdgeWeight expected = weighted ? 2 + 4 + 5 : 3;
+    EXPECT_EQ(metrics::edge_cut_seq(graph.csr_graph(), partition), expected);
+    EXPECT_EQ(metrics::edge_cut(graph.csr_graph(), partition), expected);
+    EXPECT_EQ(metrics::edge_cut(graph, partition), expected);
+    EXPECT_EQ(metrics::edge_cut(compressed, partition), expected);
+  }
+}
 
 TEST_F(MetricsTestFixture, parallel_bipartition_edge_cut) {
   PartitionedGraph p_graph = make_p_graph(graph, 2, {0, 1, 1, 1, 1});

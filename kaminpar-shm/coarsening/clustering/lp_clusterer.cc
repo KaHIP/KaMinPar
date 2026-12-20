@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <type_traits>
 
 #include <tbb/concurrent_vector.h>
 #include <tbb/task_arena.h>
@@ -96,7 +97,7 @@ public:
   void run(StaticArray<NodeID> &clustering) {
     _workspace.ensure_capacity(_graph.n());
     _workspace.state.reset(clustering, _graph);
-    initialize_iteration_order();
+    const NodeID skipped_isolates = initialize_iteration_order();
 
     lp::ClusteringNodeProcessor processor(
         _graph,
@@ -159,16 +160,22 @@ public:
         _workspace.config.two_hop_strategy,
         _workspace.config.two_hop_threshold
     )
-        .run();
+        .run(skipped_isolates);
   }
 
 private:
-  void initialize_iteration_order() {
+  NodeID initialize_iteration_order() {
     if (_workspace.config.iteration_order == LabelPropagationIterationOrder::IN_ORDER) {
       _workspace.in_order.initialize(_graph.n());
     } else {
+      if constexpr (std::is_same_v<Graph, CompressedGraph>) {
+        if (_graph.use_degree_bucket_iteration()) {
+          return _workspace.chunk_shuffled.initialize_by_degree(_graph);
+        }
+      }
       _workspace.chunk_shuffled.initialize(_graph);
     }
+    return 0;
   }
 
   template <typename Kernel> void for_each(Kernel &kernel) {

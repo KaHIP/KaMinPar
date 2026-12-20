@@ -102,6 +102,10 @@ void kaminpar_set_max_timer_depth(kaminpar_t *kaminpar, const int max_timer_dept
   kaminpar->kaminpar.set_max_timer_depth(max_timer_depth);
 }
 
+void kaminpar_set_compression(kaminpar_t *kaminpar, const bool enabled) {
+  kaminpar->kaminpar.context().compression.enabled = enabled;
+}
+
 void kaminpar_copy_graph(
     kaminpar_t *kaminpar,
     const kaminpar_node_id_t n,

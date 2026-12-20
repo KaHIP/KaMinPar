@@ -98,6 +98,9 @@ class Graph:
     Represents an undirected graph.
     """
 
+    def is_compressed(self) -> bool:
+        """Return whether the graph uses compressed storage."""
+
     def n(self) -> int:
         """
         Returns the number of nodes in the graph.
@@ -172,14 +175,14 @@ class GraphFileFormat(enum.Enum):
     METIS = ...
     PARHIP = ...
 
-def load_graph(filename: str, file_format: GraphFileFormat, compress: bool = False) -> Graph:
+def load_graph(filename: str, file_format: GraphFileFormat, compress: bool = True) -> Graph:
     """
     Loads a graph from a file.
 
     Args:
         filename (str): Path to the graph file.
         file_format (GraphFileFormat): The format of the graph file.
-        compress (bool, optional): Whether to compress the graph during IO. Defaults to False.
+        compress (bool, optional): Whether to compress the graph during IO. Defaults to True.
 
     Returns:
         Graph: The loaded graph.

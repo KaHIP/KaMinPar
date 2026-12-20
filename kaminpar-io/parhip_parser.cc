@@ -7,6 +7,7 @@
  ******************************************************************************/
 #include "kaminpar-io/parhip_parser.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -23,9 +24,9 @@
 #include "kaminpar-io/util/io_validation.h"
 
 #include "kaminpar-shm/graph/compressed_graph.h"
+#include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/graph/csr_graph.h"
 #include "kaminpar-shm/graph/graph.h"
-#include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/graph/permutator.h"
 #include "kaminpar-shm/kaminpar.h"
 
@@ -216,11 +217,13 @@ void parallel_validate_weight_sum(
     const std::size_t length, FetchWeight &&fetch_weight, const char *message
 ) {
   constexpr auto max = static_cast<std::uint64_t>(std::numeric_limits<Weight>::max());
-  const auto add = [&](const std::uint64_t lhs, const std::uint64_t rhs) {
-    raise_if(rhs > max || lhs > max - rhs, message);
-    return lhs + rhs;
+  // Throwing from a reduction join can interrupt oneTBB's tree cleanup.
+  // Propagate an overflow sentinel and report the error after the join.
+  static_assert(max < std::numeric_limits<std::uint64_t>::max());
+  const auto add = [](const std::uint64_t lhs, const std::uint64_t rhs) {
+    return rhs > max || lhs > max - rhs ? max + 1 : lhs + rhs;
   };
-  tbb::parallel_reduce(
+  const auto sum = tbb::parallel_reduce(
       tbb::blocked_range<std::size_t>(0, length, 16'384),
       std::uint64_t{0},
       [&](const auto &r, std::uint64_t total) {
@@ -231,6 +234,7 @@ void parallel_validate_weight_sum(
       },
       add
   );
+  raise_if(sum > max, message);
 }
 
 template <typename Weight>
@@ -517,9 +521,8 @@ std::optional<Graph> compressed_read(const std::string &filename, const bool sor
       );
     }
 
-    const auto fetch_degree = [&](const NodeID u) {
-      return static_cast<NodeID>(nodes[u + 1] - nodes[u]);
-    };
+    // The unweighted reader can fill multiple consecutive rows with one read.
+    const CSRChunkDegrees fetch_degree{{nodes.view()}};
 
     const auto *edges = reader.fetch_raw(header.edges_offset());
     const auto fetch_adjacent_node = [&](const EdgeID e) -> NodeID {
@@ -563,10 +566,25 @@ std::optional<Graph> compressed_read(const std::string &filename, const bool sor
     } else {
       const auto fetch_neighborhood = [&](const NodeID u, std::span<NodeID> neighborhood) {
         const EdgeID first_edge = nodes[u];
-        const EdgeID last_edge = nodes[u + 1];
-        const NodeID degree = static_cast<NodeID>(last_edge - first_edge);
+        const NodeID count = neighborhood.size();
 
-        for (NodeID i = 0; i < degree; ++i) {
+#ifdef KAMINPAR_COMPRESSION_ADAPTIVE
+        if (!header.has_64_bit_node_id && sizeof(NodeID) == sizeof(std::uint32_t)) {
+          reader.read_into(
+              header.edges_offset() + static_cast<std::size_t>(first_edge) * sizeof(NodeID),
+              neighborhood.data(),
+              neighborhood.size_bytes()
+          );
+          // The maximum checks every unsigned endpoint in the chunk.
+          NodeID largest = 0;
+          for (const NodeID v : neighborhood) {
+            largest = std::max(largest, v);
+          }
+          raise_if(largest >= header.num_nodes, "ParHIP edge endpoint is out of bounds");
+          return;
+        }
+#endif
+        for (NodeID i = 0; i < count; ++i) {
           const EdgeID e = first_edge + i;
           neighborhood[i] = fetch_adjacent_node(e);
         }
@@ -710,13 +728,16 @@ std::optional<Graph> compressed_read_deg_buckets(const std::string &filename) {
 
 } // namespace
 
-std::optional<Graph> compressed_read(const std::string &filename, const NodeOrdering ordering) {
+std::optional<Graph> compressed_read(const std::string &filename, const NodeOrdering ordering) try {
   if (ordering == NodeOrdering::EXTERNAL_DEGREE_BUCKETS) {
     return compressed_read_deg_buckets(filename);
   }
 
   const bool sorted = ordering == NodeOrdering::IMPLICIT_DEGREE_BUCKETS;
   return compressed_read(filename, sorted);
+} catch (const CompressedOffsetOverflow &error) {
+  LOG_ERROR << error.what();
+  return std::nullopt;
 }
 
 std::optional<Graph>

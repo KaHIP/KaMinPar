@@ -53,6 +53,7 @@ kaminpar_add_common_test(test_common_binary_heap common/datastructures/binary_he
 kaminpar_add_common_test(test_common_fast_reset_array common/datastructures/fast_reset_array_test.cc)
 kaminpar_add_common_test(test_common_marker common/datastructures/marker_test.cc)
 kaminpar_add_common_test(test_common_static_array common/datastructures/static_array_test.cc)
+kaminpar_add_common_test(test_common_maxsize_vector common/datastructures/maxsize_vector_test.cc)
 kaminpar_add_common_test(test_common_compact_static_array common/datastructures/compact_static_array_test.cc)
 kaminpar_add_common_test(test_common_dynamic_map common/datastructures/dynamic_map_test.cc)
 kaminpar_add_common_test(test_common_flat_hash_map common/datastructures/flat_hash_map_test.cc)
@@ -315,6 +316,11 @@ if (KAMINPAR_BUILD_DISTRIBUTED)
 endif ()
 
 if(KAMINPAR_BUILD_APPS)
+    add_test(NAME shm_cli_graph_compression
+        COMMAND "${CMAKE_COMMAND}" "-DAPP=$<TARGET_FILE:KaMinParApp>"
+            "-DGRAPH=${CMAKE_CURRENT_SOURCE_DIR}/io/rgg16-vwgt-adjwgt.metis"
+            "-DADAPTIVE=${KAMINPAR_COMPRESSION_ADAPTIVE}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckGraphCompression.cmake")
     foreach(bounds IN ITEMS absolute relative)
         if(bounds STREQUAL "absolute")
             set(block_limits -B 5 5 5 5)

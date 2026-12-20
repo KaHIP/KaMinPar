@@ -255,13 +255,13 @@ TEST(ShmParhipIOTest, write_graph_roundtrips_and_uses_expected_header) {
 
   const auto read = io::read_graph(file.string(), io::GraphFileFormat::PARHIP);
   ASSERT_TRUE(read);
+  EXPECT_TRUE(read->is_compressed());
   expect_graph_eq(*read, expected);
 
-  const auto compressed =
-      io::read_graph(file.string(), io::GraphFileFormat::PARHIP, true, NodeOrdering::NATURAL);
-  ASSERT_TRUE(compressed);
-  EXPECT_TRUE(compressed->is_compressed());
-  expect_graph_eq(*compressed, expected);
+  const auto csr = io::read_graph(file.string(), io::GraphFileFormat::PARHIP, false);
+  ASSERT_TRUE(csr);
+  EXPECT_TRUE(csr->is_csr());
+  expect_graph_eq(*csr, expected);
 }
 
 TEST(ShmParhipIOTest, parhip_reader_rejects_malformed_files) {
@@ -349,6 +349,65 @@ TEST(ShmParhipIOTest, parhip_reader_rejects_malformed_files) {
   }
 }
 
+TEST(ShmParhipIOTest, positional_reads_check_ranges_and_short_files) {
+  TempFile file;
+  std::ofstream(file.string(), std::ios::binary).write("abcdefgh", 8);
+  const kaminpar::io::BinaryReader reader(file.string());
+  std::string bytes(4, ' ');
+  reader.read_into(4, bytes.data(), bytes.size());
+  EXPECT_EQ(bytes, "efgh");
+  reader.read_into(1, bytes.data(), bytes.size());
+  EXPECT_EQ(bytes, "bcde");
+  EXPECT_NO_THROW(reader.read_into(8, bytes.data(), 0));
+  EXPECT_THROW(reader.read_into(5, bytes.data(), bytes.size()), kaminpar::io::IOException);
+
+  // The range is valid in the original mapping but pread reaches EOF early.
+  std::ofstream(file.string(), std::ios::binary | std::ios::trunc).write("ab", 2);
+  EXPECT_THROW(reader.read_into(0, bytes.data(), bytes.size()), kaminpar::io::IOException);
+}
+
+TEST(ShmParhipIOTest, compressed_reader_handles_empty_chunks_and_oversized_rows) {
+  GraphSnapshot expected;
+  expected.n = 32'768;
+  expected.total_node_weight = expected.n;
+  expected.node_weights.assign(expected.n, 1);
+  expected.adjacency.resize(expected.n);
+  // Two stars separated by more than a full chunk of isolated vertices.
+  for (const NodeID center : {NodeID{0}, expected.n - 1}) {
+    const NodeID first = center == 0 ? 1 : center - 8193;
+    for (NodeID v = first; v < first + 8193; ++v) {
+      expected.adjacency[center].push_back({v, 1});
+      expected.adjacency[v].push_back({center, 1});
+      expected.m += 2;
+    }
+  }
+  expected.total_edge_weight = expected.m;
+  TempFile file(".parhip");
+  write_direct_parhip(file.string(), expected);
+  const auto graph = io::parhip::read_graph(file.string(), true, NodeOrdering::NATURAL);
+  ASSERT_TRUE(graph);
+  expect_graph_eq(*graph, expected);
+}
+
+TEST(ShmParhipIOTest, compressed_reader_propagates_invalid_endpoints_across_chunks) {
+  constexpr NodeID n = 32768;
+  for (const NodeID invalid : {NodeID{0}, n / 2, n - 1}) {
+    SCOPED_TRACE(invalid);
+    TempFile file(".parhip");
+    std::ofstream out(file.string(), std::ios::binary);
+    write_binary<std::uint64_t>(out, parhip_version(false, false));
+    write_binary<std::uint64_t>(out, n);
+    write_binary<std::uint64_t>(out, n);
+    const EdgeID base = 3 * sizeof(std::uint64_t) + (n + 1) * sizeof(EdgeID);
+    for (NodeID u = 0; u <= n; ++u)
+      write_binary<EdgeID>(out, base + u * sizeof(NodeID));
+    for (NodeID u = 0; u < n; ++u)
+      write_binary<NodeID>(out, u == invalid ? n : (u ^ 1));
+    out.close();
+    EXPECT_FALSE(io::parhip::read_graph(file.string(), true, NodeOrdering::NATURAL));
+  }
+}
+
 TEST(ShmParhipIOTest, parhip_reader_rejects_offset_decreases_across_validation_chunks) {
   GraphSnapshot snapshot;
   snapshot.n = 32'768;
@@ -395,17 +454,29 @@ TEST(ShmParhipIOTest, parhip_reader_checks_weight_totals_across_validation_chunk
 }
 
 TEST(ShmParhipIOTest, compressed_binary_roundtrips_compressed_graphs) {
-  const GraphSnapshot expected = weighted_test_snapshot();
-  Graph graph = make_graph(expected);
-  Graph compressed = parallel_compress(graph.csr_graph());
-  TempFile file(".compressed");
+  for (const bool weighted : {false, true}) {
+    SCOPED_TRACE(weighted);
+    const GraphSnapshot expected =
+        weighted ? weighted_test_snapshot() : rgg16_snapshot(false, false);
+    Graph graph = make_graph(expected);
+    Graph compressed = parallel_compress(graph.csr_graph());
+    TempFile file(".compressed");
 
-  io::write_graph(file.string(), io::GraphFileFormat::COMPRESSED, compressed);
-  const auto read = io::read_graph(file.string(), io::GraphFileFormat::COMPRESSED);
+    io::write_graph(file.string(), io::GraphFileFormat::COMPRESSED, compressed);
+    const auto read = io::read_graph(file.string(), io::GraphFileFormat::COMPRESSED);
+    ASSERT_TRUE(read);
+    EXPECT_TRUE(read->is_compressed());
+    expect_graph_eq(*read, expected);
 
-  ASSERT_TRUE(read);
-  EXPECT_TRUE(read->is_compressed());
-  expect_graph_eq(*read, expected);
+    const auto csr = io::read_graph(file.string(), io::GraphFileFormat::COMPRESSED, false);
+    ASSERT_TRUE(csr);
+    ASSERT_TRUE(csr->is_csr());
+    expect_graph_eq(*csr, expected);
+    EXPECT_EQ(csr->csr_graph().max_degree(), graph.csr_graph().max_degree());
+    EXPECT_EQ(csr->csr_graph().max_edge_weight(), graph.csr_graph().max_edge_weight());
+    EXPECT_EQ(csr->csr_graph().raw_node_weights().empty(), !weighted);
+    EXPECT_EQ(csr->csr_graph().raw_edge_weights().empty(), !weighted);
+  }
 }
 
 TEST(ShmParhipIOTest, compressed_binary_rejects_missing_file_and_wrong_magic) {
