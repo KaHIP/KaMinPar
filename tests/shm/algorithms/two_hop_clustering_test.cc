@@ -144,6 +144,42 @@ TEST(ClusteringPostprocessorTest, MatchesIsolatedNodesOnlyWithinTheirCommunity) 
   test_state.expect_consistent_cluster_weights();
 }
 
+TEST(ClusteringPostprocessorTest, GroupsIsolatesWithinWeightAndCommunityLimits) {
+  const tbb::global_control one_worker(tbb::global_control::max_allowed_parallelism, 1);
+  GraphBuilder builder;
+  for (const NodeWeight weight : {1, 2, 1, 2, 1, 1, 1}) {
+    builder.new_node(weight);
+  }
+  TwoHopTestState test_state(builder.build(), 5);
+  const std::vector<NodeID> communities{0, 0, 0, 0, 1, 1, 1};
+  test_state.state.set_communities(communities);
+  lp::ClusteringPostprocessor(
+      test_state.graph.csr_graph(), test_state.state, TwoHopStrategy::MATCH_THREADWISE, 1.0
+  )
+      .run(test_state.graph.n());
+
+  EXPECT_THAT(test_state.sorted_cluster_sizes(), ElementsAre(1, 3, 3));
+  EXPECT_EQ(test_state.state.num_clusters(), 3);
+  for (NodeID u = 0; u < test_state.graph.n(); ++u) {
+    EXPECT_EQ(communities[test_state.state.cluster(u)], communities[u]);
+    EXPECT_LE(test_state.state.cluster_weight(u), 5);
+  }
+  test_state.expect_consistent_cluster_weights();
+}
+
+TEST(ClusteringPostprocessorTest, RespectsTheRequestedClusterCountWhenGroupingIsolates) {
+  TwoHopTestState test_state(make_empty_graph(4), 4);
+  test_state.state.set_desired_num_clusters(4);
+  lp::ClusteringPostprocessor(
+      test_state.graph.csr_graph(), test_state.state, TwoHopStrategy::MATCH_THREADWISE, 1.0
+  )
+      .run(4);
+
+  EXPECT_THAT(test_state.sorted_cluster_sizes(), ElementsAre(1, 1, 1, 1));
+  EXPECT_EQ(test_state.state.num_clusters(), 4);
+  test_state.expect_consistent_cluster_weights();
+}
+
 TEST(GlobalTwoHopClusteringTest, MatchBuildsGlobalPairs) {
   TwoHopTestState test_state(make_weighted_star(4), 2);
   test_state.assign_leaf_group();

@@ -26,6 +26,7 @@
 #include "kaminpar-shm/algorithms/label_propagation/rating_map.h"
 #include "kaminpar-shm/algorithms/label_propagation/rating_map_pool.h"
 #include "kaminpar-shm/algorithms/label_propagation/uniform_tie_set.h"
+#include "kaminpar-shm/coarsening/clustering/lp_clusterer.h"
 #include "kaminpar-shm/graph/compressed_graph_builder.h"
 #include "kaminpar-shm/graph/graph.h"
 
@@ -141,7 +142,7 @@ TEST(IterationOrderTest, DegreeBucketsPreserveIDsAcrossChunksAndOmitIsolates) {
     std::vector<std::atomic<int>> hits(graph.n());
     CoverageKernel kernel(hits);
     arena.execute([&] {
-      order.initialize_by_degree(graph);
+      EXPECT_EQ(order.initialize_by_degree(graph), (graph.n() + 6) / 7);
       order.for_each(kernel);
     });
     for (NodeID u = 0; u < graph.n(); ++u) {
@@ -165,9 +166,9 @@ TEST(IterationOrderTest, DegreeBucketsClearPreviousPlanForEmptyAndEdgelessGraphs
   ChunkShuffledIterationOrder order(permutations);
   Graph path = make_path_graph(77);
   for (const NodeID nodes : {0, 77}) {
-    order.initialize_by_degree(path.csr_graph());
+    EXPECT_EQ(order.initialize_by_degree(path.csr_graph()), 0);
     Graph graph = make_graph(std::vector<EdgeID>(nodes + 1, 0), {});
-    order.initialize_by_degree(graph.csr_graph());
+    EXPECT_EQ(order.initialize_by_degree(graph.csr_graph()), nodes);
     std::vector<std::atomic<int>> hits(path.n());
     CoverageKernel kernel(hits);
     order.for_each(kernel);
@@ -218,6 +219,32 @@ TEST(IterationOrderTest, StopRequestIsCheckedBeforeStartingWorkUnits) {
   for (const auto &hit : hits) {
     EXPECT_EQ(hit.load(), 0);
   }
+}
+
+TEST(LPClusteringTest, GroupsSkippedIsolatesEvenAfterSuccessfulCoarsening) {
+  // Two independent edges and four isolated vertices in the original ID space.
+  Graph csr = make_graph({0, 0, 1, 2, 2, 2, 3, 4, 4}, {2, 1, 6, 5});
+  Graph graph = compress(csr.csr_graph());
+  LabelPropagationCoarseningContext config;
+  config.two_hop_threshold = 0.0;
+  LPClustering clusterer(config);
+  clusterer.set_max_cluster_weight(4);
+  StaticArray<NodeID> clustering(graph.n());
+
+  tbb::task_arena arena(1);
+  arena.execute([&] {
+    for (const bool by_degree : {true, false}) {
+      graph.compressed_graph().set_degree_bucket_iteration(by_degree);
+      clusterer.compute_clustering(clustering, graph, false);
+      EXPECT_EQ(clustering[1], clustering[2]);
+      EXPECT_EQ(clustering[5], clustering[6]);
+      for (const NodeID u : {0, 3, 4, 7}) {
+        EXPECT_EQ(clustering[u], by_degree ? clustering[0] : u);
+        EXPECT_NE(clustering[u], clustering[1]);
+        EXPECT_NE(clustering[u], clustering[5]);
+      }
+    }
+  });
 }
 
 TEST(ActiveSetTest, SupportsParallelAlgorithmLifecycle) {

@@ -145,9 +145,10 @@ public:
   /*!
    * Use the same degree buckets and chunk sizes as a reordered CSR without
    * renumbering compressed rows or their endpoints. Only the visit order is
-   * needed, so no inverse permutation is materialized.
+   * needed, so no inverse permutation is materialized. Returns the number of
+   * isolated nodes omitted from the plan.
    */
-  template <typename Graph> void initialize_by_degree(const Graph &graph) {
+  template <typename Graph> NodeID initialize_by_degree(const Graph &graph) {
     reset();
     constexpr std::size_t kBuckets = kNumberOfDegreeBuckets<NodeID>;
     const std::size_t workers =
@@ -192,6 +193,7 @@ public:
     init_chunks(graph, kBuckets, 0, size, [&](const std::size_t b) {
       return std::pair{boundaries[b], boundaries[b + 1]};
     });
+    return graph.n() - size;
   }
 
   void reset() {

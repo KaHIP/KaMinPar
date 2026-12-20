@@ -4,6 +4,8 @@ The shared-memory partitioner compresses the input graph by default. Pass `--no-
 
 With the default `--node-order deg-buckets`, KaMinPar rearranges CSR rows by degree. On compressed input it keeps the original node IDs to preserve small gaps between neighbors. The default label propagation clusterer groups visits by degree using a temporary array with one node ID per non-isolated vertex. This leaves the encoded rows and output numbering intact. Use `--node-order natural` to disable degree grouping. Neighborhood sorting and parallel execution can still affect the cut at a fixed seed.
 
+Reordered CSR places isolated vertices at the end and sets them aside during partitioning. On compressed input the degree-based visit order skips isolated vertices. The clusterer groups them separately within the cluster weight and community limits to keep them from adding unnecessary coarsening levels.
+
 The `strong` and `largek-strong` presets and their flow aliases default to CSR so two-way flow refinement can run on the finest level. Use `-c` or `--compress` to override the preset. The CLI uses CSR whenever `--validate`, `--ignore-node-weights` or `--ignore-edge-weights` is requested. The distributed partitioner's defaults are unchanged.
 
 The compressed edge array uses byte offsets. If its payload reaches 4 GiB, use `-DKAMINPAR_64BIT_EDGE_IDS=ON` even if the edge count fits in 32 bits. File readers report an error if offsets exceed the configured range. The partitioner's `copy_graph` falls back to CSR in that case.

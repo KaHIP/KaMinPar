@@ -31,12 +31,20 @@ public:
         _two_hop_strategy(two_hop_strategy),
         _two_hop_threshold(two_hop_threshold) {}
 
-  void run() {
-    if (!should_run()) {
+  void run(const NodeID skipped_isolates = 0) {
+    // Unlike physically reordered CSR, compressed input still contains the
+    // isolates skipped by the degree buckets. Leaving each as a singleton
+    // can force another coarsening level even after an effective LP round.
+    const bool two_hop = should_run_two_hop();
+    const bool cluster_isolates =
+        skipped_isolates > 1 && _state.can_remove_clusters(skipped_isolates - 1);
+    if (cluster_isolates || (two_hop && skipped_isolates == 0)) {
+      group_isolated_nodes(cluster_isolates);
+    }
+    if (!two_hop) {
       return;
     }
 
-    match_isolated_nodes();
     switch (_two_hop_strategy) {
     case TwoHopStrategy::MATCH:
       GlobalTwoHopClustering(_graph, _state).match();
@@ -54,11 +62,11 @@ public:
   }
 
 private:
-  [[nodiscard]] bool should_run() const {
+  [[nodiscard]] bool should_run_two_hop() const {
     return (1.0 - 1.0 * _state.num_clusters() / _graph.n()) <= _two_hop_threshold;
   }
 
-  void match_isolated_nodes() {
+  void group_isolated_nodes(const bool allow_larger_groups) {
     constexpr NodeID kInvalidCluster = std::numeric_limits<NodeID>::max();
     struct LocalState {
       NodeID current_cluster = std::numeric_limits<NodeID>::max();
@@ -80,7 +88,9 @@ private:
             if (cluster != kInvalidCluster && state.accepts_community(from, cluster) &&
                 _state.move_cluster_weight(from, cluster, _state.cluster_weight(from))) {
               _state.move_node(u, cluster);
-              cluster = kInvalidCluster;
+              if (!allow_larger_groups) {
+                cluster = kInvalidCluster;
+              }
               ++local.removed_clusters;
             } else {
               cluster = from;
